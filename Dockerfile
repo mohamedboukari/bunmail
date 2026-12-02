@@ -33,7 +33,7 @@
 # ───────────────────────────────────────────────────────
 
 # ── Stage 1: Install all dependencies (incl. dev) ──
-FROM oven/bun:1.4.4 AS install
+FROM oven/bun:1.4.5 AS install
 
 WORKDIR /app
 
@@ -66,7 +66,7 @@ RUN bun run build:css
 # Separate stage so the run image gets node_modules without dev deps.
 # Without this stage the runtime carries drizzle-kit + esbuild, whose
 # bundled Go binaries pull ~36 (false-positive) CVEs into Trivy.
-FROM oven/bun:1.4.4 AS prod-deps
+FROM oven/bun:1.4.5 AS prod-deps
 
 WORKDIR /app
 
@@ -92,7 +92,7 @@ RUN rm -rf node_modules/typescript node_modules/@typescript \
   node_modules/.bin/tsc node_modules/.bin/tsserver
 
 # ── Stage 4: Run ──
-FROM oven/bun:1.4.4 AS run
+FROM oven/bun:1.4.5 AS run
 
 # Apply latest Debian security patches. The base image rebuilds on a
 # cadence, but new Debian CVE patches between rebuilds are exactly what

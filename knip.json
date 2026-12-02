@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/db/reset-owner.ts"],
+  "entry": ["src/db/reset-owner.ts", "src/db/seed-inbound.ts"],
   "project": ["src/**/*.{ts,tsx}"],
   "ignore": ["src/db/seed.ts"],
   "ignoreExportsUsedInFile": true,
