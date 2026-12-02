@@ -5,7 +5,15 @@ import { redactEmail } from "../../utils/redact.ts";
 import { serializeSendError } from "../../modules/emails/serializations/send-error.serialization.ts";
 import { SendEmailPage } from "../routes/send-email.tsx";
 import { sendFormAttachmentLimits } from "../lib/attachment-limits.ts";
-import type { AttachmentInput } from "../../modules/emails/services/attachments.ts";
+import { config } from "../../config.ts";
+import {
+  MAX_ATTACHMENTS,
+  type AttachmentInput,
+} from "../../modules/emails/services/attachments.ts";
+import {
+  AttachmentsTooLargeError,
+  TooManyAttachmentsError,
+} from "../../modules/emails/errors.ts";
 import { memberGuard } from "../guards.tsx";
 import { sendSuccessFlash } from "../send-warnings.ts";
 import { sendErrorFlash } from "../flash-errors.ts";
@@ -189,6 +197,23 @@ export function emailSendPages(app: GuardedDashboard) {
              */
             attachments: t.Optional(t.Files()),
           }),
+          /**
+           * Multipart bodies are read here, not by Elysia's default parser,
+           * which JSON-parses any field that looks like JSON (`{...}`,
+           * `[...]`): a subject or text body such as `[1]` would then
+           * fail `t.String()`.
+           */
+          parse: async ({ request, contentType }) => {
+            if (!contentType.startsWith("multipart/form-data")) return;
+            const form = await request.formData();
+            const fields: Record<string, string> = {};
+            const attachments: File[] = [];
+            for (const [key, value] of form.entries()) {
+              if (typeof value === "string") fields[key] = value;
+              else if (key === "attachments") attachments.push(value);
+            }
+            return attachments.length > 0 ? { ...fields, attachments } : fields;
+          },
         },
       )
   );
@@ -199,7 +224,9 @@ export function emailSendPages(app: GuardedDashboard) {
  * empty, unnamed part when no file is chosen: it is dropped, not sent as an
  * empty attachment. One file may arrive as a single `File`, not a list. A
  * nameless part with content is kept with an empty filename, which the
- * attachment rules refuse with their own flash.
+ * attachment rules refuse with their own flash. The count and total size
+ * are checked before any file is read into memory; `createEmail` checks
+ * them again with the other attachment rules.
  */
 async function formAttachments(
   files: File | File[] | undefined,
@@ -211,6 +238,11 @@ async function formAttachments(
     filename: typeof file.name === "string" ? file.name : "",
   }));
   const chosen = named.filter(({ file, filename }) => filename !== "" || file.size > 0);
+  if (chosen.length > MAX_ATTACHMENTS) throw new TooManyAttachmentsError(MAX_ATTACHMENTS);
+  const totalBytes = chosen.reduce((sum, { file }) => sum + file.size, 0);
+  if (totalBytes > config.attachments.maxTotalBytes) {
+    throw new AttachmentsTooLargeError(config.attachments.maxTotalBytes);
+  }
   return Promise.all(
     chosen.map(async ({ file, filename }) => ({
       filename,

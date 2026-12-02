@@ -256,6 +256,8 @@ export function SendEmailPage({
               id="attachments"
               name="attachments"
               multiple
+              data-max-files={String(attachmentLimits.maxFiles)}
+              data-max-total-mb={String(attachmentLimits.maxTotalMb)}
               class="block w-full text-sm text-gray-700 dark:text-gray-300 file:mr-3 file:px-3 file:py-1.5 file:rounded-md file:border-0 file:bg-gray-100 dark:file:bg-gray-800 file:text-gray-900 dark:file:text-gray-100 file:text-sm file:font-medium"
             />
             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1" safe>

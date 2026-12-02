@@ -109,6 +109,30 @@ describe("dashboard send with attachments", () => {
     expect(await db.select().from(emails)).toEqual([]);
   });
 
+  test("a JSON-looking subject and text body are sent as plain strings", async () => {
+    const form = new FormData();
+    for (const [name, value] of Object.entries({
+      ...fields(),
+      subject: "[1]",
+      text: '{"order":42}',
+    })) {
+      form.append(name, value);
+    }
+    form.append("attachments", new File(["x"], "a.txt", { type: "text/plain" }));
+    const response = await dashboard.handle(
+      new Request("http://localhost/dashboard/send", {
+        method: "POST",
+        headers: { cookie: `bm_session=${token}`, origin: "http://localhost" },
+        body: form,
+      }),
+    );
+
+    expect(flashOfResponse(response)?.message).toContain("Email queued for delivery");
+    const [email] = await db.select().from(emails);
+    expect(email?.subject).toBe("[1]");
+    expect(email?.textContent).toBe('{"order":42}');
+  });
+
   test("a url-encoded post without the file field still sends", async () => {
     const response = await dashboard.handle(
       new Request("http://localhost/dashboard/send", {
