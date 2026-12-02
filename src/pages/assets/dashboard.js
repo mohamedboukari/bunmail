@@ -16,6 +16,7 @@
  *                               form: asks before it submits
  *   data-navigate-on-change     select: opens the URL of the chosen option
  *   data-autosubmit             select: submits its own form on change (rows per page, #429)
+ *   data-max-files / -total-mb  file input: refuses more files or bytes than the server takes (#488)
  *   data-submit-once            on <body>: a submitted form's button is disabled (no double submit)
  *   data-bulk / -all / -row     bulk selection: a select-all box, row boxes, an action bar
  *   data-bulk-bar / -count      (with the count) shown while any row is checked
@@ -151,6 +152,35 @@
       ) {
         window.location.assign(next.href);
       }
+      return;
+    }
+
+    /*
+     * A file input with limits (#488, the Send form): too many files or
+     * too many bytes marks it invalid, so the browser blocks the submit
+     * with the message. Bun refuses an oversized request before the server
+     * code runs, so without this check a big file gets a bare browser error
+     * instead of the limit. The server checks both again on every send.
+     */
+    if (
+      target instanceof HTMLInputElement &&
+      target.type === "file" &&
+      target.hasAttribute("data-max-files")
+    ) {
+      var files = target.files ? Array.prototype.slice.call(target.files) : [];
+      var maxFiles = Number(target.getAttribute("data-max-files"));
+      var maxMb = Number(target.getAttribute("data-max-total-mb"));
+      var total = files.reduce(function (sum, file) {
+        return sum + file.size;
+      }, 0);
+      var message = "";
+      if (files.length > maxFiles) {
+        message = "At most " + maxFiles + " attachments per email.";
+      } else if (total > maxMb * 1000000) {
+        message = "Attachments must total at most " + maxMb + " MB.";
+      }
+      target.setCustomValidity(message);
+      if (message) target.reportValidity();
       return;
     }
 

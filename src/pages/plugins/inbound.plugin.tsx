@@ -18,6 +18,7 @@ import {
 } from "../../modules/inbound/services/inbound-attachments.service.ts";
 import { attachmentDownloadHeaders } from "../../modules/emails/services/attachments.ts";
 import { toIdArray } from "../lib/form.ts";
+import { sendFormAttachmentLimits } from "../lib/attachment-limits.ts";
 import { recordActorOf } from "../lib/record-ownership.ts";
 import type { GuardedDashboard } from "../lib/session-guard.ts";
 import { FLASH_QUERY, flashUrl, toFlash } from "../lib/flash.ts";
@@ -424,6 +425,7 @@ export function inboundPages(app: GuardedDashboard) {
               flash={undefined}
               apiKeys={activeKeys}
               defaultApiKeyId={activeKeys[0]?.id}
+              attachmentLimits={sendFormAttachmentLimits()}
               prefill={{
                 from: inbound.toAddress,
                 to: inbound.fromAddress,
