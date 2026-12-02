@@ -129,6 +129,7 @@ export function emailSendPages(app: GuardedDashboard) {
             logger.info("Email sent via dashboard", {
               to: redactEmail(body.to),
               apiKeyId: chosenKey.id,
+              attachmentCount: attachments.length,
             });
             set.status = 302;
             /** Unverified sender-domain records are named in the flash (#245). */
