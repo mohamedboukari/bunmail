@@ -312,7 +312,7 @@ export function inboundPages(app: GuardedDashboard) {
               : await getInboundAttachment(email, position);
 
           if (!attachment) {
-            logger.info("Dashboard inbound attachment download: not found", {
+            logger.warn("Dashboard inbound attachment download: not found", {
               inboundEmailId: params.id,
               position,
               userId: auth.user.id,

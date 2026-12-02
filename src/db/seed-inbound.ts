@@ -2,7 +2,7 @@
  * Local sandbox only: sends sample messages into BunMail's inbound SMTP
  * server so the inbound pages have realistic content to test against.
  *
- * Run with: bun run scripts/seed-inbound.ts [host] [port] [domain]
+ * Run with: bun run src/db/seed-inbound.ts [host] [port] [domain]
  * Defaults: 127.0.0.1 2525 sandbox.test (the domain must be registered).
  */
 import { createTransport, type SendMailOptions } from "nodemailer";

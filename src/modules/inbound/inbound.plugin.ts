@@ -153,7 +153,7 @@ export const inboundPlugin = new Elysia({
     async ({ params, set }) => {
       const email = await inboundService.getInboundEmailById(params.id);
       if (!email) {
-        logger.info("Inbound attachments: email not found", {
+        logger.warn("Inbound attachments: email not found", {
           inboundEmailId: params.id,
         });
         set.status = 404;
@@ -198,7 +198,7 @@ export const inboundPlugin = new Elysia({
           : await getInboundAttachment(email, position);
 
       if (!attachment) {
-        logger.info("Inbound attachment download: not found", {
+        logger.warn("Inbound attachment download: not found", {
           inboundEmailId: params.id,
           position,
         });

@@ -123,10 +123,10 @@ Total CI test time: about a minute and a half across all three tiers, almost all
 
 ## Sample inbound mail (#486)
 
-`scripts/seed-inbound.ts` sends sample messages into a running inbound SMTP server, to check the inbound pages by hand: plain text, styled HTML, remote images, an inline `cid:` image, PDF, PNG, text and CSV attachments, unicode names and risky HTML (script, form, iframe).
+`src/db/seed-inbound.ts` sends sample messages into a running inbound SMTP server, to check the inbound pages by hand: plain text, styled HTML, remote images, an inline `cid:` image, PDF, PNG, text and CSV attachments, unicode names and risky HTML (script, form, iframe).
 
 ```bash
-bun run scripts/seed-inbound.ts [host] [port] [domain]   # defaults: 127.0.0.1 2525 sandbox.test
+bun run src/db/seed-inbound.ts [host] [port] [domain]   # defaults: 127.0.0.1 2525 sandbox.test
 ```
 
 The recipient domain must be registered in BunMail (recipient validation answers `550` otherwise), and the server reachable on that port: with Docker Compose, publish the container's port 25 on `127.0.0.1:2525` in your `docker-compose.override.yml`.
