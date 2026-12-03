@@ -368,6 +368,7 @@ const inboundEmail = {
   subject: "hello",
   html: PIXEL,
   textContent: null,
+  rawMessageBytes: null,
   rawMessage: null,
   receivedAt: now,
   deletedAt: null,

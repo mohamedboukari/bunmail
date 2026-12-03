@@ -149,6 +149,11 @@ export function receiverDataHandler({
                 }
 
                 const rawBytes = Buffer.concat(chunks);
+                /**
+                 * A text view for the bounce, complaint and DMARC detectors
+                 * only: it replaces bytes that are not valid UTF-8, so it is
+                 * never what gets stored (#493).
+                 */
                 const rawMessage = rawBytes.toString("utf-8");
                 /** Pure; `null` for anything that is not a DSN, ARF reports included. */
                 const bounce = parseBounce(rawMessage);
@@ -307,7 +312,8 @@ export function receiverDataHandler({
                   subject: parsed.subject ?? null,
                   html: typeof parsed.html === "string" ? parsed.html : null,
                   textContent: parsed.text ?? null,
-                  rawMessage,
+                  /** The bytes as received, not a UTF-8 decoding of them (#493). */
+                  rawMessageBytes: rawBytes,
                   ...threading,
                 });
 

@@ -16,6 +16,7 @@ describe("serializeInboundEmail", () => {
     subject: "Hello from outside",
     html: "<p>Hi there</p>",
     textContent: "Hi there",
+    rawMessageBytes: null,
     rawMessage: "From: sender@example.com\r\nTo: inbox@bunmail.dev\r\n...",
     receivedAt: new Date("2024-06-01"),
     deletedAt: null,

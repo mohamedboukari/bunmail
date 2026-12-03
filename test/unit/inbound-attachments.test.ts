@@ -41,6 +41,7 @@ function inbound(raw: string | null): InboundEmail {
     subject: "Files",
     html: null,
     textContent: null,
+    rawMessageBytes: null,
     rawMessage: raw,
     messageId: null,
     inReplyTo: null,

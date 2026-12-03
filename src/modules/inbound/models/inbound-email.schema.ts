@@ -1,5 +1,6 @@
 import { pgTable, varchar, text, timestamp, index } from "drizzle-orm/pg-core";
 import { emails } from "../../emails/models/email.schema.ts";
+import { bytea } from "../../../db/bytea.ts";
 
 /**
  * Inbound emails table: stores emails received by the SMTP server.
@@ -29,8 +30,22 @@ export const inboundEmails = pgTable(
     /** Parsed plain-text body */
     textContent: text("text_content"),
 
-    /** Raw RFC 822 message source (for debugging / reprocessing) */
+    /**
+     * Raw RFC 822 message as UTF-8 text: rows received before #493 only.
+     * Bytes that were not valid UTF-8 were replaced with U+FFFD when it was
+     * stored, so it is not always the message that arrived. New rows leave
+     * it null and use `raw_message_bytes`. Read both through
+     * `services/raw-message.ts`.
+     */
     rawMessage: text("raw_message"),
+
+    /**
+     * The message exactly as received (#493): attachments, threading
+     * recovery and anything else that reads the original go through these
+     * bytes. Null on rows received before the column existed (the original
+     * bytes of those are gone, so there is no backfill).
+     */
+    rawMessageBytes: bytea("raw_message_bytes"),
 
     /*
      * Threading identifiers (#192), read from the message's own headers at

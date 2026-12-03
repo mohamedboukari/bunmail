@@ -22,7 +22,7 @@ Replies thread in the recipient's mail client, and replies to BunMail's own mail
 
 - **Capture on receipt.** The receiver reads the first `Message-ID`, `In-Reply-To` and `References` field of every stored message (from mailparser's raw header lines, unfolded) into `inbound_emails.message_id`, `in_reply_to` and `references`. The values are attacker-controlled, so only syntactically valid msg-ids are kept: `<id-left@id-right>`, printable ASCII without spaces (a dot-atom left part, a dot-atom or `[literal]` right part), at most 250 characters each, brackets included. Comments, junk, quoted or obsolete forms, overlong ids and anything with CR, LF or NUL are dropped; ids are deduplicated and kept in order, space-separated. `in_reply_to` and `references` hold at most 20 ids (for a longer chain, the first id, the thread root, and the newest 19). A field without a valid id stores `null`. Rules: `services/threading.ts` (pure, linear time).
 - **Reply headers.** The reply form carries the inbound email's id (a hidden `inboundId` field), never header text. `POST /dashboard/send` computes `In-Reply-To: <original Message-ID>` and `References: <original References> <original Message-ID>` (RFC 5322 section 3.6.4: appended, never replaced; an original without `References` whose `In-Reply-To` holds a single id starts the chain with it). Stored values are parsed again before use. The chain is capped to 20 ids and to 998 characters, dropping the oldest ids after the first. The pair goes through the custom-header rules (#177) like any other `headers`, so it is validated, stored on `emails.headers` and DKIM-signed. An original without a valid `Message-ID` is answered without threading headers (logged at `debug`). The subject keeps the `Re: ` rule above.
-- **Rows received before #192** have null columns. On the first reply the ids are recovered from `raw_message` (the header section only, at most 64 KB, through mailparser) and stored on the row; there is no backfill job.
+- **Rows received before #192** have null columns. On the first reply the ids are recovered from the stored raw message (`services/raw-message.ts`; the header section only, at most 64 KB, through mailparser) and stored on the row; there is no backfill job.
 - **Linking a reply to our email.** When a received message's `In-Reply-To` or `References` (most direct first) names the `Message-ID` of an email BunMail sent, the receiver stores that email's id in `inbound_emails.in_reply_to_email_id` (`ON DELETE SET NULL`). The match only counts when the email's sender domain is one of the domains the message was received for (the envelope `RCPT TO` domains, never the `To:` header), so one tenant's inbound mail never links to another tenant's outbound mail. The inbound detail page shows "In reply to: <subject> sent <date>", linking to the email's page (every role that may open the inbound page may open the email page). A failed lookup is logged at `warn` (SQLSTATE only) and the message is stored without a link.
 - **Manual check:** confirm threading once in a real client (Gmail or Apple Mail): reply from the dashboard to a received message and check the reply lands in the same conversation. The automated tests check the headers, not a client's grouping.
 
@@ -75,6 +75,7 @@ src/modules/inbound/
 │   ├── threading.ts                 ← Pure msg-id extraction and reply chain rules (#192)
 │   ├── reply-threading.service.ts   ← Threading columns, reply headers, reply link (#192)
 │   ├── inbound-attachments.service.ts ← Attachments parsed from the stored raw message on view (#486), no DB
+│   ├── raw-message.ts          ← The stored raw message as bytes: `raw_message_bytes`, or the older text column (#493)
 │   └── inbound.service.ts           ← Reads + trash/restore/permanent/empty (DB layer)
 ├── models/
 │   └── inbound-email.schema.ts      ← Drizzle pgTable definition
@@ -98,7 +99,8 @@ Table: `inbound_emails`
 | subject      | varchar(500)   | nullable                   |
 | html         | text           | nullable                   |
 | text_content | text           | nullable                   |
-| raw_message  | text           | nullable (full RFC 822)    |
+| raw_message  | text           | nullable: the message as UTF-8 text, rows received before #493 only |
+| raw_message_bytes | bytea     | nullable: the message exactly as received (#493); null on older rows |
 | message_id   | text           | nullable, valid msg-id (#192) |
 | in_reply_to  | text           | nullable, up to 20 valid msg-ids (#192) |
 | references   | text           | nullable, up to 20 valid msg-ids (#192) |
@@ -226,7 +228,16 @@ The `info` line logged for a stored message (`Inbound email received and stored`
 
 ## Attachments (#486)
 
-Attachments are not extracted when mail arrives: `inbound-attachments.service.ts` parses the stored `raw_message` with `mailparser` when they are asked for, so mail stored before #486 shows its attachments too and no column or table holds them. A parse costs at most the inbound message size cap. An email without a stored raw message, or one that does not parse (logged at `warn` with the email id and the error name), lists none.
+Attachments are not extracted when mail arrives: `inbound-attachments.service.ts` parses the stored raw message with `mailparser` when they are asked for, so mail stored before #486 shows its attachments too and no column or table holds them. A parse costs at most the inbound message size cap. An email without a stored raw message, or one that does not parse (logged at `warn` with the email id and the error name), lists none.
+
+### Raw message storage (#493)
+
+The receiver stores each message exactly as it arrived, in `raw_message_bytes` (`bytea`); `raw_message` stays null on those rows. Everything that reads the original (attachments, threading recovery) goes through `rawMessageBytesOf(email)` in `services/raw-message.ts`: the bytes when the row has them, otherwise the old text column re-encoded as UTF-8.
+
+- **Rows received before #493** hold only `raw_message`, a UTF-8 decoding of the message in which every byte sequence that was not valid UTF-8 had already been replaced with U+FFFD. Base64 and quoted-printable parts are ASCII and unaffected; a part sent with `Content-Transfer-Encoding: 8bit` or `binary` in another charset (a Windows-1252 text file, for example) downloads from such a row with damaged bytes and a wrong size. The original bytes are gone, so there is no backfill.
+- **Size.** One copy per message, as before: up to the inbound message size cap (10 MB) per row, in `bytea` instead of `text`. The trash purge deletes the row, and the bytes with it.
+- **Downgrade.** A version from before #493 does not read `raw_message_bytes`: emails received after the upgrade show no attachments there.
+- The bounce, complaint and DMARC detectors still read a UTF-8 text view of the message in memory; it is never stored.
 
 - **Dashboard:** the inbound detail page lists them (name, type, size, inline Content-ID, all escaped) for live and trashed mail; `GET /dashboard/inbound/:id/attachments/:position` downloads one, `memberGuard`, like the page.
 - **API:** `GET /api/v1/inbound/:id/attachments` and `GET /api/v1/inbound/:id/attachments/:position` (admin keys), and `attachments` on `GET /api/v1/inbound/:id`. See [api.md](api.md).
@@ -383,7 +394,7 @@ The first `Message-ID`, `In-Reply-To` and `References` of a message from its raw
 The receiver's threading columns, with the link to our email scoped to the recipients' domains.
 
 #### `replyHeadersForInbound(inboundId)`
-The reply headers for a dashboard reply, recovering the ids from `raw_message` once for older rows.
+The reply headers for a dashboard reply, recovering the ids from the stored raw message once for older rows.
 
 #### `getRepliedEmail(inbound)`
 The linked email (id, subject, sent time) for the detail page.

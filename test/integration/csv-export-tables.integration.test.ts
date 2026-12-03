@@ -261,6 +261,7 @@ const FORBIDDEN_HEADERS = new Set([
   "html",
   "text_content",
   "raw_message",
+  "raw_message_bytes",
   "headers",
   "attachments",
   "key_hash",
