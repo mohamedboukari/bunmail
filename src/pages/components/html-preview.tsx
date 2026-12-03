@@ -377,26 +377,50 @@ interface LiveHtmlPreviewProps {
   initialHtml?: string | null;
   title?: string;
   minHeight?: string;
+  /**
+   * Fill `{{variable}}` placeholders with sample values (templates). Off
+   * for the Send form: an email sent from it has no variables, so braces
+   * are shown as typed.
+   */
+  samples?: boolean;
+  /**
+   * The HTML is not all the operator's own (the reply form quotes the
+   * inbound email): the preview gets the email preview's policy (#419),
+   * remote images blocked, here and in the client-side re-render.
+   */
+  untrusted?: boolean;
 }
 
 /**
  * LiveHtmlPreview: a sandboxed iframe that mirrors a `<textarea>` as the user
- * types, with `{{variable}}` placeholders rendered as sample values.
+ * types, with `{{variable}}` placeholders rendered as sample values unless
+ * `samples` is off.
  *
  * The first paint is server-rendered from `initialHtml` (so the saved template
  * shows immediately and degrades gracefully without JS); thereafter
  * the dashboard script updates the iframe's `srcdoc` on every keystroke.
  * Stays `sandbox="allow-same-origin"` (no `allow-scripts`) so embedded scripts
  * never execute: same posture as the static {@link HtmlPreview}.
+ *
+ * With `untrusted`, the first paint is the sanitized email preview document
+ * ({@link buildEmailPreviewDocument}, remote images blocked) and the iframe
+ * carries the policy in `data-csp`: the script puts it in every document it
+ * builds and turns each `<link`, `<meta`, `<base` and `<iframe` start tag
+ * into text (it has no `HTMLRewriter`, so nothing is removed, only made
+ * inert).
  */
 export function LiveHtmlPreview({
   textareaId,
   initialHtml = "",
   title = "Template HTML preview",
   minHeight = "240px",
+  samples = true,
+  untrusted = false,
 }: LiveHtmlPreviewProps) {
+  const html = initialHtml ?? "";
+  const filled = samples ? renderPreviewSamples(html) : html;
   const wrappedHtml = encodeSrcdoc(
-    wrapWithDarkModeStyles(renderPreviewSamples(initialHtml ?? "")),
+    untrusted ? buildEmailPreviewDocument(filled, false) : wrapWithDarkModeStyles(filled),
   );
 
   return (
@@ -407,6 +431,8 @@ export function LiveHtmlPreview({
       sandbox="allow-same-origin"
       title={title}
       data-source={textareaId}
+      data-samples={samples ? undefined : "off"}
+      data-csp={untrusted ? previewCsp(false) : undefined}
     ></iframe>
   );
 }
