@@ -80,7 +80,7 @@
     "@simplewebauthn/server": "14.1.0",
     "drizzle-orm": "^0.45.4",
     "elysia": "^1.4.31",
-    "fast-xml-parser": "^5.12.0",
+    "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.3",
     "file-type": "^22.3.0",
     "mailparser": "^3.14.2",
