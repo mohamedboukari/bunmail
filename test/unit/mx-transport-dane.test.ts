@@ -198,7 +198,7 @@ describe("DANE sessions against a real smtp-server (#345)", () => {
     expect(shuffled.error).toBeUndefined();
     /** Leaf first, then both issuers in the runtime's order (sent or by issuer). */
     expect(shuffled.chain[0]).toBe("CN=mx.dane.example");
-    expect([...shuffled.chain].sort()).toEqual([
+    expect(shuffled.chain.toSorted()).toEqual([
       "CN=BunMail DANE test intermediate",
       "CN=BunMail DANE test root",
       "CN=mx.dane.example",
