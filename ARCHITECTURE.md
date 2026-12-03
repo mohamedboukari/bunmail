@@ -966,7 +966,8 @@ Retention: finished rows (`delivered` and `failed`) are deleted by the worker's 
 | subject      | varchar(500)   | nullable                        |
 | html         | text           | nullable                        |
 | text_content | text           | nullable                        |
-| raw_message  | text           | nullable                        |
+| raw_message  | text           | nullable: UTF-8 text, rows received before #493 only |
+| raw_message_bytes | bytea     | nullable: the message exactly as received (#493) |
 | message_id   | text           | nullable: the message's valid `Message-ID` (#192) |
 | in_reply_to  | text           | nullable: up to 20 valid msg-ids from `In-Reply-To` (#192) |
 | references   | text           | nullable: up to 20 valid msg-ids from `References`, root kept (#192) |

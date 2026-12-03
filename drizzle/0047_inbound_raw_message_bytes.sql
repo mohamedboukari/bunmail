@@ -1,0 +1,1 @@
+ALTER TABLE "inbound_emails" ADD COLUMN "raw_message_bytes" "bytea";

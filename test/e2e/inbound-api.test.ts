@@ -105,6 +105,7 @@ const mockInbound = {
   subject: "Test inbound",
   html: "<p>Inbound test</p>",
   textContent: "Inbound test",
+  rawMessageBytes: null,
   rawMessage: "raw...",
   receivedAt: new Date("2024-01-01"),
   deletedAt: null as Date | null,
@@ -118,6 +119,7 @@ const mockInbound = {
 const mockInboundWithAttachment = {
   ...mockInbound,
   id: "inb_files",
+  rawMessageBytes: null,
   rawMessage: [
     "From: sender@gmail.com",
     "To: hello@example.com",

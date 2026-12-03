@@ -15,6 +15,7 @@ import {
 } from "./threading.ts";
 import { getInboundEmailById, getTrashedInboundEmailById } from "./inbound.service.ts";
 import type { InboundEmail } from "../types/inbound.types.ts";
+import { rawMessageBytesOf } from "./raw-message.ts";
 
 /**
  * Threading of inbound mail and dashboard replies (#192): what the receiver
@@ -132,11 +133,12 @@ export async function threadingColumnsFor(
  * The header section of a raw message, at most
  * {@link MAX_HEADER_SECTION_BYTES}; `null` when it is longer.
  */
-function headerSectionOf(raw: string): string | null {
-  const head = raw.slice(0, MAX_HEADER_SECTION_BYTES);
+function headerSectionOf(raw: Buffer): string | null {
+  /** Only the head is decoded, never a whole 10 MB message. */
+  const head = raw.subarray(0, MAX_HEADER_SECTION_BYTES).toString("utf-8");
   const end = /\r?\n\r?\n/.exec(head);
   if (end) return head.slice(0, end.index);
-  return raw.length <= MAX_HEADER_SECTION_BYTES ? raw : null;
+  return raw.length <= MAX_HEADER_SECTION_BYTES ? head : null;
 }
 
 /**
@@ -146,8 +148,8 @@ function headerSectionOf(raw: string): string | null {
  */
 async function recoverThreading(inbound: InboundEmail): Promise<StoredThreading> {
   const none: StoredThreading = { messageId: null, inReplyTo: null, references: null };
-  const headers =
-    inbound.rawMessage === null ? null : headerSectionOf(inbound.rawMessage);
+  const raw = rawMessageBytesOf(inbound);
+  const headers = raw === null ? null : headerSectionOf(raw);
   if (headers === null) return none;
 
   const parsed = await simpleParser(`${headers}\r\n\r\n`, {

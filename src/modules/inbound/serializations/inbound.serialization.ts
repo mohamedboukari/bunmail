@@ -2,7 +2,7 @@ import type { InboundAttachmentMeta, InboundEmail } from "../types/inbound.types
 
 /**
  * Shape of an inbound email in API responses.
- * Omits `rawMessage` to keep response sizes small.
+ * Omits the raw message (`rawMessage`, `rawMessageBytes`) to keep response sizes small.
  */
 export interface SerializedInboundEmail {
   id: string;

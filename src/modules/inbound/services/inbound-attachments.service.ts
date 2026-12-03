@@ -1,5 +1,6 @@
 import { simpleParser, type Attachment } from "mailparser";
 import { logger } from "../../../utils/logger.ts";
+import { rawMessageBytesOf } from "./raw-message.ts";
 import type {
   InboundAttachment,
   InboundAttachmentMeta,
@@ -11,6 +12,8 @@ import type {
  * message on demand: nothing is extracted at receive time, so mail stored
  * before this feature shows its attachments too, and no migration is
  * needed. The cost of a parse is bounded by the inbound message size cap.
+ * Rows received before #493 hold the message as UTF-8 text, so a part
+ * they carried as 8bit or binary in another charset is already damaged.
  *
  * Inline images need no work here: `simpleParser` already rewrites
  * `cid:` references to `data:` URIs when the message is stored, which the
@@ -29,9 +32,11 @@ function fallbackFilename(position: number): string {
  * message may embed sender content.
  */
 async function parseAttachments(email: InboundEmail): Promise<Attachment[]> {
-  if (email.rawMessage === null || email.rawMessage === "") return [];
+  /** The bytes as received (#493): an 8bit part in any charset keeps its bytes. */
+  const raw = rawMessageBytesOf(email);
+  if (raw === null) return [];
   try {
-    const parsed = await simpleParser(email.rawMessage, {
+    const parsed = await simpleParser(raw, {
       skipHtmlToText: true,
       skipTextToHtml: true,
       skipTextLinks: true,
