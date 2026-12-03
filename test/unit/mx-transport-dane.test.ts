@@ -170,13 +170,15 @@ describe("DANE sessions against a real smtp-server (#345)", () => {
     expect(server.snis()).toEqual(["mx.dane.example"]);
   });
 
-  test("the runtime exposes the presented chain, in the order sent (#447, #455)", async () => {
+  test("the runtime exposes the whole presented chain, leaf first (#447, #455, #490)", async () => {
     /**
      * Bun 1.3.14 exposed the leaf alone; Bun 1.4 links `issuerCertificate`
-     * in `getPeerCertificate(true)` in the order the server sent the
-     * certificates (Node reorders them), which DANE-TA needs. A server
-     * sending them out of order (TLS 1.3 allows it) still authenticates:
-     * the verifier builds the path itself.
+     * in `getPeerCertificate(true)`, which DANE-TA needs. The order of the
+     * links is the runtime's: Bun 1.4.5 keeps the order the server sent,
+     * Bun 1.4.6 orders them by issuer, as Node does (#490). The verifier
+     * builds the path itself, so only the leaf's place and the set of
+     * certificates matter, and a server sending them out of order (TLS 1.3
+     * allows it) still authenticates.
      */
     const ordered = await startServer("starttls", "dane/ta3-chain");
     const root = cert("ta3-root");
@@ -194,10 +196,12 @@ describe("DANE sessions against a real smtp-server (#345)", () => {
       host: daneHost([sha256Record(2, 0, root)]),
     });
     expect(shuffled.error).toBeUndefined();
-    expect(shuffled.chain).toEqual([
-      "CN=mx.dane.example",
-      "CN=BunMail DANE test root",
+    /** Leaf first, then both issuers in the runtime's order (sent or by issuer). */
+    expect(shuffled.chain[0]).toBe("CN=mx.dane.example");
+    expect([...shuffled.chain].sort()).toEqual([
       "CN=BunMail DANE test intermediate",
+      "CN=BunMail DANE test root",
+      "CN=mx.dane.example",
     ]);
     expect(await unordered.waitForMessages(1)).toBe(1);
   });
