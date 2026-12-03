@@ -189,10 +189,11 @@
       target.type === "file" &&
       target.hasAttribute("data-max-files")
     ) {
-      var files = addToChosenFiles(
+      var chosen = addToChosenFiles(
         target,
         target.files ? Array.prototype.slice.call(target.files) : [],
       );
+      var files = chosen.files;
       var maxFiles = Number(target.getAttribute("data-max-files"));
       var maxMb = Number(target.getAttribute("data-max-total-mb"));
       var total = files.reduce(function (sum, file) {
@@ -204,8 +205,10 @@
       } else if (total > maxMb * 1000000) {
         message = "Attachments must total at most " + maxMb + " MB.";
       }
+      /* Shown only when it is new: a Remove click that leaves the same problem stays quiet. */
+      var previous = target.validationMessage;
       target.setCustomValidity(message);
-      if (message) target.reportValidity();
+      if (message && message !== previous) target.reportValidity();
       var summary = target.form
         ? target.form.querySelector("[data-attachment-summary]")
         : null;
@@ -219,7 +222,10 @@
               formatMb(total) +
               " of " +
               maxMb +
-              " MB.";
+              " MB." +
+              (chosen.skipped > 0
+                ? " (" + chosen.skipped + " already attached, skipped)"
+                : "");
         summary.classList.toggle("text-red-600", message !== "");
         summary.classList.toggle("dark:text-red-400", message !== "");
       }
@@ -276,12 +282,15 @@
    * collected from several folders; an empty pick (the picker cancelled)
    * keeps them. A Remove click replaces the list instead. Without
    * `DataTransfer` the input cannot be given a list: the pick is used as
-   * it is. Returns the input's files after the change.
+   * it is. Returns the input's files after the change, and how many picked
+   * files were skipped as already chosen: two different files can share a
+   * name, size and date, so the summary says when one was left out.
    */
   function addToChosenFiles(input, picked) {
-    if (typeof window.DataTransfer !== "function") return picked;
+    if (typeof window.DataTransfer !== "function") return { files: picked, skipped: 0 };
     var before = chosenFiles.get(input) || [];
     var files = picked;
+    var skipped = 0;
     if (replacingFiles.has(input)) {
       replacingFiles.delete(input);
     } else if (before.length > 0) {
@@ -294,7 +303,8 @@
             other.lastModified === file.lastModified
           );
         });
-        if (!known) files.push(file);
+        if (known) skipped++;
+        else files.push(file);
       });
       var all = new DataTransfer();
       files.forEach(function (file) {
@@ -303,7 +313,7 @@
       input.files = all.files;
     }
     chosenFiles.set(input, files);
-    return files;
+    return { files: files, skipped: skipped };
   }
 
   /*
@@ -361,8 +371,9 @@
    * Posts an upload form and follows the server's answer. A send always
    * ends in a redirect (to the flash, or to the login page when the
    * session ended): the browser goes there. Anything else is a refusal
-   * from before the route ran, shown as text in the form's
-   * `[data-upload-error]`, with the form left as filled in.
+   * shown as text in the form's `[data-upload-error]`, with the form left
+   * as filled in: "Not sent" for a 4xx (refused before the route ran), an
+   * unknown outcome for a 5xx, a network error or the 2 minute timeout.
    */
   function sendUploadForm(form) {
     var btn = form.querySelector('button[type="submit"]');
@@ -393,44 +404,67 @@
       errorEl.classList.add("hidden");
     }
     busy(true);
+    /** A stalled upload must not leave the button on "Sending…" for good. */
+    var controller = new AbortController();
+    var timer = setTimeout(function () {
+      controller.abort();
+    }, 120000);
     fetch(form.action, {
       method: "POST",
       body: new FormData(form),
       credentials: "same-origin",
-    }).then(
-      function (res) {
-        if (res.redirected) {
-          var next = new URL(res.url, window.location.href);
-          if (next.origin === window.location.origin) {
-            window.location.assign(next.href);
-          } else {
-            window.location.reload();
+      signal: controller.signal,
+    })
+      .finally(function () {
+        clearTimeout(timer);
+      })
+      .then(
+        function (res) {
+          if (res.redirected) {
+            var next = new URL(res.url, window.location.href);
+            if (next.origin === window.location.origin) {
+              /** fetch already followed the 302 (one extra render); loading it shows the flash. */
+              window.location.assign(next.href);
+            } else {
+              window.location.reload();
+            }
+            return;
           }
-          return;
-        }
-        if (res.status === 413) {
+          if (res.status === 413) {
+            fail(
+              "Not sent: the upload was refused as too large (HTTP 413) before it reached BunMail. " +
+                "The server, or a proxy in front of it, accepts less than the attachment limit: " +
+                "remove or shrink the attachments, or have the proxy's body limit raised " +
+                "(nginx: client_max_body_size).",
+            );
+            return;
+          }
+          /*
+           * A 5xx can come after BunMail queued the email (a proxy's 504 on
+           * a slow send): "Not sent" would invite a second send.
+           */
+          if (res.status >= 500) {
+            fail(
+              "The server answered HTTP " +
+                res.status +
+                ": the email may already be queued. Check the Emails list before sending again.",
+            );
+            return;
+          }
           fail(
-            "Not sent: the upload was refused as too large (HTTP 413) before it reached BunMail. " +
-              "The server, or a proxy in front of it, accepts less than the attachment limit: " +
-              "remove or shrink the attachments, or have the proxy's body limit raised " +
-              "(nginx: client_max_body_size).",
+            "Not sent: the server answered HTTP " +
+              res.status +
+              ". Check the fields, or reload the page and try again.",
           );
-          return;
-        }
-        fail(
-          "Not sent: the server answered HTTP " +
-            res.status +
-            ". Check the fields, or reload the page and try again.",
-        );
-      },
-      function () {
-        fail(
-          "The server could not be reached, or the connection was cut during the upload " +
-            "(a proxy can do that to a request over its size limit). " +
-            "Check the Emails list before sending again.",
-        );
-      },
-    );
+        },
+        function () {
+          fail(
+            "The server could not be reached, or the connection was cut or timed out during the upload " +
+              "(a proxy can do that to a request over its size limit). " +
+              "Check the Emails list before sending again.",
+          );
+        },
+      );
   }
 
   /** The row checkboxes of one bulk-selection form. */
@@ -999,6 +1033,11 @@
      * declares the email preview's policy before anything else (#419), and
      * the elements that reach the network whatever a CSP says (`<link>`,
      * `<meta>`, `<base>`, a nested `<iframe srcdoc>`) are turned into text.
+     * Looser than the server's first paint by design: that one removes
+     * `<svg>`, `<math>`, `<noscript>` and `<iframe>` with their content
+     * (`sanitizeEmailForPreview`), which needs a real parser. After the
+     * first keystroke such content shows again (an iframe as text); the
+     * policy still blocks every fetch.
      */
     function wrap(html, csp) {
       return (
