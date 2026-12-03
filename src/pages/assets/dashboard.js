@@ -17,13 +17,18 @@
  *   data-navigate-on-change     select: opens the URL of the chosen option
  *   data-autosubmit             select: submits its own form on change (rows per page, #429)
  *   data-max-files / -total-mb  file input: refuses more files or bytes than the server takes (#488)
+ *   data-attachment-summary     next to that input: the count and size of the chosen files
+ *   data-attachment-list        next to that input: the chosen files, each with a Remove button;
+ *                               picking again adds to them
+ *   data-upload-form            form: sent with fetch, so a refused upload (413) shows a
+ *                               message in its [data-upload-error] instead of a bare error page
  *   data-submit-once            on <body>: a submitted form's button is disabled (no double submit)
  *   data-bulk / -all / -row     bulk selection: a select-all box, row boxes, an action bar
  *   data-bulk-bar / -count      (with the count) shown while any row is checked
  *   data-chip-input             email chip input (`email-chip-input.tsx`)
  *   time[data-bm-time]          timestamps shown in the viewer's locale (`time-display.tsx`)
  *   iframe.html-preview-frame   email HTML preview (`html-preview.tsx`)
- *   iframe.live-html-preview-frame  template preview following a textarea
+ *   iframe.live-html-preview-frame  template / Send form preview following a textarea
  *   data-passkey="create|get"   a passkey ceremony (`passkey-ceremony.tsx`, #223)
  */
 (function () {
@@ -119,6 +124,23 @@
     runPasskey(scope, new URLSearchParams(), start);
   });
 
+  /*
+   * An upload form (`data-upload-form`, the Send form) is sent with fetch.
+   * A request over a reverse proxy's body limit never reaches BunMail: the
+   * proxy answers 413 with its own page (or cuts the connection), which a
+   * plain submit shows instead of the dashboard. Registered before the
+   * double-submit guard, which then sees the submit cancelled; the button
+   * is handled here.
+   */
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!(form instanceof HTMLFormElement) || e.defaultPrevented) return;
+    if (!form.hasAttribute("data-upload-form")) return;
+    if (typeof window.fetch !== "function") return;
+    e.preventDefault();
+    sendUploadForm(form);
+  });
+
   /* Prevent double form submissions: disables the button and shows "Processing…". */
   document.addEventListener("submit", function (e) {
     var form = e.target;
@@ -167,7 +189,10 @@
       target.type === "file" &&
       target.hasAttribute("data-max-files")
     ) {
-      var files = target.files ? Array.prototype.slice.call(target.files) : [];
+      var files = addToChosenFiles(
+        target,
+        target.files ? Array.prototype.slice.call(target.files) : [],
+      );
       var maxFiles = Number(target.getAttribute("data-max-files"));
       var maxMb = Number(target.getAttribute("data-max-total-mb"));
       var total = files.reduce(function (sum, file) {
@@ -181,6 +206,24 @@
       }
       target.setCustomValidity(message);
       if (message) target.reportValidity();
+      var summary = target.form
+        ? target.form.querySelector("[data-attachment-summary]")
+        : null;
+      if (summary) {
+        summary.textContent =
+          files.length === 0
+            ? ""
+            : files.length +
+              (files.length === 1 ? " file" : " files") +
+              " selected, " +
+              formatMb(total) +
+              " of " +
+              maxMb +
+              " MB.";
+        summary.classList.toggle("text-red-600", message !== "");
+        summary.classList.toggle("dark:text-red-400", message !== "");
+      }
+      renderAttachmentList(target, files);
       return;
     }
 
@@ -215,6 +258,180 @@
       refreshBulk(scope);
     }
   });
+
+  /** Bytes as MB of 1,000,000 bytes (the unit of the attachment limit), one decimal. */
+  function formatMb(bytes) {
+    var mb = bytes / 1000000;
+    return (mb > 0 && mb < 0.1 ? "0.1" : mb.toFixed(1)) + " MB";
+  }
+
+  /* The files chosen so far, per limited file input, and the inputs whose list is being replaced. */
+  var chosenFiles = new WeakMap();
+  var replacingFiles = new WeakSet();
+
+  /*
+   * A file input forgets its files each time the picker is used again.
+   * Here a new pick is added to the files already chosen (the same file
+   * twice, by name, size and date, is kept once), so attachments can be
+   * collected from several folders; an empty pick (the picker cancelled)
+   * keeps them. A Remove click replaces the list instead. Without
+   * `DataTransfer` the input cannot be given a list: the pick is used as
+   * it is. Returns the input's files after the change.
+   */
+  function addToChosenFiles(input, picked) {
+    if (typeof window.DataTransfer !== "function") return picked;
+    var before = chosenFiles.get(input) || [];
+    var files = picked;
+    if (replacingFiles.has(input)) {
+      replacingFiles.delete(input);
+    } else if (before.length > 0) {
+      files = before.slice();
+      picked.forEach(function (file) {
+        var known = files.some(function (other) {
+          return (
+            other.name === file.name &&
+            other.size === file.size &&
+            other.lastModified === file.lastModified
+          );
+        });
+        if (!known) files.push(file);
+      });
+      var all = new DataTransfer();
+      files.forEach(function (file) {
+        all.items.add(file);
+      });
+      input.files = all.files;
+    }
+    chosenFiles.set(input, files);
+    return files;
+  }
+
+  /*
+   * The chosen files of a limited file input, in the form's
+   * `[data-attachment-list]`: name, size and a Remove button each, so a
+   * selection over the limit can be brought under it without choosing
+   * every file again. A file input's list is read-only: removing one file
+   * builds a new list with `DataTransfer` and fires `change`, which checks
+   * the limits and draws the list again. Without `DataTransfer` (old
+   * browsers) the list has no buttons. Names are written as text.
+   */
+  function renderAttachmentList(input, files) {
+    var list = input.form ? input.form.querySelector("[data-attachment-list]") : null;
+    if (!list) return;
+    list.textContent = "";
+    list.classList.toggle("hidden", files.length === 0);
+    var canRemove = typeof window.DataTransfer === "function";
+    files.forEach(function (file, index) {
+      var item = document.createElement("li");
+      item.className = "flex items-center justify-between gap-3 px-3 py-1.5 text-sm";
+      var name = document.createElement("span");
+      name.className = "truncate text-gray-900 dark:text-gray-100";
+      name.textContent = file.name;
+      var side = document.createElement("span");
+      side.className = "flex items-center gap-3 shrink-0";
+      var size = document.createElement("span");
+      size.className = "text-xs text-gray-500 dark:text-gray-400";
+      size.textContent = formatMb(file.size);
+      side.appendChild(size);
+      if (canRemove) {
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.className =
+          "text-xs font-medium text-red-600 dark:text-red-400 hover:underline";
+        remove.textContent = "Remove";
+        remove.setAttribute("aria-label", "Remove " + file.name);
+        remove.addEventListener("click", function () {
+          var kept = new DataTransfer();
+          files.forEach(function (other, i) {
+            if (i !== index) kept.items.add(other);
+          });
+          replacingFiles.add(input);
+          input.files = kept.files;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        side.appendChild(remove);
+      }
+      item.appendChild(name);
+      item.appendChild(side);
+      list.appendChild(item);
+    });
+  }
+
+  /*
+   * Posts an upload form and follows the server's answer. A send always
+   * ends in a redirect (to the flash, or to the login page when the
+   * session ended): the browser goes there. Anything else is a refusal
+   * from before the route ran, shown as text in the form's
+   * `[data-upload-error]`, with the form left as filled in.
+   */
+  function sendUploadForm(form) {
+    var btn = form.querySelector('button[type="submit"]');
+    var errorEl = form.querySelector("[data-upload-error]");
+    if (btn && btn.disabled) return;
+    var label = btn ? btn.textContent : "";
+
+    function busy(on) {
+      if (!btn) return;
+      btn.disabled = on;
+      btn.textContent = on ? "Sending…" : label;
+      btn.classList.toggle("opacity-60", on);
+      btn.classList.toggle("cursor-not-allowed", on);
+    }
+    function fail(message) {
+      busy(false);
+      if (!errorEl) {
+        window.alert(message);
+        return;
+      }
+      errorEl.textContent = message;
+      errorEl.classList.remove("hidden");
+      errorEl.scrollIntoView({ block: "nearest" });
+    }
+
+    if (errorEl) {
+      errorEl.textContent = "";
+      errorEl.classList.add("hidden");
+    }
+    busy(true);
+    fetch(form.action, {
+      method: "POST",
+      body: new FormData(form),
+      credentials: "same-origin",
+    }).then(
+      function (res) {
+        if (res.redirected) {
+          var next = new URL(res.url, window.location.href);
+          if (next.origin === window.location.origin) {
+            window.location.assign(next.href);
+          } else {
+            window.location.reload();
+          }
+          return;
+        }
+        if (res.status === 413) {
+          fail(
+            "Not sent: the upload was refused as too large (HTTP 413) before it reached BunMail. " +
+              "The server, or a proxy in front of it, accepts less than the attachment limit: " +
+              "remove or shrink the attachments, or have the proxy's body limit raised " +
+              "(nginx: client_max_body_size).",
+          );
+          return;
+        }
+        fail(
+          "Not sent: the server answered HTTP " +
+            res.status +
+            ". Check the fields, or reload the page and try again.",
+        );
+      },
+      function () {
+        fail(
+          "The server could not be reached, or the connection was cut during the upload " +
+            "(a proxy can do that to a request over its size limit). " +
+            "Check the Emails list before sending again.",
+        );
+      },
+    );
+  }
 
   /** The row checkboxes of one bulk-selection form. */
   function bulkRows(scope) {
@@ -777,12 +994,21 @@
         },
       );
     }
-    function wrap(html) {
+    /*
+     * An untrusted preview (`data-csp`, the reply form's quoted email)
+     * declares the email preview's policy before anything else (#419), and
+     * the elements that reach the network whatever a CSP says (`<link>`,
+     * `<meta>`, `<base>`, a nested `<iframe srcdoc>`) are turned into text.
+     */
+    function wrap(html, csp) {
       return (
         '<!DOCTYPE html><html><head><meta charset="UTF-8">' +
+        (csp ? '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' : "") +
         STYLE +
         "</head><body>" +
-        html +
+        (csp
+          ? html.replace(/<((?:link|meta|base|iframe)(?=[\t\n\f\r />]|$))/gi, "&lt;$1")
+          : html) +
         "</body></html>"
       );
     }
@@ -792,9 +1018,13 @@
       var source = sourceId ? document.getElementById(sourceId) : null;
       if (!source) return;
 
+      var useSamples = iframe.getAttribute("data-samples") !== "off";
+      /* Never from the email: the server writes it, and a quote in it would end the attribute. */
+      var csp = (iframe.getAttribute("data-csp") || "").replace(/"/g, "");
       var timer = null;
       function render() {
-        iframe.srcdoc = wrap(substitute(source.value || ""));
+        var html = source.value || "";
+        iframe.srcdoc = wrap(useSamples ? substitute(html) : html, csp);
       }
       /* Re-sync theme and height each time the (re)loaded srcdoc is ready. */
       iframe.addEventListener("load", function () {

@@ -1,6 +1,7 @@
 import { BaseLayout } from "../layouts/base.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { EmailChipInput } from "../components/email-chip-input.tsx";
+import { LiveHtmlPreview, LiveHtmlPreviewData } from "../components/html-preview.tsx";
 import type { ApiKey } from "../../modules/api-keys/types/api-key.types.ts";
 
 /**
@@ -46,6 +47,9 @@ export function SendEmailPage({
   attachmentLimits,
   prefill,
 }: SendEmailPageProps) {
+  /** A reply carries the inbound email's quoted HTML (#86). */
+  const isReply = prefill?.inboundId !== undefined;
+
   return (
     <BaseLayout title="Send Email" activeNav="send">
       <h1 class="text-xl font-semibold mb-6">Send Email</h1>
@@ -60,6 +64,7 @@ export function SendEmailPage({
           action="/dashboard/send"
           enctype="multipart/form-data"
           class="space-y-4"
+          data-upload-form
         >
           {prefill?.inboundId !== undefined && (
             <input type="hidden" name="inboundId" value={prefill.inboundId} />
@@ -211,16 +216,34 @@ export function SendEmailPage({
             >
               HTML Body
             </label>
-            <textarea
-              id="html"
-              name="html"
-              rows="8"
-              placeholder="<p>Hello, world!</p>"
-              class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-hidden focus:ring-2 focus:ring-gray-400 dark:focus:ring-gray-500 focus:border-transparent"
-              safe
-            >
-              {prefill?.html ?? ""}
-            </textarea>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <textarea
+                id="html"
+                name="html"
+                rows="12"
+                placeholder="<p>Hello, world!</p>"
+                class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-hidden focus:ring-2 focus:ring-gray-400 dark:focus:ring-gray-500 focus:border-transparent font-mono"
+                safe
+              >
+                {prefill?.html ?? ""}
+              </textarea>
+              {/* Live preview. A reply quotes the inbound email, whose HTML
+                  is not the operator's: its remote images stay blocked (#419). */}
+              <div class="border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900 p-3 overflow-auto">
+                <LiveHtmlPreview
+                  textareaId="html"
+                  initialHtml={prefill?.html}
+                  title="Email HTML preview"
+                  samples={false}
+                  untrusted={isReply}
+                />
+              </div>
+            </div>
+            <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
+              {isReply
+                ? "Live preview. Remote images are not loaded here: the quoted email could track the open."
+                : "Live preview of the HTML body."}
+            </p>
           </div>
 
           {/* text */}
@@ -263,7 +286,25 @@ export function SendEmailPage({
             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1" safe>
               {`Up to ${attachmentLimits.maxFiles} files, ${attachmentLimits.maxTotalMb} MB in total. Executables and scripts are refused.`}
             </p>
+            {/* Filled by `dashboard.js`: each chosen file with a Remove button. */}
+            <ul
+              class="hidden mt-2 border border-gray-200 dark:border-gray-800 rounded-lg divide-y divide-gray-200 dark:divide-gray-800"
+              data-attachment-list
+            ></ul>
+            {/* Filled by `dashboard.js` with the count and size of the chosen files. */}
+            <p
+              class="text-xs text-gray-500 dark:text-gray-400 mt-1"
+              data-attachment-summary
+              aria-live="polite"
+            ></p>
           </div>
+
+          {/* A refusal from before the route ran (a proxy's 413), written by `dashboard.js`. */}
+          <p
+            class="hidden px-3 py-2 text-sm rounded-lg border border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-900/20 dark:text-red-200"
+            data-upload-error
+            role="alert"
+          ></p>
 
           <button
             type="submit"
@@ -273,6 +314,7 @@ export function SendEmailPage({
           </button>
         </form>
       </div>
+      <LiveHtmlPreviewData />
     </BaseLayout>
   );
 }

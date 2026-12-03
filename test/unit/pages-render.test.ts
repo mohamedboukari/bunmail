@@ -378,6 +378,55 @@ describe("Dashboard page render smoke tests", () => {
     expect(html).toContain("Up to 10 files, 18 MB in total.");
   });
 
+  test("SendEmailPage has a live preview of the HTML body, without sample values", async () => {
+    const html = await SendEmailPage({
+      apiKeys: [apiKey],
+      defaultApiKeyId: apiKey.id,
+      attachmentLimits: { maxFiles: 10, maxTotalMb: 18 },
+      prefill: { html: "<p>Hi {{name}}</p>" },
+    });
+    expect(html).toMatch(
+      /<iframe[^>]*class="live-html-preview-frame[^>]*data-source="html"[^>]*data-samples="off"/,
+    );
+    expect(html).toContain('id="bm-live-preview-data"');
+    /** Braces are shown as typed: a dashboard send has no variables. */
+    expect(/srcdoc="([^"]*)"/.exec(html)?.[1]).toContain("Hi {{name}}");
+    /** The operator's own HTML: no preview policy. */
+    expect(html).not.toContain("data-csp");
+  });
+
+  test("SendEmailPage as a reply previews the quoted email with remote images blocked", async () => {
+    const html = await SendEmailPage({
+      apiKeys: [apiKey],
+      defaultApiKeyId: apiKey.id,
+      attachmentLimits: { maxFiles: 10, maxTotalMb: 18 },
+      prefill: {
+        inboundId: "inb_1",
+        html: '<blockquote><link rel="prerender" href="https://t.example/x"><img src="https://t.example/p.gif"></blockquote>',
+      },
+    });
+    expect(html).toContain(
+      "data-csp=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\"",
+    );
+    const srcdoc = /srcdoc="([^"]*)"/.exec(html)?.[1] ?? "";
+    /** The first paint declares the policy and has lost the resource hint. */
+    expect(srcdoc).toContain("Content-Security-Policy");
+    expect(srcdoc).not.toContain("prerender");
+    expect(html).toContain("Remote images are not loaded here");
+  });
+
+  test("SendEmailPage is an upload form with an error slot and a file summary", async () => {
+    const html = await SendEmailPage({
+      apiKeys: [apiKey],
+      defaultApiKeyId: apiKey.id,
+      attachmentLimits: { maxFiles: 10, maxTotalMb: 18 },
+    });
+    expect(html).toMatch(/<form[^>]*data-upload-form/);
+    expect(html).toMatch(/<p[^>]*class="hidden[^>]*data-upload-error[^>]*role="alert"/);
+    expect(html).toContain("data-attachment-summary");
+    expect(html).toMatch(/<ul[^>]*class="hidden[^>]*data-attachment-list/);
+  });
+
   test("SendEmailPage has a Reply-To input (#169)", async () => {
     const html = await SendEmailPage({
       apiKeys: [apiKey],
@@ -913,6 +962,27 @@ describe("Component render smoke tests", () => {
     });
     expect(seeded).toContain("Alex Doe");
     expect(seeded).not.toContain("{{name}}");
+
+    /** `samples: false` (the Send form): placeholders stay as typed. */
+    const plain = await LiveHtmlPreview({
+      textareaId: "html",
+      initialHtml: "<p>Hi {{name}}</p>",
+      samples: false,
+    });
+    expect(plain).toContain("{{name}}");
+    expect(plain).toContain('data-samples="off"');
+    expect(seeded).not.toContain("data-samples");
+
+    /** `untrusted` (a reply): the email preview's policy, images blocked. */
+    const untrusted = await LiveHtmlPreview({
+      textareaId: "html",
+      initialHtml: '<meta http-equiv="refresh" content="0;url=https://t.example">hi',
+      samples: false,
+      untrusted: true,
+    });
+    expect(untrusted).toContain("img-src data:");
+    expect(untrusted).not.toContain("refresh");
+    expect(seeded).not.toContain("data-csp");
   });
 
   test("Pagination: first / middle / last page", () => {
