@@ -14,7 +14,7 @@ import type { ExportColumn, ExportSource, KeysetRow } from "../types/export.type
  * tombstones, inbound, inbound trash.
  *
  * Each `SELECT` names its fields one by one, so a body (`html`,
- * `text_content`, `raw_message`), custom headers, attachments or the
+ * `text_content`, `raw_message`, `raw_message_bytes`), custom headers, attachments or the
  * delivery state never leave the database for an export. The column
  * lists below can only read what those selects return.
  */

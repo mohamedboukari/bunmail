@@ -330,6 +330,13 @@
       "when": 1794767368038,
       "tag": "0046_domain_mta_sts_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796295451826,
+      "tag": "0047_inbound_raw_message_bytes",
+      "breakpoints": true
     }
   ]
 }

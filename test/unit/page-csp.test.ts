@@ -72,6 +72,7 @@ const inboundEmail = {
   subject: "reply",
   html: "<p>x</p>",
   textContent: null,
+  rawMessageBytes: null,
   rawMessage: null,
   receivedAt: now,
   deletedAt: now,
