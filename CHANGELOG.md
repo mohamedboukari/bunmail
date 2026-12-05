@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-05
+
+> **Theme: attachments end to end, exact inbound storage and a dependency CVE fix on top of 0.13.0.** Received emails show and download their attachments (dashboard and API), the dashboard Send form attaches files with a live preview and clear upload errors, and inbound mail is stored as the exact bytes that arrived. `fast-xml-parser` is bumped for CVE-2026-141469, and the image runs Bun 1.4.5. Most of this release comes from our first outside contributor, Arthur (@arthurvanl). Thank you!
+
+### Upgrade guide (from 0.13.x)
+
+- **No action needed for most installs:** no new required setting, no port change. Pull and restart as usual (`git pull && docker compose up -d --build`).
+- **Migration `0047` runs automatically** on container start: it only adds a nullable `raw_message_bytes` column to `inbound_emails`, so it is fast and safe to roll back from (an older version ignores the column).
+- **Behind a reverse proxy:** dashboard attachments are uploaded through it, so its request body limit must allow `ATTACHMENTS_MAX_TOTAL_MB` plus some overhead (nginx defaults `client_max_body_size` to 1 MB). A smaller limit now shows a clear message on the Send form instead of the proxy's error page.
+
+### Added
+
+- **Attachments of received emails in the dashboard and the API (#486).** The inbound detail page lists the attachments of a received email (name, type, size, inline Content-ID) with a download link, for live and trashed mail, and the API gains `GET /api/v1/inbound/:id/attachments` and `GET /api/v1/inbound/:id/attachments/:position` (admin keys), with `attachments` on `GET /api/v1/inbound/:id`. They are parsed from the stored raw message when asked for, so mail received before this release shows them too, with no migration. Downloads are always a forced `application/octet-stream` attachment with `nosniff` and a sandbox CSP, as for outbound attachments.
+  - `src/db/seed-inbound.ts` sends sample messages (attachments, inline image, remote images, risky HTML) into a local inbound server for manual testing.
+- **Attach files from the dashboard Send form (#488).** The Send form (and the reply form of an inbound email) has a file input for up to 10 files within `ATTACHMENTS_MAX_TOTAL_MB`, checked by the same rules as a REST send: a blocked type, too many files, too large a total or an invalid filename is refused with its own message instead of a generic one; too many files or too large a total is also caught in the browser before upload. Inline `cid:` images stay API and SMTP only.
+- **Live preview, removable attachments and clear upload errors on the Send form (#500).** The dashboard Send form and the reply form show a live preview of the HTML body, chosen files can be removed one by one, and an upload refused by a reverse proxy (HTTP 413) or cut off shows a message on the form instead of the proxy's error page, keeping what was typed.
+
+### Changed
+
+- **Bun 1.4.5 (#492).** The Docker image runs Bun 1.4.5 (from 1.4.4).
+- **The dashboard send log records the attachment count (#494).** The "Email sent via dashboard" line carries `attachmentCount` (never filenames), and the README and threat model name the Send form as an attachment entry point.
+
+### Fixed
+
+- **Inbound mail is stored as the bytes that arrived (#493).** The receiver stored the raw message as UTF-8 text, so every byte sequence that was not valid UTF-8 was replaced with U+FFFD: an attachment sent with `Content-Transfer-Encoding: 8bit` or `binary` in another charset (a Windows-1252 text file, for example) downloaded with damaged bytes and a wrong size. Messages are now stored unchanged in a new `raw_message_bytes` (`bytea`) column of `inbound_emails` (migration `0047`), which attachments and threading recovery read. Emails received before the upgrade keep their text copy and still work, but the original bytes of those are gone, so a part damaged at receipt stays damaged (no backfill).
+
+### Security
+
+- **fast-xml-parser 5.12.1 for CVE-2026-141469 (#498).** The XML parser BunMail uses on untrusted input (DMARC aggregate reports received by email, BIMI logo SVGs fetched from a domain's record) is bumped from 5.12.0 to 5.12.1, which fixes CVE-2026-141469 (medium).
+
 ## [0.13.0] - 2026-11-15
 
 > **Theme: Bun 1.4.4, inbound TLS, DANE-TA and a round of security hardening on top of 0.12.0.** One advisory is fixed (`GHSA-qh5j-v3x7-j36p`: a verified feedback-loop complaint could be forged through a listed mailbox provider, suppressing an address for every API key when `SUPPRESSIONS_SHARED_HARD=true`). BunMail now runs on Bun 1.4.4 (fixing a Postgres pool stall) and keeps Bun current automatically; it offers STARTTLS on port 25 and 587, can bind a chosen source address, serves an MTA-STS policy for inbound domains, authenticates DANE-TA hosts, checks BIMI readiness, and can revoke a domain's click-tracking links.
