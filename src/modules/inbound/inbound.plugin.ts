@@ -10,6 +10,7 @@ import {
   listInboundAttachments,
   parseAttachmentPosition,
 } from "./services/inbound-attachments.service.ts";
+import { rawMessageBytesOf } from "./services/raw-message.ts";
 import { attachmentDownloadHeaders } from "../emails/services/attachments.ts";
 import { authMiddleware, adminMiddleware } from "../../middleware/auth.ts";
 import { rateLimitMiddleware } from "../../middleware/rate-limit.ts";
@@ -263,6 +264,54 @@ export const inboundPlugin = new Elysia({
         summary: "Download an attachment of an inbound email",
         description:
           "Returns the attachment bytes as application/octet-stream with a forced attachment disposition.",
+        security: [{ bearerAuth: [] }],
+      },
+    },
+  )
+
+  /**
+   * GET /api/v1/inbound/:id/raw (#513)
+   * The received message exactly as it arrived (`raw_message_bytes`, or the
+   * legacy text for rows from before #493), for a consumer that keeps its
+   * own copy: signatures, headers and MIME parts survive. Served as a
+   * `message/rfc822` attachment with the same sandbox headers as an
+   * attachment download, so a browser never renders it. Trashed mail is
+   * excluded, like GET /:id.
+   */
+  .get(
+    "/:id/raw",
+    async ({ params, set }) => {
+      const email = await inboundService.getInboundEmailById(params.id);
+      const raw = email ? rawMessageBytesOf(email) : null;
+      if (!email || raw === null) {
+        logger.warn("Inbound raw message: not found", {
+          inboundEmailId: params.id,
+          /** A row without any raw message is unexpected: tell it apart. */
+          rowFound: email !== undefined,
+        });
+        set.status = 404;
+        return { success: false, error: "Inbound email not found" };
+      }
+
+      /** Size only: the message is content. */
+      logger.info("Inbound raw message downloaded", {
+        inboundEmailId: email.id,
+        sizeBytes: raw.length,
+      });
+      return new Response(raw, {
+        headers: {
+          ...attachmentDownloadHeaders(`${email.id}.eml`),
+          "content-type": "message/rfc822",
+        },
+      });
+    },
+    {
+      params: t.Object({ id: t.String() }),
+      detail: {
+        tags: ["Inbound"],
+        summary: "Download the raw message of an inbound email",
+        description:
+          "Returns the received message exactly as it arrived (RFC 5322 source, every header and MIME part) as a message/rfc822 attachment. Use it to keep a byte-exact copy; the parsed html and text are in GET /:id.",
         security: [{ bearerAuth: [] }],
       },
     },

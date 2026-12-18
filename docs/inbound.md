@@ -448,6 +448,7 @@ All routes require Bearer token auth and are rate-limited.
 | GET    | `/api/v1/inbound`                       | List received emails (excludes trash); `after` / `since` cursor for catch-up (#507) |
 | GET    | `/api/v1/inbound/trash`                 | List trashed inbound                  |
 | GET    | `/api/v1/inbound/:id`                   | Get inbound email by ID               |
+| GET    | `/api/v1/inbound/:id/raw`               | The message as it arrived, `message/rfc822` (#513) |
 | DELETE | `/api/v1/inbound/:id`                   | Move to trash                         |
 | POST   | `/api/v1/inbound/bulk-delete`           | Bulk move to trash (`{ids: []}`)      |
 | POST   | `/api/v1/inbound/:id/restore`           | Restore from trash                    |

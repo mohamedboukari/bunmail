@@ -121,6 +121,7 @@ const ROUTES: Record<string, RouteSpec> = {
   "GET /api/v1/inbound/:id": { access: "admin" },
   "GET /api/v1/inbound/:id/attachments": { access: "admin" },
   "GET /api/v1/inbound/:id/attachments/:position": { access: "admin" },
+  "GET /api/v1/inbound/:id/raw": { access: "admin" },
   "DELETE /api/v1/inbound/:id": { access: "admin" },
   "DELETE /api/v1/inbound/:id/permanent": { access: "admin" },
   "POST /api/v1/inbound/:id/restore": { access: "admin" },
