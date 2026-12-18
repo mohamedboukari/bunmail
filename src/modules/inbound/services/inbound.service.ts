@@ -1,6 +1,18 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { inboundEmails } from "../models/inbound-email.schema.ts";
+import { InboundCursorNotFoundError } from "../errors.ts";
 import { logger } from "../../../utils/logger.ts";
 import type { InboundEmail } from "../types/inbound.types.ts";
 
@@ -40,6 +52,70 @@ export async function listInboundEmails(
   ]);
 
   return { data, total: countRow?.count ?? 0 };
+}
+
+/**
+ * Cursor filters for catch-up polling (#507): exactly one of `after` and
+ * `since` is set (the route enforces it).
+ */
+export interface ListInboundAfterFilters {
+  limit: number;
+  /** The id of the last inbound email the caller processed (exclusive). */
+  after?: string;
+  /** Only mail received after this instant. */
+  since?: Date;
+}
+
+/**
+ * Lists non-trashed inbound emails received after a cursor, **oldest
+ * first** (#507), for a consumer catching up on mail it missed.
+ *
+ * Ordered by `(received_at, id)`, so mail received in the same instant is
+ * still returned once each, in a stable order. With `after`, the
+ * comparison against the cursor row happens in SQL: `received_at` keeps
+ * microseconds, which a JS `Date` would cut to milliseconds. The cursor row
+ * is looked up whether it is trashed or not; a cursor that no longer exists
+ * throws {@link InboundCursorNotFoundError}. With `since`, rows received
+ * after that instant (millisecond precision: a row in the same millisecond
+ * can be included; consumers de-duplicate on the id).
+ *
+ * `nextAfter` is the id of the last row when more rows follow, else `null`.
+ */
+export async function listInboundAfter(
+  filters: ListInboundAfterFilters,
+): Promise<{ data: InboundEmail[]; nextAfter: string | null }> {
+  logger.debug("Listing inbound emails after a cursor", {
+    limit: filters.limit,
+    after: filters.after,
+    since: filters.since?.toISOString(),
+  });
+
+  let position: SQL | undefined;
+  if (filters.after !== undefined) {
+    const [cursor] = await db
+      .select({ id: inboundEmails.id })
+      .from(inboundEmails)
+      .where(eq(inboundEmails.id, filters.after));
+    if (!cursor) {
+      logger.warn("Inbound cursor not found", { after: filters.after });
+      throw new InboundCursorNotFoundError();
+    }
+    position = sql`(${inboundEmails.receivedAt}, ${inboundEmails.id}) > (select ${inboundEmails.receivedAt}, ${inboundEmails.id} from ${inboundEmails} where ${inboundEmails.id} = ${filters.after})`;
+  } else if (filters.since !== undefined) {
+    position = gt(inboundEmails.receivedAt, filters.since);
+  }
+
+  /** One row more than the page tells whether another page follows. */
+  const rows = await db
+    .select()
+    .from(inboundEmails)
+    .where(and(isNull(inboundEmails.deletedAt), position))
+    .orderBy(asc(inboundEmails.receivedAt), asc(inboundEmails.id))
+    .limit(filters.limit + 1);
+
+  const data = rows.slice(0, filters.limit);
+  const nextAfter = rows.length > filters.limit ? (data.at(-1)?.id ?? null) : null;
+  return { data, nextAfter };
 }
 
 /**

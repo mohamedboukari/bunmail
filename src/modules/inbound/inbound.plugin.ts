@@ -4,6 +4,7 @@ import {
   serializeInboundEmail,
 } from "./serializations/inbound.serialization.ts";
 import * as inboundService from "./services/inbound.service.ts";
+import { InboundListQueryError } from "./errors.ts";
 import {
   getInboundAttachment,
   listInboundAttachments,
@@ -50,9 +51,40 @@ export const inboundPlugin = new Elysia({
   .get(
     "/",
     async ({ query }) => {
-      const page = query.page ?? 1;
       const limit = query.limit ?? 20;
 
+      /**
+       * Catch-up mode (#507): `after` (an inbound id) or `since` (a
+       * timestamp), oldest first with a `nextAfter` cursor. One way to page
+       * at a time, so neither combines with the other or with `page`.
+       */
+      if (query.after !== undefined || query.since !== undefined) {
+        if (query.after !== undefined && query.since !== undefined) {
+          throw new InboundListQueryError("Use either `after` or `since`, not both.");
+        }
+        if (query.page !== undefined) {
+          throw new InboundListQueryError(
+            "`page` cannot be combined with `after` or `since`: page forward with `nextAfter`.",
+          );
+        }
+        logger.info("GET /api/v1/inbound (cursor)", {
+          limit,
+          after: query.after,
+          since: query.since,
+        });
+        const { data, nextAfter } = await inboundService.listInboundAfter({
+          limit,
+          after: query.after,
+          since: query.since === undefined ? undefined : new Date(query.since),
+        });
+        return {
+          success: true,
+          data: data.map((email) => serializeInboundEmail(email)),
+          pagination: { limit, nextAfter },
+        };
+      }
+
+      const page = query.page ?? 1;
       logger.info("GET /api/v1/inbound", { page, limit });
 
       const { data, total } = await inboundService.listInboundEmails({ page, limit });
@@ -67,11 +99,16 @@ export const inboundPlugin = new Elysia({
       query: t.Object({
         page: t.Optional(t.Number({ minimum: 1, maximum: 1_000_000 })),
         limit: t.Optional(t.Number({ minimum: 1, maximum: 100 })),
+        /** The last inbound id processed: list what came after it (#507). */
+        after: t.Optional(t.String({ pattern: "^inb_[a-z0-9]{1,32}$", maxLength: 36 })),
+        /** List what was received after this ISO 8601 instant (#507). */
+        since: t.Optional(t.String({ format: "date-time", maxLength: 40 })),
       }),
       detail: {
         tags: ["Inbound"],
         summary: "List inbound emails",
-        description: "Returns a paginated list of received emails, newest first.",
+        description:
+          "Returns a paginated list of received emails, newest first. For catch-up polling (#507), pass `after` (the last inbound id processed) or `since` (an ISO 8601 timestamp) instead of `page`: results come oldest first, and `pagination.nextAfter` is the cursor for the next page (`null` when there are no more).",
         security: [{ bearerAuth: [] }],
       },
     },
