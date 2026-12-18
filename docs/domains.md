@@ -56,6 +56,7 @@ Table: `domains`
 | Column            | Type           | Constraints                  |
 |-------------------|----------------|------------------------------|
 | id                | varchar(36)    | PK, prefixed `dom_`          |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | name              | varchar(255)   | NOT NULL, UNIQUE             |
 | dkim_private_key  | text           | nullable (auto-generated, **AES-256-GCM encrypted at rest**: `v1:<iv>:<ct>:<tag>` format, see #23) |
 | dkim_public_key   | text           | nullable (auto-generated, plaintext: published in DNS) |

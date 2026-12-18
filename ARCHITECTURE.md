@@ -443,6 +443,9 @@ bunmail/
 │   │   │   │                               sso-auto-link.service.ts (opt-in link of an unknown identity by its verified email, under the account's lock, `SSO_<ID>_AUTO_LINK`, #224),
 │   │   │   │                               sso-owner-rule.service.ts (an owner with an SSO link keeps a second factor: TOTP off, passkey removal, ownership transfer, #224)
 │   │   │   └── types/                    ← role / credential / assurance / purpose / invite / SSO value sets; user.types.ts keeps Tx and DbExecutor and re-exports one file per concern (#387): user-value-sets, invite, account, password, owner, session, two-factor, passkey
+│   │   ├── workspaces/                   ← Workspaces (#508): schema only in part 1 (#514); see docs/workspaces.md
+│   │   │   ├── models/                   ← workspaces, workspace_members, workspaceIdColumn() / optionalWorkspaceIdColumn()
+│   │   │   └── types/                    ← DEFAULT_WORKSPACE_ID (ws_default), statuses, roles
 │   │   └── dmarc-reports/                ← DMARC `rua` aggregate report ingest (#41)
 │   │       ├── dmarc-reports.plugin.ts   ← Routes: list + get
 │   │       ├── services/
@@ -732,11 +735,16 @@ Off unless `TLSRPT_ENABLED=true`. After each outbound MX session, `mailer-delive
 
 ## Database Schema
 
+### `workspaces` / `workspace_members` (#508)
+
+One instance serves several isolated workspaces (#508; part 1, #514, adds the schema only). `workspaces`: `id` (`ws_`; the default is `ws_default`), `name`, `slug` (UNIQUE, `^[a-z0-9][a-z0-9-]*$`), `status` (CHECK IN `active`, `suspended`), `created_at`. `workspace_members`: `(workspace_id, user_id)` PK, `role` (CHECK IN `owner`, `admin`, `member`), FK `workspaces` RESTRICT and `users` CASCADE, index on `user_id`. Every table that owns data has `workspace_id` (NOT NULL, FK RESTRICT, default `ws_default` until #515); `audit_events` and `user_tokens` have a nullable one; the TLS report tables have none (instance-level). Migration `0049` moves every existing row and account into `ws_default` without a table rewrite. See [docs/workspaces.md](docs/workspaces.md).
+
 ### `emails`
 
 | Column        | Type           | Constraints                     |
 |---------------|----------------|---------------------------------|
 | id            | varchar(36)    | PK, prefixed `msg_`             |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | api_key_id    | varchar(36)    | FK → api_keys.id, NOT NULL      |
 | domain_id     | varchar(36)    | FK → domains.id, nullable       |
 | from_address  | varchar(255)   | NOT NULL                        |
@@ -797,6 +805,7 @@ Indexes: `uq_email_attachments_email_position` unique `(email_id, position)` (al
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `key_`             |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | name         | varchar(100)   | NOT NULL                        |
 | key_hash     | varchar(255)   | NOT NULL, UNIQUE                |
 | key_prefix   | varchar(12)    | NOT NULL                        |
@@ -813,6 +822,7 @@ Indexes: `uq_email_attachments_email_position` unique `(email_id, position)` (al
 | Column            | Type           | Constraints                  |
 |-------------------|----------------|------------------------------|
 | id                | varchar(36)    | PK, prefixed `dom_`          |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | name              | varchar(255)   | NOT NULL, UNIQUE             |
 | dkim_private_key  | text           | nullable; AES-256-GCM encrypted at rest (#23) |
 | dkim_public_key   | text           | nullable                     |
@@ -848,6 +858,7 @@ Indexes: `uq_email_attachments_email_position` unique `(email_id, position)` (al
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `whk_`            |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | api_key_id   | varchar(36)    | FK → api_keys.id, NOT NULL, indexed (#173) |
 | url          | text           | NOT NULL                        |
 | events       | jsonb          | NOT NULL, default `[]`          |
@@ -864,6 +875,7 @@ Post-purge audit trail. Every hard-delete of an `emails` row first writes a snap
 | Column         | Type           | Constraints                                   |
 |----------------|----------------|-----------------------------------------------|
 | id             | varchar(36)    | PK: matches the original email's id (`msg_…`)|
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | api_key_id     | varchar(36)    | NOT NULL: snapshot, NOT a FK                 |
 | message_id     | varchar(255)   | nullable: SMTP `Message-ID`, indexed         |
 | from_address   | varchar(255)   | NOT NULL                                      |
@@ -944,6 +956,7 @@ Retention: finished rows (`delivered` and `failed`) are deleted by the worker's 
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `tpl_`            |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | api_key_id   | varchar(36)    | FK → api_keys.id, NOT NULL, indexed (#173) |
 | name         | varchar(255)   | NOT NULL                        |
 | subject      | varchar(500)   | NOT NULL                        |
@@ -961,6 +974,7 @@ Retention: finished rows (`delivered` and `failed`) are deleted by the worker's 
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `inb_`            |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | from_address | varchar(255)   | NOT NULL                        |
 | to_address   | varchar(255)   | NOT NULL: first `To:` header address, display only (#506) |
 | envelope_recipients | jsonb   | NOT NULL, default `[]`: every accepted RCPT TO, lowercased, deduplicated (#506) |
@@ -985,6 +999,7 @@ Per-API-key list of addresses we refuse to send to (#25). Send-time gate at `cre
 | Column            | Type           | Constraints                  |
 |-------------------|----------------|------------------------------|
 | id                | varchar(36)    | PK, prefixed `sup_`          |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | api_key_id        | varchar(36)    | FK → api_keys.id, NOT NULL, `ON DELETE CASCADE` |
 | email             | varchar(255)   | NOT NULL; stored lower-cased + trimmed |
 | reason            | text           | NOT NULL; one of `bounce | complaint | manual | unsubscribe` (validated at API boundary; column stays text for forward compat). `unsubscribe` is set by the one-click unsubscribe flow (#249) and `opt-out` feedback reports; `complaint` by feedback-loop complaints (#191), which take precedence over every other reason |
@@ -1019,7 +1034,7 @@ SMTP TLS reports to send (migration `0041`). `tlsrpt_reports`: one row per recip
 
 ### `dmarc_reports` / `dmarc_records`
 
-DMARC aggregate (`rua`) reports parsed from inbound XML attachments (#41). Operator-level data, not tenant-scoped, no FK to `domains` or `api_keys`. See [docs/dmarc-reports.md](docs/dmarc-reports.md).
+DMARC aggregate (`rua`) reports parsed from inbound XML attachments (#41). No FK to `domains` or `api_keys`; `dmarc_reports.workspace_id` (#514) is the workspace of the reported domain (every report is in the default workspace until #515 scopes them). See [docs/dmarc-reports.md](docs/dmarc-reports.md).
 
 `dmarc_reports` (one row per received report):
 
@@ -1086,7 +1101,7 @@ Opaque session tokens stored as SHA-256 (`token_hash`, UNIQUE), FK `users` ON DE
 
 ### `user_tokens` (#214)
 
-One-time tokens (`purpose` CHECK IN `owner_setup`,`invite`,`password_reset`), stored as SHA-256 (`token_hash`, UNIQUE). `user_id` (FK CASCADE) or `email` (lower-cased) must be set; `role` for invites; `invited_by` FK ON DELETE SET NULL so invite history survives (for a `password_reset` row it records who issued the link, #277); `expires_at`, `used_at`, `revoked_at`. Index on `(email, purpose)`. `user_tokens_invite_check` (#217, migration `0018`): an `invite` row must have an `email` and a `role` of `admin` or `member`, never `owner`. Invitation lifecycle: [docs/users.md](docs/users.md#invitations-217).
+One-time tokens (`purpose` CHECK IN `owner_setup`,`invite`,`password_reset`), stored as SHA-256 (`token_hash`, UNIQUE). `user_id` (FK CASCADE) or `email` (lower-cased) must be set; `role` for invites; `invited_by` FK ON DELETE SET NULL so invite history survives (for a `password_reset` row it records who issued the link, #277); `expires_at`, `used_at`, `revoked_at`. `workspace_id` (nullable, FK `workspaces` RESTRICT, #514): the workspace an invitation invites into, null for setup and reset tokens. Index on `(email, purpose)`. `user_tokens_invite_check` (#217, migration `0018`): an `invite` row must have an `email` and a `role` of `admin` or `member`, never `owner`. Invitation lifecycle: [docs/users.md](docs/users.md#invitations-217).
 
 ### `user_devices` (#282)
 
@@ -1094,7 +1109,7 @@ The browsers each account signed in from (with a password, a passkey or SSO), fo
 
 ### `audit_events` (#221)
 
-Security-relevant actions (migration `0028`): `id` (`aud_`), `occurred_at` (default `now()`), `actor_type` (CHECK IN `user`,`api_key`,`system`), `actor_id` and `actor_label` (snapshot: email or key name), `action` (code-level union, e.g. `auth.login.failed`), `outcome` (CHECK IN `success`,`failure`), `target_type` / `target_id` / `target_label`, `ip` (IP literal only), `user_agent` (256 characters at most), `metadata` (jsonb, small typed details, never secrets). Indexes: `(occurred_at DESC, id DESC)`, `(action, occurred_at DESC)`, `(actor_id, occurred_at DESC)`. **No foreign keys**: deleting a user or a key never touches its history. **Append-only**: the statement-level trigger `audit_events_no_update` raises on any `UPDATE`; `DELETE` is left to the retention purge (`AUDIT_LOG_RETENTION_DAYS`). Read on `/dashboard/audit-log` (admins and the owner). Details: [docs/audit-log.md](docs/audit-log.md).
+Security-relevant actions (migration `0028`): `id` (`aud_`), `occurred_at` (default `now()`), `actor_type` (CHECK IN `user`,`api_key`,`system`), `actor_id` and `actor_label` (snapshot: email or key name), `action` (code-level union, e.g. `auth.login.failed`), `outcome` (CHECK IN `success`,`failure`), `target_type` / `target_id` / `target_label`, `ip` (IP literal only), `user_agent` (256 characters at most), `metadata` (jsonb, small typed details, never secrets), `workspace_id` (nullable, #514: the workspace of a workspace action, null for instance actions such as sign-ins). Indexes: `(occurred_at DESC, id DESC)`, `(action, occurred_at DESC)`, `(actor_id, occurred_at DESC)`. **No foreign keys to users or keys**: deleting a user or a key never touches its history (only `workspace_id` references `workspaces`, RESTRICT). **Append-only**: the statement-level trigger `audit_events_no_update` raises on any `UPDATE`; `DELETE` is left to the retention purge (`AUDIT_LOG_RETENTION_DAYS`). Read on `/dashboard/audit-log` (admins and the owner). Details: [docs/audit-log.md](docs/audit-log.md).
 
 ### `__bunmail_migrations`
 
@@ -1103,6 +1118,9 @@ System table managed by the Bun-native migration runner ([src/db/migrate.ts](src
 ### Relationships
 
 ```
+workspaces ──1:N──▶ api_keys, domains, emails, templates, suppressions, webhooks, inbound_emails, dmarc_reports, email_tombstones  (RESTRICT, #514)
+workspaces ──1:N──▶ audit_events, user_tokens  (nullable, RESTRICT, #514)
+workspaces ──N:M──▶ users  (workspace_members, role per workspace; CASCADE on user delete, #514)
 api_keys  ──1:N──▶ emails
 api_keys  ──1:N──▶ webhooks
 webhooks  ──1:N──▶ webhook_deliveries  (CASCADE on parent delete)

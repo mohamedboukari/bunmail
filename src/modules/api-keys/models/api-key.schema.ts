@@ -4,6 +4,7 @@ import { jsonb } from "../../../db/jsonb.ts";
 import { users } from "../../users/models/user.schema.ts";
 import { literals } from "../../users/types/user.types.ts";
 import { API_KEY_DISABLED_REASONS } from "../types/api-key.types.ts";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * API Keys table: stores hashed API keys used to authenticate API requests.
@@ -17,6 +18,9 @@ export const apiKeys = pgTable(
   {
     /** Unique identifier, prefixed with `key_` (e.g. key_a1b2c3...) */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /** Human-readable label chosen by the user (e.g. "Production Key") */
     name: varchar("name", { length: 100 }).notNull(),

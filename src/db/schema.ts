@@ -33,3 +33,7 @@ export { tlsRptReports } from "../modules/tls-rpt/models/tls-rpt-report.schema.t
 export { tlsRptResults } from "../modules/tls-rpt/models/tls-rpt-result.schema.ts";
 export { tlsRptDailySends } from "../modules/tls-rpt/models/tls-rpt-daily-send.schema.ts";
 export { tlsRptDestinationSends } from "../modules/tls-rpt/models/tls-rpt-daily-send.schema.ts";
+export {
+  workspaces,
+  workspaceMembers,
+} from "../modules/workspaces/models/workspace.schema.ts";

@@ -878,7 +878,7 @@ Download one attachment (#486). Always `application/octet-stream` with `Content-
 
 #### `GET /api/v1/inbound/:id/raw`
 
-The received message exactly as it arrived (#513): the RFC 5322 source with every header and MIME part, byte for byte (`raw_message_bytes`; mail received before #493 returns its stored text as UTF-8). Use it to keep your own copy of a message (signatures such as DKIM, S/MIME or PGP still verify); the parsed `html` and `text` are on `GET /api/v1/inbound/:id`. Served as `Content-Type: message/rfc822` with `Content-Disposition: attachment; filename="<id>.eml"`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` and `Cache-Control: no-store`, so a browser never renders it. `404` for an unknown or trashed email. Admin keys only.
+The received message exactly as it arrived (#513): the RFC 5322 source with every header and MIME part, byte for byte (`raw_message_bytes`; mail received before #493 returns its stored text as UTF-8). Use it to keep your own copy of a message (signatures such as DKIM, S/MIME or PGP still verify); the parsed `html` and `text` are on `GET /api/v1/inbound/:id`. Served as `Content-Type: message/rfc822` with `Content-Disposition: attachment; filename*=UTF-8''<id>.eml` (RFC 5987, like attachment downloads), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` and `Cache-Control: no-store`, so a browser never renders it. `404` for an unknown or trashed email. Admin keys only.
 
 ```bash
 curl -H "Authorization: Bearer $KEY" -o message.eml https://mail.example.com/api/v1/inbound/inb_.../raw

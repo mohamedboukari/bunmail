@@ -26,6 +26,7 @@ const ESCAPED_LT = "&lt;img";
 function makeTemplate(overrides: Partial<Template> = {}): Template {
   return {
     id: "tpl_x",
+    workspaceId: "ws_default",
     apiKeyId: "key_x",
     name: "Welcome",
     subject: "Hello",
@@ -42,6 +43,7 @@ function makeTemplate(overrides: Partial<Template> = {}): Template {
 function makeSuppression(overrides: Partial<Suppression> = {}): Suppression {
   return {
     id: "sup_x",
+    workspaceId: "ws_default",
     apiKeyId: "key_x",
     email: "o'brien@example.com",
     reason: "manual",

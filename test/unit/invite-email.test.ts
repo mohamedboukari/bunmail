@@ -95,6 +95,7 @@ describe("buildInviteEmail", () => {
 
 const DOMAIN: Domain = {
   id: "dom_1",
+  workspaceId: "ws_default",
   name: "example.com",
   dkimPrivateKey: "v1:a:b:c",
   dkimPublicKey: null,

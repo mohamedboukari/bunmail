@@ -9,6 +9,7 @@ Handles email queuing, delivery, and retrieval. Emails are queued via the REST A
 | Column          | Type           | Constraints             | Description                                 |
 |-----------------|----------------|-------------------------|---------------------------------------------|
 | `id`            | varchar(36)    | PK                      | Prefixed ID (`msg_<24 hex>`)                |
+| `workspace_id` | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515 | The owning workspace (#514) |
 | `api_key_id`    | varchar(36)    | NOT NULL, FK → api_keys | Which API key queued this email              |
 | `domain_id`     | varchar(36)    | nullable, FK → domains  | Sender domain (auto-linked for DKIM signing) |
 | `from_address`  | varchar(255)   | NOT NULL                | Sender email address                        |

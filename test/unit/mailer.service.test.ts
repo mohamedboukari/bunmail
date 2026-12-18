@@ -1919,6 +1919,7 @@ describe("sendMail: no message content in the logs (#481)", () => {
     const recipient = "zebra.inbox@example.com";
     const domain: Domain = {
       id: "dom_481",
+      workspaceId: "ws_default",
       name: "example.com",
       dkimPrivateKey: null,
       dkimPublicKey: null,

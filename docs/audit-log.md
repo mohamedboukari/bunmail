@@ -22,6 +22,7 @@ Dashboard side: `src/pages/plugins/audit-log.plugin.tsx` (the route), `src/pages
 | Column | Type | Notes |
 |---|---|---|
 | `id` | varchar(36) PK | `aud_` + 24 hex |
+| `workspace_id` | varchar(36), nullable, FK `workspaces` RESTRICT | the workspace of a workspace action; null for instance actions such as sign-ins (#514) |
 | `occurred_at` | timestamptz, default `now()` | database clock |
 | `actor_type` | varchar(10), CHECK | `user`, `api_key` or `system` |
 | `actor_id` | text, nullable | `usr_` or `key_` id; null for `system`, and for a sign-in attempt whose email matched no account |
@@ -35,7 +36,7 @@ Dashboard side: `src/pages/plugins/audit-log.plugin.tsx` (the route), `src/pages
 
 Indexes: `(occurred_at DESC, id DESC)` (the page and the purge), `(action, occurred_at DESC)`, `(actor_id, occurred_at DESC)`.
 
-**No foreign keys.** Actor and target are snapshots: deleting a user, an API key or a domain never deletes, blocks or rewrites its history. A label left out by the caller is read from the live row in the same `INSERT` (users: email, API keys: name, domains: name); a deleted row's label is passed explicitly (a removed account keeps its email in `target_label`).
+**No foreign keys to users, keys or domains** (only `workspace_id` references `workspaces`, #514). Actor and target are snapshots: deleting a user, an API key or a domain never deletes, blocks or rewrites its history. A label left out by the caller is read from the live row in the same `INSERT` (users: email, API keys: name, domains: name); a deleted row's label is passed explicitly (a removed account keeps its email in `target_label`).
 
 **Append-only.** The application inserts and, for retention only, deletes. Migration `0028` adds a statement-level trigger, `audit_events_no_update`, that raises `audit_events is append-only: UPDATE is not allowed` (SQLSTATE `42501`) on any `UPDATE` of the table, from any connection: a bug or an injected query through the application cannot rewrite an entry. `DELETE` stays allowed for the retention purge. A database superuser (or the table owner, who can drop the trigger) can still alter or delete rows; nothing is shipped off the host.
 

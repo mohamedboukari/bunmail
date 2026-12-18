@@ -14,6 +14,7 @@ import { users } from "../../users/models/user.schema.ts";
 import { literals } from "../../users/types/user.types.ts";
 import type { DomainCheckResult } from "../types/domain-check.types.ts";
 import { DOMAIN_MTA_STS_MODES, type DomainMtaStsMode } from "../types/domain.types.ts";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * Domains table: tracks sender domains and their email authentication status.
@@ -27,6 +28,9 @@ export const domains = pgTable(
   {
     /** Unique identifier, prefixed with `dom_` (e.g. dom_a1b2c3...) */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /** The domain name (e.g. "example.com"), must be unique */
     name: varchar("name", { length: 255 }).notNull().unique(),

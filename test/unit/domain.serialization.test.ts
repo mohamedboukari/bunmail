@@ -11,6 +11,7 @@ import { serializeDomain } from "../../src/modules/domains/serializations/domain
 describe("serializeDomain", () => {
   const domain = {
     id: "dom_abc123",
+    workspaceId: "ws_default",
     name: "example.com",
     dkimPrivateKey:
       "-----BEGIN RSA PRIVATE KEY-----\nSECRET\n-----END RSA PRIVATE KEY-----",

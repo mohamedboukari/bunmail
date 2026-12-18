@@ -174,6 +174,7 @@ describe("serializeDeliveryState", () => {
 
 const EMAIL: Email = {
   id: "msg_abc123",
+  workspaceId: "ws_default",
   apiKeyId: "key_secret123",
   domainId: null,
   fromAddress: "hello@example.com",

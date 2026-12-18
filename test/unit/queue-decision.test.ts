@@ -27,6 +27,7 @@ const MID = "<mid@bunmail.example.com>";
 function claimed(overrides: Partial<ClaimedEmail> = {}): ClaimedEmail {
   return {
     id: "msg_decide1",
+    workspaceId: "ws_default",
     apiKeyId: "key_decide1",
     domainId: null,
     fromAddress: "hello@example.com",

@@ -11,6 +11,7 @@ import { serializeInboundEmail } from "../../src/modules/inbound/serializations/
 describe("serializeInboundEmail", () => {
   const email = {
     id: "inb_abc123",
+    workspaceId: "ws_default",
     fromAddress: "sender@example.com",
     toAddress: "inbox@bunmail.dev",
     subject: "Hello from outside",

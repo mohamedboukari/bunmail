@@ -2,6 +2,7 @@ import { pgTable, varchar, text, timestamp, index } from "drizzle-orm/pg-core";
 import { emails } from "../../emails/models/email.schema.ts";
 import { bytea } from "../../../db/bytea.ts";
 import { jsonb } from "../../../db/jsonb.ts";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * Inbound emails table: stores emails received by the SMTP server.
@@ -15,6 +16,9 @@ export const inboundEmails = pgTable(
   {
     /** Unique identifier, prefixed with `inb_` */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /** Envelope sender (MAIL FROM) */
     fromAddress: varchar("from_address", { length: 255 }).notNull(),

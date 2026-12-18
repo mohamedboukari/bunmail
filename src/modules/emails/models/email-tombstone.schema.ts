@@ -1,5 +1,6 @@
 import { pgTable, varchar, text, timestamp, index } from "drizzle-orm/pg-core";
 import { jsonb } from "../../../db/jsonb.ts";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * What a tombstone keeps of each attachment the email had (#181):
@@ -52,6 +53,9 @@ export const emailTombstones = pgTable(
      *  in their own table so this primary key doesn't collide with
      *  the still-live emails table. */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /** Snapshot of the api key that owned the email: used for the
      *  per-tenant read API. NOT a FK; snapshot survives api key delete. */

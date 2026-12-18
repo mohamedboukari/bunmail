@@ -11,6 +11,7 @@ import { serializeEmail } from "../../src/modules/emails/serializations/email.se
 describe("serializeEmail", () => {
   const email = {
     id: "msg_abc123",
+    workspaceId: "ws_default",
     apiKeyId: "key_secret123",
     domainId: "dom_xyz789",
     fromAddress: "hello@example.com",

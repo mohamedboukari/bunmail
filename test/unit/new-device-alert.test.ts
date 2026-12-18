@@ -119,6 +119,7 @@ describe("buildNewDeviceAlertEmail", () => {
 
 const DOMAIN: Domain = {
   id: "dom_1",
+  workspaceId: "ws_default",
   name: "example.com",
   dkimPrivateKey: "encrypted",
   dkimPublicKey: "PUB",
