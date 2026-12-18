@@ -881,6 +881,7 @@ export function registerDashboardMocks(): void {
   }));
   void mock.module("../../src/modules/inbound/services/inbound.service.ts", () => ({
     listInboundEmails: mock(() => Promise.resolve({ data: [], total: 0 })),
+    listInboundAfter: mock(() => Promise.resolve({ data: [], nextAfter: null })),
     listTrashedInboundEmails: mock(() => Promise.resolve({ data: [], total: 0 })),
     getInboundEmailById: mock(() => Promise.resolve(undefined)),
     getTrashedInboundEmailById: mock(() => Promise.resolve(undefined)),

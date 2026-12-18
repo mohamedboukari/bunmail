@@ -1206,7 +1206,7 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 
 | Method | Path                                | Description                                | Auth |
 |--------|-------------------------------------|--------------------------------------------|------|
-| GET    | /api/v1/inbound                     | List received emails (excludes trash)      | Yes  |
+| GET    | /api/v1/inbound                     | List received emails (excludes trash); `after` / `since` cursor for catch-up (#507)      | Yes  |
 | GET    | /api/v1/inbound/trash               | List trashed inbound                       | Yes  |
 | GET    | /api/v1/inbound/:id                 | Get received email                         | Yes  |
 | GET    | /api/v1/inbound/:id/attachments     | List its attachments (#486)                | Yes  |

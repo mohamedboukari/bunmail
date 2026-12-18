@@ -25,6 +25,10 @@ import {
   ReplayLimitReachedError,
   WebhookLimitReachedError,
 } from "./modules/webhooks/errors.ts";
+import {
+  InboundCursorNotFoundError,
+  InboundListQueryError,
+} from "./modules/inbound/errors.ts";
 import { pagesPlugin } from "./pages/pages.plugin.tsx";
 import { withRequestContext } from "./middleware/request-context.ts";
 import { securityHeadersPlugin } from "./middleware/security-headers.ts";
@@ -233,6 +237,18 @@ export function startApp(appVersion: string) {
 
       /** The key already has `WEBHOOKS_MAX_PER_API_KEY` webhooks (#258) → 422. */
       if (error instanceof WebhookLimitReachedError) {
+        set.status = error.status;
+        return { success: false, error: error.message, code: error.code };
+      }
+
+      /**
+       * Inbound catch-up listing (#507): a cursor that no longer exists, or
+       * query parameters that cannot be combined → 422.
+       */
+      if (
+        error instanceof InboundCursorNotFoundError ||
+        error instanceof InboundListQueryError
+      ) {
         set.status = error.status;
         return { success: false, error: error.message, code: error.code };
       }

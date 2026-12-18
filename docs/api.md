@@ -834,6 +834,23 @@ List received emails (paginated, newest first).
 | `page`  | number | 1       | Page number (max 1,000,000) |
 | `limit` | number | 20      | Items per page (1-100)|
 
+**Catch-up polling (#507).** A consumer that keeps its own copy of inbound mail (and may miss `email.received` webhooks while it is down: BunMail stops retrying after 5 attempts over about 81 minutes) pages through what it missed with a cursor instead of `page`:
+
+| Param   | Type   | Description |
+|---------|--------|-------------|
+| `after` | string | An inbound id, the last one the consumer processed: returns the mail received after it. |
+| `since` | string | An ISO 8601 date-time: returns the mail received after that instant (for the first sync, or after losing the cursor). |
+
+With either one, results come **oldest first** (by received time, then id, so mail received in the same instant is never skipped or repeated) and the response is `pagination: { limit, nextAfter }`: pass `nextAfter` as the next `after` until it is `null`. Trashed mail is left out, but a trashed `after` still works. Errors, all `422`: `CURSOR_NOT_FOUND` when the `after` message no longer exists (restart with `since`); `INVALID_LIST_QUERY` for `after` with `since`, or either with `page`; `VALIDATION_ERROR` for a malformed value.
+
+```http
+GET /api/v1/inbound?after=inb_8f2c...&limit=100
+```
+
+```json
+{ "success": true, "data": [ ... ], "pagination": { "limit": 100, "nextAfter": "inb_91ab..." } }
+```
+
 Each item carries `to` and `envelopeRecipients` (#506):
 
 - `to`: the first address of the message's `To:` header (the envelope recipient when it has none). The sender writes that header, so use it for display only.

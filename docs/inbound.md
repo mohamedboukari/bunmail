@@ -419,6 +419,9 @@ All read methods exclude trashed rows by default; trash methods explicitly targe
 #### `listInboundEmails(filters)` / `getInboundEmailById(id)`
 Live (non-trashed) reads, used by the API and dashboard.
 
+#### `listInboundAfter({ limit, after?, since? })` (#507)
+Catch-up listing for a consumer that missed `email.received` webhooks: non-trashed mail received after the cursor, **oldest first**, ordered by `(received_at, id)` so mail received in the same instant comes back once each in a stable order. With `after` (an inbound id) the comparison against the cursor row runs in SQL (`received_at` keeps microseconds, a JS `Date` only milliseconds); the cursor row is found whether it is trashed or not, and one that no longer exists throws `InboundCursorNotFoundError` (`src/modules/inbound/errors.ts`, 422 `CURSOR_NOT_FOUND`). With `since`, rows received after that instant, at millisecond precision. Returns `{ data, nextAfter }`: `nextAfter` is the last row's id when more rows follow, else `null`. Reads `limit + 1` rows to know. No migration: the `received_at` index covers the range.
+
 #### `trashInboundEmail(id)` / `trashInboundEmails(ids[])`
 Soft-delete single or bulk. Idempotent.
 
@@ -440,7 +443,7 @@ All routes require Bearer token auth and are rate-limited.
 
 | Method | Path                                    | Description                           |
 |--------|-----------------------------------------|---------------------------------------|
-| GET    | `/api/v1/inbound`                       | List received emails (excludes trash) |
+| GET    | `/api/v1/inbound`                       | List received emails (excludes trash); `after` / `since` cursor for catch-up (#507) |
 | GET    | `/api/v1/inbound/trash`                 | List trashed inbound                  |
 | GET    | `/api/v1/inbound/:id`                   | Get inbound email by ID               |
 | DELETE | `/api/v1/inbound/:id`                   | Move to trash                         |
