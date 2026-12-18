@@ -60,9 +60,12 @@ export const inboundPlugin = new Elysia({
        */
       if (query.after !== undefined || query.since !== undefined) {
         if (query.after !== undefined && query.since !== undefined) {
+          /** Names which parameters clashed, never their values. */
+          logger.warn("Inbound list query rejected", { reason: "after_and_since" });
           throw new InboundListQueryError("Use either `after` or `since`, not both.");
         }
         if (query.page !== undefined) {
+          logger.warn("Inbound list query rejected", { reason: "page_with_cursor" });
           throw new InboundListQueryError(
             "`page` cannot be combined with `after` or `since`: page forward with `nextAfter`.",
           );

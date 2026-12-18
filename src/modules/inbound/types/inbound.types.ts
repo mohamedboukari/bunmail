@@ -7,6 +7,13 @@ import type { InferSelectModel } from "drizzle-orm";
 export type InboundEmail = InferSelectModel<typeof inboundEmails>;
 
 /**
+ * An inbound email without its raw message (#504): what the list, trash,
+ * restore and delete queries return. Only the single-email read, `/raw` and
+ * the attachment paths load `rawMessage` / `rawMessageBytes`.
+ */
+export type InboundEmailSummary = Omit<InboundEmail, "rawMessage" | "rawMessageBytes">;
+
+/**
  * One attachment of a received email (#486), parsed from its raw message.
  * `filename` and `contentId` come from the sender: escape them wherever
  * they are shown.

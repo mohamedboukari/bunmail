@@ -151,6 +151,7 @@ const mockTrashedInbound = {
 void mock.module("../../src/modules/inbound/services/inbound.service.ts", () => ({
   listInboundEmails: mock(() => Promise.resolve({ data: [mockInbound], total: 1 })),
   listInboundAfter: mock(() => Promise.resolve({ data: [mockInbound], nextAfter: null })),
+  INBOUND_SUMMARY_COLUMNS: {},
   listTrashedInboundEmails: mock(() =>
     Promise.resolve({ data: [mockTrashedInbound], total: 1 }),
   ),

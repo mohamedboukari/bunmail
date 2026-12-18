@@ -1,4 +1,7 @@
-import type { InboundAttachmentMeta, InboundEmail } from "../types/inbound.types.ts";
+import type {
+  InboundAttachmentMeta,
+  InboundEmailSummary,
+} from "../types/inbound.types.ts";
 
 /**
  * Shape of an inbound email in API responses.
@@ -51,7 +54,8 @@ export function serializeInboundAttachment(
  * if they need it in the future.
  */
 export function serializeInboundEmail(
-  email: InboundEmail,
+  /** A full row or a list summary (#504): the raw message is never serialized. */
+  email: InboundEmailSummary,
   attachments?: InboundAttachmentMeta[],
 ): SerializedInboundEmail {
   return {
