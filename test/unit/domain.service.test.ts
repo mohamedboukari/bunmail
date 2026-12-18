@@ -150,7 +150,7 @@ describe("createDomain: the name (#406)", () => {
       const error = await createError(name);
       expect(error).toBeInstanceOf(DomainAlreadyRegisteredError);
       expect(error).toMatchObject({
-        message: 'Domain "example.com" is already registered.',
+        message: 'Domain "example.com" is already registered on this instance.',
       });
     },
   );
@@ -159,7 +159,7 @@ describe("createDomain: the name (#406)", () => {
     selectResult = [{ id: "dom_x" }];
     const error = await createError("bücher.example");
     expect(error).toMatchObject({
-      message: 'Domain "xn--bcher-kva.example" is already registered.',
+      message: 'Domain "xn--bcher-kva.example" is already registered on this instance.',
     });
   });
 });

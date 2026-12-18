@@ -106,9 +106,11 @@ describe("looking a domain up", () => {
 
     expect((await getDomainByName("legacy.example.com"))?.id).toBe(id);
     expect(await domainExistsByName("LEGACY.EXAMPLE.COM")).toBe(true);
+    /** A real key: the check scopes the domain to its workspace (#520). */
+    const key = await seed.apiKey({ name: "legacy lookup" });
     const check = await checkSenderDomain("legacy.EXAMPLE.com", {
       id: "eml_test",
-      apiKeyId: "key_test",
+      apiKeyId: key.id,
     });
     expect(check.domainId).toBe(id);
   });

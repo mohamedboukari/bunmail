@@ -464,6 +464,8 @@ A single tombstone by the original email id (`msg_...`). `404` when none exists 
 
 All domain endpoints are prefixed with `/api/v1/domains`.
 
+**Workspaces (#520).** An API key sees and manages only the domains of its own workspace (#508): the list shows them alone, and every `/:id` route on another workspace's domain answers `404 Domain not found`, as if it did not exist. A domain created through the API belongs to the key's workspace. Domain names stay unique on the instance, so registering a name another workspace owns is `409 DOMAIN_ALREADY_REGISTERED`.
+
 #### `POST /api/v1/domains`
 
 Register a new sender domain. Automatically generates a 2048-bit RSA keypair for DKIM signing.
@@ -574,7 +576,7 @@ Every lookup by name ignores case and normalises the name the same way, also for
 
 #### `GET /api/v1/domains`
 
-List all registered sender domains.
+List the sender domains of the key's workspace (#520).
 
 ---
 

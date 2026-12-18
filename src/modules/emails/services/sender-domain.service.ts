@@ -1,5 +1,7 @@
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { domains } from "../../domains/models/domain.schema.ts";
+import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
 import { domainNameIs } from "../../domains/services/domain.service.ts";
 import {
   verifyDomain,
@@ -144,6 +146,15 @@ async function recheckDomain(
 }
 
 /**
+ * The workspace of an API key, as a subquery (#520): the domain lookups
+ * compare against it in the same statement, so scoping costs no extra
+ * round trip and cannot be skipped by a caller.
+ */
+export function keyWorkspace(apiKeyId: string): SQL {
+  return sql`(select ${apiKeys.workspaceId} from ${apiKeys} where ${apiKeys.id} = ${apiKeyId})`;
+}
+
+/**
  * Resolves the sender domain of a send (#245): links the registered
  * domain for DKIM signing and reports which of its DNS records are not
  * verified.
@@ -155,13 +166,22 @@ async function recheckDomain(
  *   re-verified inline once (see {@link recheckDomain}); still
  *   unverified → {@link SenderDomainUnverifiedError}.
  * - Otherwise allowed, with a warning per unverified record.
+ *
+ * Only a domain of the sending key's own workspace counts (#520): another
+ * workspace's domain is treated exactly like an unregistered one, so a key
+ * can never get mail signed with another workspace's DKIM key, and the
+ * answer does not reveal that the domain exists elsewhere.
  */
 export async function checkSenderDomain(
   name: string,
   ids: SendIds,
   deps: SenderDomainDeps = defaultDeps,
 ): Promise<SenderDomainCheck> {
-  const [domain] = await db.select().from(domains).where(domainNameIs(name)).limit(1);
+  const [domain] = await db
+    .select()
+    .from(domains)
+    .where(and(domainNameIs(name), eq(domains.workspaceId, keyWorkspace(ids.apiKeyId))))
+    .limit(1);
   const requireVerified = config.mail.requireVerifiedDomain;
 
   if (!domain) {

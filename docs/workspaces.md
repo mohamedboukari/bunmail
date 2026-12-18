@@ -11,7 +11,13 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: part 1.** The tables exist and every existing row is in the default workspace. Nothing reads `workspace_id` yet, so an instance behaves exactly as before.
+**Status: part 1 and part 2A.** The tables exist and every existing row is in the default workspace. Part 2 is split in three (#520, #521, #522):
+
+- **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
+- **2B (#521):** key-owned data, admin-key reads, inbound, DMARC and derived rows scoped by workspace.
+- **2C (#522):** the dashboard, then the migration that drops the column defaults.
+
+With only the default workspace, an instance behaves exactly as before.
 
 ## Module layout
 

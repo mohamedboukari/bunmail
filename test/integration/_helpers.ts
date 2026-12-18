@@ -19,6 +19,7 @@ import { generateId } from "../../src/utils/id.ts";
 import { db } from "../../src/db/index.ts";
 import { apiKeys } from "../../src/modules/api-keys/models/api-key.schema.ts";
 import { domains } from "../../src/modules/domains/models/domain.schema.ts";
+import { workspaces } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { emails } from "../../src/modules/emails/models/email.schema.ts";
 import { suppressions } from "../../src/modules/suppressions/models/suppression.schema.ts";
 import { templates } from "../../src/modules/templates/models/template.schema.ts";
@@ -130,6 +131,8 @@ export const seed = {
       createdByUserId?: string | null;
       isActive?: boolean;
       disabledReason?: "revoked" | "creator_deactivated" | "creator_removed" | null;
+      /** Its workspace (#520); omitted = the default workspace. */
+      workspaceId?: string;
     } = {},
   ): Promise<{
     id: string;
@@ -147,6 +150,7 @@ export const seed = {
       createdByUserId: opts.createdByUserId ?? null,
       isActive: opts.isActive ?? true,
       disabledReason: opts.disabledReason ?? null,
+      ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
     });
     return { id, rawKey: raw, keyPrefix: prefix };
   },
@@ -170,6 +174,8 @@ export const seed = {
       /** Open and click tracking opt-in (#187); false (default) = off. */
       trackOpens?: boolean;
       trackClicks?: boolean;
+      /** Its workspace (#520); omitted = the default workspace. */
+      workspaceId?: string;
     } = {},
   ): Promise<{ id: string; name: string }> {
     const id = generateId("dom");
@@ -191,8 +197,21 @@ export const seed = {
       createdByUserId: opts.createdByUserId ?? null,
       trackOpens: opts.trackOpens ?? false,
       trackClicks: opts.trackClicks ?? false,
+      ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
     });
     return { id, name };
+  },
+
+  /**
+   * A second workspace for isolation tests (#520). Idempotent: `truncateAll`
+   * leaves `workspaces` alone, so it may exist from an earlier test.
+   */
+  async workspace(opts: { id: string; slug: string }): Promise<{ id: string }> {
+    await db
+      .insert(workspaces)
+      .values({ id: opts.id, name: opts.slug, slug: opts.slug })
+      .onConflictDoNothing();
+    return { id: opts.id };
   },
 
   /** Insert an email row in `queued` status. */

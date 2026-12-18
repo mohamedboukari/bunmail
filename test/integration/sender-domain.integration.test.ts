@@ -111,7 +111,8 @@ function fakeDeps(result: VerificationResult): {
   };
 }
 
-const IDS = { id: "msg_test", apiKeyId: "key_test" };
+/** `apiKeyId` is a real key (seeded per test): the check scopes the domain to its workspace (#520). */
+const IDS = { id: "msg_test", apiKeyId: "" };
 
 /** Awaits a promise that must reject and returns what it rejected with. */
 async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
@@ -125,6 +126,7 @@ async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
 
 beforeEach(async () => {
   await truncateAll();
+  IDS.apiKeyId = (await seed.apiKey({ name: "sender domain" })).id;
 });
 
 afterEach(() => {

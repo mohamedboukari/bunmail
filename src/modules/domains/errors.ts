@@ -9,7 +9,8 @@ export class DomainAlreadyRegisteredError extends Error {
   readonly code = "DOMAIN_ALREADY_REGISTERED";
 
   constructor(domain: string) {
-    super(`Domain "${domain}" is already registered.`);
+    /** Names are unique on the instance (#520): it may belong to another workspace. */
+    super(`Domain "${domain}" is already registered on this instance.`);
   }
 }
 

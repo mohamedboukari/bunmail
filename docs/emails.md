@@ -333,7 +333,7 @@ A send may carry up to 10 files, `[{ filename, content, contentType?, contentId?
 
 ## Domain Linking
 
-When an email is created, the sender's domain (from `from` address) is looked up in the `domains` table (`checkSenderDomain` in `sender-domain.service.ts`, #245):
+When an email is created, the sender's domain (from `from` address) is looked up in the `domains` table (`checkSenderDomain` in `sender-domain.service.ts`, #245), **among the sending key's workspace only** (#520): another workspace's domain is treated exactly like an unregistered one, so a key never gets mail signed with another workspace's DKIM key and the answer does not reveal that the domain exists elsewhere. Every send path (REST, batch, templates, SMTP submission, the dashboard) goes through it.
 
 - If found, `domain_id` is set and DKIM signing uses the domain's private key
 - In **production** mode (`BUNMAIL_ENV=production`), the domain must be registered or the send is rejected with `422 SENDER_DOMAIN_NOT_REGISTERED` (SMTP `550`)
@@ -518,7 +518,7 @@ Deletes expired rows in batches; run by the purge worker (`runIdempotencyKeySwee
 ### sender-domain.service.ts
 
 #### `checkSenderDomain(name, ids, deps?): Promise<{ domainId, warnings, tracking }>`
-The sender-domain gate used by `createEmail`: registration, the `REQUIRE_VERIFIED_DOMAIN` inline re-verification with its negative cache, and the warnings. `tracking` is the domain's open and click opt-in (#187), null when unregistered. `deps` (verifier, clock, cache) is injectable for tests.
+The sender-domain gate used by `createEmail`: the domain of that name in the sending key's workspace (`keyWorkspace(apiKeyId)`, a subquery in the same statement, #520), registration, the `REQUIRE_VERIFIED_DOMAIN` inline re-verification with its negative cache, and the warnings. `tracking` is the domain's open and click opt-in (#187), null when unregistered. `deps` (verifier, clock, cache) is injectable for tests.
 
 ### tracking-decision.ts
 

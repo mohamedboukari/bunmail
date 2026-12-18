@@ -111,7 +111,9 @@ export const FLASH_MESSAGES = {
   domain_not_found: failure("Domain not found"),
   domain_added: success("Domain added successfully"),
   domain_add_failed: failure("Failed to add domain"),
-  domain_already_registered: failure("That domain is already registered."),
+  domain_already_registered: failure(
+    "That domain is already registered on this instance.",
+  ),
   domain_invalid_name: failure(
     "The domain name must be a host name such as example.com: at least two labels of 1 to 63 letters, digits or inner hyphens, 253 characters at most, with no scheme, port, path or spaces.",
   ),
