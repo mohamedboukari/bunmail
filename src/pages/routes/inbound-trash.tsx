@@ -5,10 +5,10 @@ import { EmptyState } from "../components/empty-state.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { TimeDisplay } from "../components/time-display.tsx";
 import { BackArrowIcon } from "../assets/icons.tsx";
-import type { InboundEmail } from "../../modules/inbound/types/inbound.types.ts";
+import type { InboundEmailSummary } from "../../modules/inbound/types/inbound.types.ts";
 
 interface InboundTrashPageProps {
-  emails: InboundEmail[];
+  emails: InboundEmailSummary[];
   total: number;
   page: number;
   limit: number;

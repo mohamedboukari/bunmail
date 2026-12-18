@@ -3,6 +3,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   inArray,
   isNotNull,
@@ -14,7 +15,22 @@ import { db } from "../../../db/index.ts";
 import { inboundEmails } from "../models/inbound-email.schema.ts";
 import { InboundCursorNotFoundError } from "../errors.ts";
 import { logger } from "../../../utils/logger.ts";
-import type { InboundEmail } from "../types/inbound.types.ts";
+import type { InboundEmail, InboundEmailSummary } from "../types/inbound.types.ts";
+
+/**
+ * Every inbound column except the raw message (#504). A row's raw message
+ * (`raw_message_bytes`, up to the message size cap, or the legacy
+ * `raw_message` text) is only needed by the single-email read, `/raw` and
+ * the attachment paths; selecting it in a list pulled every message whole
+ * out of PostgreSQL to show subjects. Built from the table, so a column
+ * added later is listed too unless it is left out here.
+ */
+const {
+  rawMessage: _rawMessage,
+  rawMessageBytes: _rawMessageBytes,
+  ...summaryColumns
+} = getTableColumns(inboundEmails);
+export const INBOUND_SUMMARY_COLUMNS = summaryColumns;
 
 /**
  * Pagination filters used by inbound list endpoints.
@@ -31,7 +47,7 @@ export interface ListInboundFilters {
  */
 export async function listInboundEmails(
   filters: ListInboundFilters,
-): Promise<{ data: InboundEmail[]; total: number }> {
+): Promise<{ data: InboundEmailSummary[]; total: number }> {
   const offset = (filters.page - 1) * filters.limit;
   logger.debug("Listing inbound emails", { ...filters, offset });
 
@@ -39,7 +55,7 @@ export async function listInboundEmails(
 
   const [data, [countRow]] = await Promise.all([
     db
-      .select()
+      .select(INBOUND_SUMMARY_COLUMNS)
       .from(inboundEmails)
       .where(conditions)
       .orderBy(desc(inboundEmails.receivedAt))
@@ -83,7 +99,7 @@ export interface ListInboundAfterFilters {
  */
 export async function listInboundAfter(
   filters: ListInboundAfterFilters,
-): Promise<{ data: InboundEmail[]; nextAfter: string | null }> {
+): Promise<{ data: InboundEmailSummary[]; nextAfter: string | null }> {
   logger.debug("Listing inbound emails after a cursor", {
     limit: filters.limit,
     after: filters.after,
@@ -107,7 +123,7 @@ export async function listInboundAfter(
 
   /** One row more than the page tells whether another page follows. */
   const rows = await db
-    .select()
+    .select(INBOUND_SUMMARY_COLUMNS)
     .from(inboundEmails)
     .where(and(isNull(inboundEmails.deletedAt), position))
     .orderBy(asc(inboundEmails.receivedAt), asc(inboundEmails.id))
@@ -134,13 +150,15 @@ export async function getInboundEmailById(id: string): Promise<InboundEmail | un
 /**
  * Moves an inbound email to trash. Idempotent.
  */
-export async function trashInboundEmail(id: string): Promise<InboundEmail | undefined> {
+export async function trashInboundEmail(
+  id: string,
+): Promise<InboundEmailSummary | undefined> {
   logger.info("Trashing inbound email", { id });
   const [email] = await db
     .update(inboundEmails)
     .set({ deletedAt: new Date() })
     .where(and(eq(inboundEmails.id, id), isNull(inboundEmails.deletedAt)))
-    .returning();
+    .returning(INBOUND_SUMMARY_COLUMNS);
   return email;
 }
 
@@ -163,13 +181,13 @@ export async function trashInboundEmails(ids: string[]): Promise<number> {
  */
 export async function listTrashedInboundEmails(
   filters: ListInboundFilters,
-): Promise<{ data: InboundEmail[]; total: number }> {
+): Promise<{ data: InboundEmailSummary[]; total: number }> {
   const offset = (filters.page - 1) * filters.limit;
   const conditions = isNotNull(inboundEmails.deletedAt);
 
   const [data, [countRow]] = await Promise.all([
     db
-      .select()
+      .select(INBOUND_SUMMARY_COLUMNS)
       .from(inboundEmails)
       .where(conditions)
       .orderBy(desc(inboundEmails.deletedAt))
@@ -200,13 +218,15 @@ export async function getTrashedInboundEmailById(
 /**
  * Restores a trashed inbound email: clears deleted_at.
  */
-export async function restoreInboundEmail(id: string): Promise<InboundEmail | undefined> {
+export async function restoreInboundEmail(
+  id: string,
+): Promise<InboundEmailSummary | undefined> {
   logger.info("Restoring inbound email", { id });
   const [email] = await db
     .update(inboundEmails)
     .set({ deletedAt: null })
     .where(and(eq(inboundEmails.id, id), isNotNull(inboundEmails.deletedAt)))
-    .returning();
+    .returning(INBOUND_SUMMARY_COLUMNS);
   return email;
 }
 
@@ -216,12 +236,12 @@ export async function restoreInboundEmail(id: string): Promise<InboundEmail | un
  */
 export async function permanentDeleteInboundEmail(
   id: string,
-): Promise<InboundEmail | undefined> {
+): Promise<InboundEmailSummary | undefined> {
   logger.info("Permanently deleting inbound email", { id });
   const [email] = await db
     .delete(inboundEmails)
     .where(and(eq(inboundEmails.id, id), isNotNull(inboundEmails.deletedAt)))
-    .returning();
+    .returning(INBOUND_SUMMARY_COLUMNS);
   return email;
 }
 

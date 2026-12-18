@@ -4,13 +4,13 @@ import { EmptyState } from "../components/empty-state.tsx";
 import { Pagination } from "../components/pagination.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { TimeDisplay } from "../components/time-display.tsx";
-import type { InboundEmail } from "../../modules/inbound/types/inbound.types.ts";
+import type { InboundEmailSummary } from "../../modules/inbound/types/inbound.types.ts";
 
 /**
  * Props for the inbound emails list page.
  */
 interface InboundPageProps {
-  emails: InboundEmail[];
+  emails: InboundEmailSummary[];
   total: number;
   page: number;
   limit: number;

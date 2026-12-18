@@ -419,6 +419,8 @@ All read methods exclude trashed rows by default; trash methods explicitly targe
 #### `listInboundEmails(filters)` / `getInboundEmailById(id)`
 Live (non-trashed) reads, used by the API and dashboard.
 
+**Lists never load the raw message (#504).** `listInboundEmails`, `listInboundAfter`, `listTrashedInboundEmails` and the rows returned by `trashInboundEmail`, `restoreInboundEmail` and `permanentDeleteInboundEmail` select `INBOUND_SUMMARY_COLUMNS` (every column except `raw_message` and `raw_message_bytes`, built from the table) and return `InboundEmailSummary`. Only the single-email reads (`getInboundEmailById`, `getTrashedInboundEmailById`), `/raw` and the attachment paths load the raw message, so a list of 100 no longer pulls up to 100 whole messages out of PostgreSQL.
+
 #### `listInboundAfter({ limit, after?, since? })` (#507)
 Catch-up listing for a consumer that missed `email.received` webhooks: non-trashed mail received after the cursor, **oldest first**, ordered by `(received_at, id)` so mail received in the same instant comes back once each in a stable order. With `after` (an inbound id) the comparison against the cursor row runs in SQL (`received_at` keeps microseconds, a JS `Date` only milliseconds); the cursor row is found whether it is trashed or not, and one that no longer exists throws `InboundCursorNotFoundError` (`src/modules/inbound/errors.ts`, 422 `CURSOR_NOT_FOUND`). With `since`, rows received after that instant, at millisecond precision. Returns `{ data, nextAfter }`: `nextAfter` is the last row's id when more rows follow, else `null`. Reads `limit + 1` rows to know. No migration: the `received_at` index covers the range.
 
