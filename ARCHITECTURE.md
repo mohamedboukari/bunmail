@@ -962,7 +962,8 @@ Retention: finished rows (`delivered` and `failed`) are deleted by the worker's 
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `inb_`            |
 | from_address | varchar(255)   | NOT NULL                        |
-| to_address   | varchar(255)   | NOT NULL                        |
+| to_address   | varchar(255)   | NOT NULL: first `To:` header address, display only (#506) |
+| envelope_recipients | jsonb   | NOT NULL, default `[]`: every accepted RCPT TO, lowercased, deduplicated (#506) |
 | subject      | varchar(500)   | nullable                        |
 | html         | text           | nullable                        |
 | text_content | text           | nullable                        |

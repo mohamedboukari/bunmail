@@ -834,6 +834,11 @@ List received emails (paginated, newest first).
 | `page`  | number | 1       | Page number (max 1,000,000) |
 | `limit` | number | 20      | Items per page (1-100)|
 
+Each item carries `to` and `envelopeRecipients` (#506):
+
+- `to`: the first address of the message's `To:` header (the envelope recipient when it has none). The sender writes that header, so use it for display only.
+- `envelopeRecipients`: every address the message was accepted for (RCPT TO), lowercased and deduplicated, in the order the sending server gave them. BCC recipients and aliases appear here and nowhere in the headers. Route or match mailboxes on this field. `[]` for mail received before BunMail stored it.
+
 ---
 
 #### `GET /api/v1/inbound/:id`

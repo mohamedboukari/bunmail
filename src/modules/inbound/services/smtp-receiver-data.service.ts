@@ -1,6 +1,7 @@
 import type { SMTPServerOptions } from "smtp-server";
 import { simpleParser } from "mailparser";
 import { storeInboundEmail } from "./smtp-receiver-store.service.ts";
+import { normalizeEnvelopeRecipients } from "./envelope-recipients.ts";
 import { generateId } from "../../../utils/id.ts";
 import { resolveUnsubscribeRecipient } from "./smtp-receiver-handlers.service.ts";
 import {
@@ -293,6 +294,13 @@ export function receiverDataHandler({
                       : parsed.to.value?.[0]?.address) ?? "")
                   : (session.envelope.rcptTo?.[0]?.address ?? "unknown");
 
+                /**
+                 * Who the message was really for (#506): the accepted RCPT TO
+                 * addresses, BCC and aliases included. `to` above is the
+                 * sender-written header, kept for display only.
+                 */
+                const deliveredTo = normalizeEnvelopeRecipients(otherRecipients);
+
                 const id = generateId("inb");
 
                 /**
@@ -309,6 +317,7 @@ export function receiverDataHandler({
                   id,
                   fromAddress: from,
                   toAddress: to,
+                  envelopeRecipients: deliveredTo,
                   subject: parsed.subject ?? null,
                   html: typeof parsed.html === "string" ? parsed.html : null,
                   textContent: parsed.text ?? null,
@@ -326,6 +335,7 @@ export function receiverDataHandler({
                   id,
                   from: redactEmail(from),
                   to: redactEmail(to),
+                  envelopeRecipients: deliveredTo.length,
                   bytes: rawBytes.length,
                 });
                 logger.debug("Inbound email subject", {

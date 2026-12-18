@@ -81,6 +81,7 @@ const inboundEmail = {
   inReplyTo: null,
   references: null,
   inReplyToEmailId: null,
+  envelopeRecipients: [],
 };
 
 const apiKey = {

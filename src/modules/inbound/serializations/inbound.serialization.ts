@@ -7,7 +7,14 @@ import type { InboundAttachmentMeta, InboundEmail } from "../types/inbound.types
 export interface SerializedInboundEmail {
   id: string;
   from: string;
+  /** The first `To:` header address (set by the sender): display only. */
   to: string;
+  /**
+   * Every envelope recipient the message was accepted for (#506),
+   * lowercased; BCC and aliases included. Empty for mail received before
+   * BunMail stored it.
+   */
+  envelopeRecipients: string[];
   subject: string | null;
   html: string | null;
   text: string | null;
@@ -51,6 +58,7 @@ export function serializeInboundEmail(
     id: email.id,
     from: email.fromAddress,
     to: email.toAddress,
+    envelopeRecipients: email.envelopeRecipients,
     subject: email.subject,
     html: email.html,
     text: email.textContent,

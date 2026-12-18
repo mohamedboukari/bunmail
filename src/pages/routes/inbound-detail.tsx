@@ -123,6 +123,14 @@ export function InboundDetailPage({
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <DetailField label="From" value={email.fromAddress} />
           <DetailField label="To" value={email.toAddress} />
+          {/* Who it was really for (#506): BCC and aliases show only here.
+              Empty on mail received before BunMail stored it. */}
+          {email.envelopeRecipients.length > 0 && (
+            <DetailField
+              label="Delivered to"
+              value={email.envelopeRecipients.join(", ")}
+            />
+          )}
           <DetailField label="Subject" value={email.subject ?? "(No subject)"} />
           <div>
             <p class="text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wide mb-0.5">

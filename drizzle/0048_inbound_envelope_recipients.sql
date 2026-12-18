@@ -1,0 +1,1 @@
+ALTER TABLE "inbound_emails" ADD COLUMN "envelope_recipients" jsonb DEFAULT '[]'::jsonb NOT NULL;

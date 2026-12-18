@@ -306,14 +306,14 @@ const TABLES: Array<{ path: () => string; header: string[]; rows: number }> = [
   {
     path: () => "/dashboard/inbound/export.csv",
     header: cols(
-      "id received_at from_address to_address subject message_id in_reply_to in_reply_to_email_id",
+      "id received_at from_address to_address envelope_recipients subject message_id in_reply_to in_reply_to_email_id",
     ),
     rows: 1,
   },
   {
     path: () => "/dashboard/inbound/trash/export.csv",
     header: cols(
-      "id received_at from_address to_address subject message_id in_reply_to in_reply_to_email_id deleted_at",
+      "id received_at from_address to_address envelope_recipients subject message_id in_reply_to in_reply_to_email_id deleted_at",
     ),
     rows: 1,
   },

@@ -228,6 +228,7 @@ const INBOUND_FIELDS = {
   receivedAt: inboundEmails.receivedAt,
   fromAddress: inboundEmails.fromAddress,
   toAddress: inboundEmails.toAddress,
+  envelopeRecipients: inboundEmails.envelopeRecipients,
   subject: inboundEmails.subject,
   messageId: inboundEmails.messageId,
   inReplyTo: inboundEmails.inReplyTo,
@@ -240,6 +241,8 @@ interface InboundExportRow extends KeysetRow {
   receivedAt: Date;
   fromAddress: string;
   toAddress: string;
+  /** Every envelope recipient (#506); empty on rows received before it was stored. */
+  envelopeRecipients: string[];
   subject: string | null;
   messageId: string | null;
   inReplyTo: string | null;
@@ -253,6 +256,7 @@ const INBOUND_COLUMNS: readonly ExportColumn<InboundExportRow>[] = [
   { header: "received_at", value: (r) => r.receivedAt },
   { header: "from_address", value: (r) => r.fromAddress },
   { header: "to_address", value: (r) => r.toAddress },
+  { header: "envelope_recipients", value: (r) => r.envelopeRecipients.join(", ") },
   { header: "subject", value: (r) => r.subject },
   { header: "message_id", value: (r) => r.messageId },
   { header: "in_reply_to", value: (r) => r.inReplyTo },
