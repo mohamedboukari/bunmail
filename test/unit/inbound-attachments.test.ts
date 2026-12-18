@@ -47,6 +47,7 @@ function inbound(raw: string | null): InboundEmail {
     inReplyTo: null,
     references: null,
     inReplyToEmailId: null,
+    envelopeRecipients: [],
     receivedAt: new Date("2026-11-16"),
     deletedAt: null,
   };

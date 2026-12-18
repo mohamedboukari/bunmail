@@ -24,6 +24,7 @@ describe("serializeInboundEmail", () => {
     inReplyTo: null,
     references: null,
     inReplyToEmailId: null,
+    envelopeRecipients: [],
   };
 
   test("maps fromAddress to from", () => {
@@ -59,6 +60,19 @@ describe("serializeInboundEmail", () => {
     expect(result.subject).toBe("Hello from outside");
     expect(result.html).toBe("<p>Hi there</p>");
     expect(result.receivedAt).toEqual(new Date("2024-06-01"));
+  });
+
+  test("returns the envelope recipients next to the header `to` (#506)", () => {
+    const result = serializeInboundEmail({
+      ...email,
+      envelopeRecipients: ["inbox@bunmail.dev", "bcc@bunmail.dev"],
+    });
+    expect(result.to).toBe("inbox@bunmail.dev");
+    expect(result.envelopeRecipients).toEqual(["inbox@bunmail.dev", "bcc@bunmail.dev"]);
+  });
+
+  test("an older row without envelope recipients serializes an empty list", () => {
+    expect(serializeInboundEmail(email).envelopeRecipients).toEqual([]);
   });
 
   test("handles null subject, html, textContent", () => {

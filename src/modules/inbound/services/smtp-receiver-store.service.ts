@@ -23,7 +23,10 @@ export async function storeInboundEmail(
         {
           inboundEmailId: row.id,
           from: row.fromAddress,
+          /** The first `To:` header address, display only (#506). */
           to: row.toAddress,
+          /** Who the message was really for: route on this (#506). */
+          envelopeRecipients: row.envelopeRecipients ?? [],
           subject: row.subject ?? null,
         },
         { adminOnly: true },

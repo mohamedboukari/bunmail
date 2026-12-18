@@ -427,7 +427,13 @@ export function inboundPages(app: GuardedDashboard) {
               defaultApiKeyId={activeKeys[0]?.id}
               attachmentLimits={sendFormAttachmentLimits()}
               prefill={{
-                from: inbound.toAddress,
+                /**
+                 * Reply from the address that received it (#506), not the
+                 * sender-written `To:` header; older rows have no envelope
+                 * recipients and keep the header address. The send still
+                 * checks the key's domains and allowed senders.
+                 */
+                from: inbound.envelopeRecipients[0] ?? inbound.toAddress,
                 to: inbound.fromAddress,
                 subject: replySubject,
                 html: quotedHtml,

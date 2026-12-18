@@ -337,6 +337,13 @@
       "when": 1796295451826,
       "tag": "0047_inbound_raw_message_bytes",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797604273582,
+      "tag": "0048_inbound_envelope_recipients",
+      "breakpoints": true
     }
   ]
 }

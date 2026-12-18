@@ -151,6 +151,24 @@ Events are scoped to the API key that owns the webhook:
 
 **`tags`** (#189): every `email.*` event built from an email row (`email.queued`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.unsubscribed`, `email.opened`, `email.clicked`) carries the email's tags as set on the send, key to value, or `null` when it has none, so a consumer can route on them. `email.received` (an inbound message, not a sent email) and `domain.*` do not carry it. The examples below leave it out for brevity.
 
+`email.received` (admin keys only):
+
+```json
+{
+  "event": "email.received",
+  "timestamp": "2026-05-07T22:14:00.000Z",
+  "data": {
+    "inboundEmailId": "inb_abc123...",
+    "from": "alice@example.org",
+    "to": "hr@example.com",
+    "envelopeRecipients": ["hr@example.com", "audit@example.com"],
+    "subject": "Hello"
+  }
+}
+```
+
+`to` is the first `To:` header address, written by the sender: display only. `envelopeRecipients` (#506) is every address the message was accepted for, BCC and aliases included; route on it. Fetch the message itself with `GET /api/v1/inbound/:id/raw`.
+
 `email.bounced`:
 
 ```json

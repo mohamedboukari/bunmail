@@ -1,6 +1,7 @@
 import { pgTable, varchar, text, timestamp, index } from "drizzle-orm/pg-core";
 import { emails } from "../../emails/models/email.schema.ts";
 import { bytea } from "../../../db/bytea.ts";
+import { jsonb } from "../../../db/jsonb.ts";
 
 /**
  * Inbound emails table: stores emails received by the SMTP server.
@@ -18,8 +19,23 @@ export const inboundEmails = pgTable(
     /** Envelope sender (MAIL FROM) */
     fromAddress: varchar("from_address", { length: 255 }).notNull(),
 
-    /** Envelope recipient (RCPT TO) */
+    /**
+     * The first address of the message's `To:` header, or the first
+     * envelope recipient when the message has no `To:` header. The sender
+     * writes that header, so this is for display only: never route, scope
+     * or authorize on it. Use `envelopeRecipients` (#506).
+     */
     toAddress: varchar("to_address", { length: 255 }).notNull(),
+
+    /**
+     * Every envelope recipient (RCPT TO) the message was accepted for
+     * (#506): lowercased, deduplicated, in the order the sending server
+     * gave them. BCC and alias recipients appear here and nowhere in the
+     * headers. BunMail's own `unsub+` and `b+` addresses are left out (that
+     * mail is handled, not stored). Empty on rows received before the
+     * column existed: their envelope was never stored.
+     */
+    envelopeRecipients: jsonb<string[]>("envelope_recipients").notNull().default([]),
 
     /** Parsed subject line */
     subject: varchar("subject", { length: 500 }),

@@ -8,7 +8,7 @@ The inbound detail page (`/dashboard/inbound/:id`) shows the HTML in a sandboxed
 
 Inbound email detail pages have a **Reply** button that opens the compose form with a reply skeleton pre-populated:
 
-- **From** = the address that received the inbound (the user's own address), so SPF / DKIM / DMARC alignment is preserved.
+- **From** = the address that received the inbound (the user's own address), so SPF / DKIM / DMARC alignment is preserved: the first envelope recipient (#506), never the sender-written `To:` header. Mail received before #506 has no envelope recipients and falls back to the `To:` header address. The send still checks the key's domains and allowed senders.
 - **To** = the original sender.
 - **Subject** = original subject prefixed with `Re: ` (idempotent: already-`Re:`-prefixed subjects aren't double-prefixed).
 - **HTML body** = original HTML wrapped in a `<blockquote>` with an `On <date>, <sender> wrote:` attribution line.
@@ -95,7 +95,8 @@ Table: `inbound_emails`
 |--------------|----------------|----------------------------|
 | id           | varchar(36)    | PK, prefixed `inb_`       |
 | from_address | varchar(255)   | NOT NULL                   |
-| to_address   | varchar(255)   | NOT NULL                   |
+| to_address   | varchar(255)   | NOT NULL: the first `To:` header address (envelope recipient when there is no `To:`); set by the sender, display only (#506) |
+| envelope_recipients | jsonb   | NOT NULL, default `[]`: every RCPT TO the message was accepted for, lowercased, deduplicated, BCC and aliases included, BunMail's `unsub+` / `b+` addresses left out; `[]` on rows received before #506 |
 | subject      | varchar(500)   | nullable                   |
 | html         | text           | nullable                   |
 | text_content | text           | nullable                   |
