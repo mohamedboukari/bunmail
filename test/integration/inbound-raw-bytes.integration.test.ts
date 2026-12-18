@@ -3,9 +3,10 @@
  * on the real SMTP receiver and a real Postgres: a part sent as 8bit in a
  * charset other than UTF-8 keeps its bytes through the `bytea` column and
  * downloads unchanged; a row from before the column still reads from its
- * text.
+ * text; `GET /api/v1/inbound/:id/raw` (#513) returns those bytes exactly.
  */
 import { describe, test, expect, beforeAll, afterAll, beforeEach } from "bun:test";
+import { Elysia } from "elysia";
 import { eq } from "drizzle-orm";
 import { createTransport } from "nodemailer";
 import * as smtpReceiver from "../../src/modules/inbound/services/smtp-receiver.service.ts";
@@ -15,6 +16,7 @@ import {
   listInboundAttachments,
 } from "../../src/modules/inbound/services/inbound-attachments.service.ts";
 import { rawMessageBytesOf } from "../../src/modules/inbound/services/raw-message.ts";
+import { inboundPlugin } from "../../src/modules/inbound/inbound.plugin.ts";
 import { config } from "../../src/config.ts";
 import { truncateAll, seed, db } from "./_helpers.ts";
 import { boundTestPort } from "../listen-port.ts";
@@ -144,5 +146,70 @@ describe("raw message storage (#493)", () => {
     expect(row.rawMessageBytes).toBeNull();
     const list = await listInboundAttachments(row);
     expect(list.map((a) => a.filename)).toEqual(["notes.txt"]);
+  });
+});
+
+/** The inbound API with its real auth and admin middleware. */
+const api = new Elysia().use(inboundPlugin);
+
+/** GETs `/api/v1/inbound/:id/raw` with `key`. */
+function getRaw(id: string, key: string): Promise<Response> {
+  return api.handle(
+    new Request(`http://localhost/api/v1/inbound/${id}/raw`, {
+      headers: { authorization: `Bearer ${key}` },
+    }),
+  );
+}
+
+describe("GET /api/v1/inbound/:id/raw (#513)", () => {
+  test("returns the message byte for byte, as a sandboxed message/rfc822 attachment", async () => {
+    await deliver(RAW);
+    const [row] = await db.select({ id: inboundEmails.id }).from(inboundEmails);
+    if (!row) throw new Error("not stored");
+    const { rawKey } = await seed.apiKey({ isAdmin: true });
+
+    const res = await getRaw(row.id, rawKey);
+
+    expect(res.status).toBe(200);
+    const body = Buffer.from(await res.arrayBuffer());
+    expect(body.equals(RAW)).toBe(true);
+    expect(res.headers.get("content-type")).toBe("message/rfc822");
+    expect(res.headers.get("content-disposition")).toContain("attachment");
+    expect(res.headers.get("content-disposition")).toContain(`${row.id}.eml`);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("a row from before #493 returns its text as UTF-8 bytes", async () => {
+    const text = "From: a@example.org\r\nSubject: legacy\r\n\r\nhello\r\n";
+    await db.insert(inboundEmails).values({
+      id: "inb_legacy_raw",
+      fromAddress: "a@example.org",
+      toAddress: `inbox@${DOMAIN}`,
+      rawMessage: text,
+    });
+    const { rawKey } = await seed.apiKey({ isAdmin: true });
+
+    const res = await getRaw("inb_legacy_raw", rawKey);
+
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).toString("utf-8")).toBe(text);
+  });
+
+  test("unknown and trashed mail is 404, a restricted key 403", async () => {
+    await db.insert(inboundEmails).values({
+      id: "inb_trashed_raw",
+      fromAddress: "a@example.org",
+      toAddress: `inbox@${DOMAIN}`,
+      rawMessageBytes: RAW,
+      deletedAt: new Date(),
+    });
+    const admin = await seed.apiKey({ isAdmin: true });
+    const restricted = await seed.apiKey({ isAdmin: false });
+
+    expect((await getRaw("inb_missing", admin.rawKey)).status).toBe(404);
+    expect((await getRaw("inb_trashed_raw", admin.rawKey)).status).toBe(404);
+    expect((await getRaw("inb_trashed_raw", restricted.rawKey)).status).toBe(403);
   });
 });
