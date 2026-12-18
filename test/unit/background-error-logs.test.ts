@@ -143,6 +143,7 @@ describe("webhook delivery worker", () => {
 
 const DOMAIN: Domain = {
   id: "dom_1",
+  workspaceId: "ws_default",
   name: "example.com",
   dkimPrivateKey: null,
   dkimPublicKey: null,

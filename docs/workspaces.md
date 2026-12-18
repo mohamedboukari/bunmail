@@ -1,0 +1,80 @@
+# Workspaces (#508)
+
+One BunMail instance serves several isolated **workspaces**. A workspace owns its domains, API keys and every piece of data they produce; nothing crosses from one workspace to another. One account can belong to several workspaces, with its own role in each.
+
+The epic ships in four parts:
+
+| Part | Issue | What it does |
+|---|---|---|
+| 1 | #514 | The schema and the default workspace. **No behaviour change.** |
+| 2 | #515 | Every query scoped by the workspace of the API key or session; inbound mail filed by recipient domain |
+| 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
+| 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
+
+**Status: part 1.** The tables exist and every existing row is in the default workspace. Nothing reads `workspace_id` yet, so an instance behaves exactly as before.
+
+## Module layout
+
+```
+src/modules/workspaces/
+  ├── models/workspace.schema.ts   ← workspaces, workspace_members, the workspace_id column helpers
+  └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles
+```
+
+Services, routes and pages arrive with parts 2 and 3.
+
+## Schema
+
+### `workspaces`
+
+| Column | Type | Constraints |
+|---|---|---|
+| `id` | varchar(36) | PK, `ws_` prefix; the default workspace is `ws_default` |
+| `name` | varchar(100) | NOT NULL |
+| `slug` | varchar(63) | NOT NULL, UNIQUE, `^[a-z0-9][a-z0-9-]*$` |
+| `status` | varchar(10) | NOT NULL, default `active`, CHECK IN `active`, `suspended` |
+| `created_at` | timestamptz | NOT NULL, default `now()` |
+
+### `workspace_members`
+
+| Column | Type | Constraints |
+|---|---|---|
+| `workspace_id` | varchar(36) | FK `workspaces` RESTRICT; PK with `user_id` |
+| `user_id` | varchar(36) | FK `users` CASCADE (removing an account removes its memberships) |
+| `role` | varchar(10) | NOT NULL, default `member`, CHECK IN `owner`, `admin`, `member` |
+| `created_at` | timestamptz | NOT NULL, default `now()` |
+
+Index on `user_id` (the switcher's "which workspaces am I in", #516). A workspace that still has members or data cannot be deleted (`RESTRICT`): it is suspended instead.
+
+### `workspace_id` on the tables that own data
+
+| Table | Column |
+|---|---|
+| `api_keys`, `domains`, `emails`, `templates`, `suppressions`, `webhooks`, `inbound_emails`, `dmarc_reports`, `email_tombstones` | NOT NULL, FK `workspaces` RESTRICT, default `ws_default` (`workspaceIdColumn()`) |
+| `audit_events` | nullable (`optionalWorkspaceIdColumn()`): a workspace action has one, an instance action (a sign-in, an account change) none |
+| `user_tokens` | nullable: invitations invite into a workspace; setup and password-reset tokens have none |
+
+Child rows (attachments, events, idempotency keys, webhook deliveries, DMARC records, SMTP submission usage) inherit the workspace through their parent's foreign key. The TLS report tables stay instance-level: they describe BunMail's own outbound TLS sessions to other servers, across every workspace.
+
+`emails`, `templates`, `suppressions` and `webhooks` carry the column directly, even though their API key already names the workspace: every scoped query then filters on its own column, which is faster and a second line of defence against a query that forgets the join.
+
+## Migration `0049` (part 1)
+
+- Creates `workspaces` and `workspace_members`, then the default workspace (`ws_default`, slug `default`), before any foreign key is added so each one validates.
+- Adds `workspace_id` with the constant default `ws_default` and `NOT NULL`. PostgreSQL 11+ stores a constant default in the catalog, so existing rows read it **without a table rewrite**: checked on 200,000 emails (73 ms, the table's file node unchanged).
+- Makes every existing account a member of the default workspace with the role it has today; `users.role` itself is unchanged until part 3 decides what it becomes.
+- Files pending invitations under the default workspace; other tokens and every existing audit event stay null.
+
+The column defaults are deliberate and temporary: no insert path had to change in part 1. Part 2 (#515) drops them, which makes `workspace_id` required on every insert in TypeScript, so each insert site is fixed when it gets scoped and nothing can silently fall into the default workspace.
+
+## Decisions (#508)
+
+- `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.
+- The dashboard's current workspace is stored on the session (part 3), not in the URL.
+- Only the instance owner creates workspaces, for now.
+- `users.role` stays until part 3.
+
+## Tests
+
+- `test/integration/workspaces-schema.integration.test.ts`: the default workspace exists; every owning table's column is NOT NULL with the default and a RESTRICT foreign key; the mixed tables' columns are nullable; the TLS tables have none; a row inserted without a workspace lands in the default one.
+- The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

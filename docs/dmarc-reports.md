@@ -123,9 +123,9 @@ Two tables under `src/modules/dmarc-reports/models/`:
 
 Indexed on `(domain, date_end DESC)`: the dashboard's hot path is "show me the latest reports for `yourdns.example`". And on `(date_end DESC, id DESC)` for the CSV export's keyset walk across every domain (migration `0044`, #430).
 
-### Why no tenant scoping?
+### Scoping
 
-DMARC aggregate reports are **operator-level** data: they describe authentication outcomes for the whole domain, not per-API-key. A single self-hosted BunMail instance is one operator's domain; tenant scoping would be modelling a multi-tenant cloud service we don't run. The `domain` column is plain text, not a FK to `domains`: receivers send reports for whatever you publish in `_dmarc`, including domains you've since removed.
+DMARC aggregate reports describe authentication outcomes for a whole domain, not per API key, so they are not scoped to a key. They belong to a **workspace** (#508): `dmarc_reports.workspace_id` (#514) is the workspace of the reported domain. Every report sits in the default workspace until part 2 (#515) files new reports under their domain's workspace. The `domain` column stays plain text, not a FK to `domains`: receivers send reports for whatever you publish in `_dmarc`, including domains you've since removed.
 
 ## Read API
 

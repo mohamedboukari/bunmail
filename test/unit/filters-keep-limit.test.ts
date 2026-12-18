@@ -322,6 +322,7 @@ describe("Webhook deliveries status pills keep the size (#435)", () => {
   /** A webhook row, only its id and URL matter here. */
   const webhook = {
     id: "whk_1",
+    workspaceId: "ws_default",
     apiKeyId: "key_1",
     url: "https://hook.example.com",
     events: ["email.sent"],

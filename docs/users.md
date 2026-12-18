@@ -90,6 +90,7 @@ One-time tokens: the owner setup link, invitations, password resets.
 | Column     | Type           | Constraints                                                     |
 |------------|----------------|-----------------------------------------------------------------|
 | id         | varchar(36)    | PK, `utk_` prefix                                               |
+| workspace_id | varchar(36)  | nullable, FK `workspaces` RESTRICT: the workspace an invitation invites into; null for setup and reset tokens (#514) |
 | user_id    | varchar(36)    | nullable, FK `users` ON DELETE CASCADE                           |
 | email      | varchar(255)   | nullable, lower-cased: the invited address                      |
 | purpose    | varchar(20)    | NOT NULL, `CHECK IN (owner_setup, invite, password_reset)`      |

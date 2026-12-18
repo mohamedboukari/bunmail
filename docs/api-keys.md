@@ -42,6 +42,7 @@ Written in the background after a successful auth, at most once a minute per key
 | Column        | Type           | Constraints          | Description                               |
 |---------------|----------------|----------------------|-------------------------------------------|
 | `id`          | varchar(36)    | PK                   | Prefixed ID (`key_<24 hex>`)              |
+| `workspace_id` | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515 | The owning workspace (#514) |
 | `name`        | varchar(100)   | NOT NULL             | Human-readable label                      |
 | `key_hash`    | varchar(255)   | NOT NULL, UNIQUE     | SHA-256 hash of raw key                   |
 | `key_prefix`  | varchar(12)    | NOT NULL             | First 12 chars of raw key                 |

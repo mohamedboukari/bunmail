@@ -31,6 +31,7 @@ const now = new Date("2026-05-08T00:00:00Z");
 
 const email = {
   id: "msg_x",
+  workspaceId: "ws_default",
   apiKeyId: "key_x",
   domainId: null,
   fromAddress: "hello@example.com",
@@ -67,6 +68,7 @@ const email = {
 
 const inboundEmail = {
   id: "inb_x",
+  workspaceId: "ws_default",
   fromAddress: "user@example.org",
   toAddress: "hello@example.com",
   subject: "reply",
@@ -86,6 +88,7 @@ const inboundEmail = {
 
 const apiKey = {
   id: "key_x",
+  workspaceId: "ws_default",
   name: "Test",
   keyHash: "hash",
   keyPrefix: "bm_live_test",

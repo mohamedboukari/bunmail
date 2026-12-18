@@ -36,6 +36,7 @@ async function rawMessage(attachments: Mail.Attachment[]): Promise<string> {
 function inbound(raw: string | null): InboundEmail {
   return {
     id: "inb_test",
+    workspaceId: "ws_default",
     fromAddress: "alice@example.org",
     toAddress: "inbox@sandbox.test",
     subject: "Files",

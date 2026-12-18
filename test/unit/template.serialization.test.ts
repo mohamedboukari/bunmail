@@ -11,6 +11,7 @@ import { serializeTemplate } from "../../src/modules/templates/serializations/te
 describe("serializeTemplate", () => {
   const template = {
     id: "tpl_abc123",
+    workspaceId: "ws_default",
     apiKeyId: "key_secret123",
     name: "Welcome Email",
     subject: "Welcome, {{name}}!",

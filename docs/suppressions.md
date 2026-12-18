@@ -73,6 +73,7 @@ The DB column is plain `text` for forward compatibility: a finer split (e.g. `bo
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `varchar(36)` PK | `sup_<24 hex>` |
+| `workspace_id` | `varchar(36)` | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | `api_key_id` | `varchar(36)` FK → `api_keys(id)` | `ON DELETE CASCADE` |
 | `email` | `varchar(255)` | Stored lower-case, trimmed |
 | `reason` | `text` | One of `bounce | complaint | manual | unsubscribe` (validated at API boundary) |

@@ -94,6 +94,7 @@ Table: `inbound_emails`
 | Column       | Type           | Constraints                |
 |--------------|----------------|----------------------------|
 | id           | varchar(36)    | PK, prefixed `inb_`       |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | from_address | varchar(255)   | NOT NULL                   |
 | to_address   | varchar(255)   | NOT NULL: the first `To:` header address (envelope recipient when there is no `To:`); set by the sender, display only (#506) |
 | envelope_recipients | jsonb   | NOT NULL, default `[]`: every RCPT TO the message was accepted for, lowercased, deduplicated, BCC and aliases included, BunMail's `unsub+` / `b+` addresses left out; `[]` on rows received before #506 |

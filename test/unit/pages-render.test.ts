@@ -65,6 +65,7 @@ const now = new Date("2026-05-08T00:00:00Z");
 
 const apiKey = {
   id: "key_x",
+  workspaceId: "ws_default",
   name: "Test",
   keyHash: "hash",
   keyPrefix: "bm_live_test",
@@ -84,6 +85,7 @@ const viewer = { id: "usr_admin", canManageAll: true };
 
 const domain = {
   id: "dom_x",
+  workspaceId: "ws_default",
   name: "example.com",
   dkimPrivateKey: null,
   dkimPublicKey: "-----BEGIN PUBLIC KEY-----\nMIIBIj\n-----END PUBLIC KEY-----",
@@ -117,6 +119,7 @@ const domain = {
 
 const email = {
   id: "msg_x",
+  workspaceId: "ws_default",
   apiKeyId: "key_x",
   domainId: null,
   fromAddress: "hello@example.com",
@@ -153,6 +156,7 @@ const email = {
 
 const inboundEmail = {
   id: "inb_x",
+  workspaceId: "ws_default",
   fromAddress: "user@example.org",
   toAddress: "hello@example.com",
   subject: "reply",
@@ -172,6 +176,7 @@ const inboundEmail = {
 
 const template = {
   id: "tpl_x",
+  workspaceId: "ws_default",
   apiKeyId: "key_x",
   name: "welcome",
   subject: "Hi {{name}}",
@@ -185,6 +190,7 @@ const template = {
 
 const webhook = {
   id: "whk_x",
+  workspaceId: "ws_default",
   apiKeyId: "key_x",
   url: "https://hook.example.com",
   events: ["email.sent"],
@@ -483,6 +489,7 @@ describe("Dashboard page render smoke tests", () => {
   test("SuppressionsPage", () => {
     const suppression = {
       id: "sup_1",
+      workspaceId: "ws_default",
       apiKeyId: apiKey.id,
       email: "blocked@example.com",
       reason: "bounce" as const,

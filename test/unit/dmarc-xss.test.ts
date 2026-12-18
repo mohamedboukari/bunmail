@@ -29,6 +29,7 @@ const ESCAPED_LT = "&lt;img";
 function makeReport(overrides: Partial<DmarcReport> = {}): DmarcReport {
   return {
     id: "dmr_x",
+    workspaceId: "ws_default",
     orgName: XSS,
     orgEmail: "reporter@example.com",
     reportId: "report-1",

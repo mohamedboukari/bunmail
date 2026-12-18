@@ -90,6 +90,7 @@ afterAll(() => {
 
 const baseDomain = {
   id: "dom_test",
+  workspaceId: "ws_default",
   name: "example.com",
   dkimSelector: "bunmail",
   dkimPendingSelector: null,

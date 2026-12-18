@@ -7,6 +7,7 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * DMARC aggregate (rua) report: one row per report received from a
@@ -26,6 +27,9 @@ export const dmarcReports = pgTable(
   {
     /** Unique identifier, prefixed with `dmr_`. */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /** Reporting org's display name (e.g. "Microsoft Corporation", "google.com"). */
     orgName: varchar("org_name", { length: 255 }).notNull(),

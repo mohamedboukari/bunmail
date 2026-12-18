@@ -11,6 +11,7 @@ import { jsonb } from "../../../db/jsonb.ts";
 import { sql } from "drizzle-orm";
 import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
 import { domains } from "../../domains/models/domain.schema.ts";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * Status of a single MX-group's delivery attempt within an email row.
@@ -142,6 +143,9 @@ export const emails = pgTable(
   {
     /** Unique identifier, prefixed with `msg_` (e.g. msg_a1b2c3...) */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /** Which API key was used to send this email: FK to api_keys */
     apiKeyId: varchar("api_key_id", { length: 36 })

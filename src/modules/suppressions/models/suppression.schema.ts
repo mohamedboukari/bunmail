@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
 import { emails } from "../../emails/models/email.schema.ts";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * Suppression list: addresses we refuse to send to. Checked at the
@@ -35,6 +36,9 @@ export const suppressions = pgTable(
   {
     /** Unique identifier, prefixed with `sup_` (e.g. sup_a1b2c3...) */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /**
      * Owning API key. Suppressions are per-tenant, see file header.

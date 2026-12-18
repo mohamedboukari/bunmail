@@ -44,6 +44,7 @@ function inbound(
 ): InboundEmail {
   return {
     id: "inb_test",
+    workspaceId: "ws_default",
     fromAddress: "alice@example.org",
     toAddress: "inbox@sandbox.test",
     subject: "bytes",

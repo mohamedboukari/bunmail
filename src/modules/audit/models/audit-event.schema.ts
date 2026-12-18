@@ -3,6 +3,7 @@ import { check, index, pgTable, text, timestamp, varchar } from "drizzle-orm/pg-
 import { jsonb } from "../../../db/jsonb.ts";
 import { literals } from "../../users/types/user.types.ts";
 import { AUDIT_ACTOR_TYPES, AUDIT_OUTCOMES } from "../types/audit.types.ts";
+import { optionalWorkspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * The audit log (#221): one row per security-relevant action (sign-ins,
@@ -29,6 +30,9 @@ export const auditEvents = pgTable(
   {
     /** Unique identifier, prefixed with `aud_` */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** A workspace action belongs to that workspace; an instance action (a sign-in, an account change) has none (#514). */
+    workspaceId: optionalWorkspaceIdColumn(),
 
     /** When the action happened, on the database clock. */
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),

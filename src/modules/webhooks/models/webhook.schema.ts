@@ -2,6 +2,7 @@ import { index, pgTable, varchar, boolean, timestamp, text } from "drizzle-orm/p
 import { jsonb } from "../../../db/jsonb.ts";
 import { users } from "../../users/models/user.schema.ts";
 import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
+import { workspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * Webhooks table: stores endpoint URLs that receive event notifications.
@@ -14,6 +15,9 @@ export const webhooks = pgTable(
   "webhooks",
   {
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
+    workspaceId: workspaceIdColumn(),
 
     /** Which API key owns this webhook */
     apiKeyId: varchar("api_key_id", { length: 36 })

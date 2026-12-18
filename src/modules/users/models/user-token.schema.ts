@@ -7,6 +7,7 @@ import {
   USER_ROLES,
   literals,
 } from "../types/user.types.ts";
+import { optionalWorkspaceIdColumn } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * One-time tokens (#214): the owner setup link (#215), invitations (#217)
@@ -25,6 +26,9 @@ export const userTokens = pgTable(
   {
     /** Unique identifier, prefixed with `utk_` */
     id: varchar("id", { length: 36 }).primaryKey(),
+
+    /** Invitations belong to the workspace they invite into; setup and password-reset tokens have none (#514). */
+    workspaceId: optionalWorkspaceIdColumn(),
 
     /** The user the token acts for (setup, reset). Deleting the user voids it. */
     userId: varchar("user_id", { length: 36 }).references(() => users.id, {

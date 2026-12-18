@@ -11,6 +11,7 @@ import { serializeWebhook } from "../../src/modules/webhooks/serializations/webh
 describe("serializeWebhook", () => {
   const webhook = {
     id: "wh_abc123",
+    workspaceId: "ws_default",
     apiKeyId: "key_secret123",
     url: "https://example.com/hooks",
     events: ["email.sent", "email.failed"],

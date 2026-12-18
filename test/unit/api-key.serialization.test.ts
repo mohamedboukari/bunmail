@@ -11,6 +11,7 @@ import { serializeApiKey } from "../../src/modules/api-keys/serializations/api-k
 describe("serializeApiKey", () => {
   const apiKey = {
     id: "key_abc123",
+    workspaceId: "ws_default",
     name: "Production Key",
     keyHash: "deadbeef1234567890abcdef1234567890abcdef1234567890abcdef12345678",
     keyPrefix: "bm_live_abcd",

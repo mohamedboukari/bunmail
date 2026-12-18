@@ -27,6 +27,7 @@ Table: `templates`
 | Column       | Type           | Constraints                  |
 |--------------|----------------|------------------------------|
 | id           | varchar(36)    | PK, prefixed `tpl_`         |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
 | api_key_id   | varchar(36)    | FK → api_keys, NOT NULL, indexed (#173) |
 | name         | varchar(255)   | NOT NULL                     |
 | subject      | varchar(500)   | NOT NULL                     |

@@ -14,6 +14,7 @@ const now = new Date("2026-10-19T00:00:00Z");
 
 const domain = {
   id: "dom_x",
+  workspaceId: "ws_default",
   name: "acme.io",
   dkimPrivateKey: null,
   dkimPublicKey: "-----BEGIN PUBLIC KEY-----\nMIIBIj\n-----END PUBLIC KEY-----",
