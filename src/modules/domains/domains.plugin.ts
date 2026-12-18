@@ -62,7 +62,15 @@ export const domainsPlugin = new Elysia({
    */
   .post(
     "/",
-    async ({ body, apiKeyCreatedByUserId, apiKeyId, apiKeyName, request, server }) => {
+    async ({
+      body,
+      apiKeyCreatedByUserId,
+      apiKeyId,
+      apiKeyName,
+      apiKeyWorkspaceId,
+      request,
+      server,
+    }) => {
       logger.info("POST /api/v1/domains", { name: body.name });
 
       const domain = await domainService.createDomain({
@@ -73,6 +81,8 @@ export const domainsPlugin = new Elysia({
         unsubscribeUrl: body.unsubscribeUrl,
         /** Attributed to the calling key's user (#219). */
         createdByUserId: apiKeyCreatedByUserId,
+        /** The calling key's workspace owns it (#520). */
+        workspaceId: apiKeyWorkspaceId,
         /** Validated by the DTO (#250); omitted means `bunmail`. */
         dkimSelector: body.dkimSelector,
         /** Tracking opt-in (#187); omitted means off. */
@@ -101,7 +111,7 @@ export const domainsPlugin = new Elysia({
         tags: ["Domains"],
         summary: "Register domain",
         description:
-          "Registers a new sender domain and generates DKIM keys. The name is trimmed, lowercased, stripped of one final dot and, for an IDN, converted to its A-label; 422 INVALID_DOMAIN_NAME when it is not then a host name of at least two labels, 409 DOMAIN_ALREADY_REGISTERED when that name is already registered.",
+          "Registers a new sender domain and generates DKIM keys. The name is trimmed, lowercased, stripped of one final dot and, for an IDN, converted to its A-label; 422 INVALID_DOMAIN_NAME when it is not then a host name of at least two labels, 409 DOMAIN_ALREADY_REGISTERED when that name is already registered on this instance.",
         security: [{ bearerAuth: [] }],
       },
     },
@@ -109,10 +119,11 @@ export const domainsPlugin = new Elysia({
 
   .get(
     "/",
-    async () => {
+    async ({ apiKeyWorkspaceId }) => {
       logger.info("GET /api/v1/domains");
 
-      const domains = await domainService.listDomains();
+      /** Only the calling key's workspace (#520). */
+      const domains = await domainService.listDomainsInWorkspace(apiKeyWorkspaceId);
       /** At most 8 domains looked up at once (#250). */
       const statuses = await getDomainsDnsStatus(domains.map((domain) => domain.name));
 
@@ -136,10 +147,13 @@ export const domainsPlugin = new Elysia({
 
   .get(
     "/:id",
-    async ({ params, set }) => {
+    async ({ params, set, apiKeyWorkspaceId }) => {
       logger.info("GET /api/v1/domains/:id", { domainId: params.id });
 
-      const domain = await domainService.getDomainById(params.id);
+      const domain = await domainService.getDomainInWorkspace(
+        params.id,
+        apiKeyWorkspaceId,
+      );
 
       if (!domain) {
         set.status = 404;
@@ -173,8 +187,22 @@ export const domainsPlugin = new Elysia({
    */
   .patch(
     "/:id",
-    async ({ params, body, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({
+      params,
+      body,
+      set,
+      apiKeyId,
+      apiKeyName,
+      apiKeyWorkspaceId,
+      request,
+      server,
+    }) => {
       logger.info("PATCH /api/v1/domains/:id", { domainId: params.id });
+      /** Another workspace's domain is 404, like a missing one (#520). */
+      if (!(await domainService.getDomainInWorkspace(params.id, apiKeyWorkspaceId))) {
+        set.status = 404;
+        return { success: false, error: "Domain not found" };
+      }
 
       const domain = await domainService.updateDomainSettings(params.id, body);
 
@@ -211,8 +239,13 @@ export const domainsPlugin = new Elysia({
 
   .delete(
     "/:id",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("DELETE /api/v1/domains/:id", { domainId: params.id });
+      /** Another workspace's domain is 404, like a missing one (#520). */
+      if (!(await domainService.getDomainInWorkspace(params.id, apiKeyWorkspaceId))) {
+        set.status = 404;
+        return { success: false, error: "Domain not found" };
+      }
 
       const domain = await domainService.deleteDomain(params.id);
 
@@ -242,8 +275,13 @@ export const domainsPlugin = new Elysia({
 
   .post(
     "/:id/verify",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("POST /api/v1/domains/:id/verify", { domainId: params.id });
+      /** Another workspace's domain is 404, like a missing one (#520). */
+      if (!(await domainService.getDomainInWorkspace(params.id, apiKeyWorkspaceId))) {
+        set.status = 404;
+        return { success: false, error: "Domain not found" };
+      }
 
       const domain = await domainService.getDomainById(params.id);
 
@@ -288,8 +326,13 @@ export const domainsPlugin = new Elysia({
    */
   .post(
     "/:id/dkim/rotate",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("POST /api/v1/domains/:id/dkim/rotate", { domainId: params.id });
+      /** Another workspace's domain is 404, like a missing one (#520). */
+      if (!(await domainService.getDomainInWorkspace(params.id, apiKeyWorkspaceId))) {
+        set.status = 404;
+        return { success: false, error: "Domain not found" };
+      }
 
       const domain = await startDkimRotation(
         params.id,
@@ -328,10 +371,15 @@ export const domainsPlugin = new Elysia({
    */
   .post(
     "/:id/dkim/rotate/complete",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("POST /api/v1/domains/:id/dkim/rotate/complete", {
         domainId: params.id,
       });
+      /** Another workspace's domain is 404, like a missing one (#520). */
+      if (!(await domainService.getDomainInWorkspace(params.id, apiKeyWorkspaceId))) {
+        set.status = 404;
+        return { success: false, error: "Domain not found" };
+      }
 
       const domain = await completeDkimRotation(
         params.id,
@@ -364,8 +412,13 @@ export const domainsPlugin = new Elysia({
    */
   .delete(
     "/:id/dkim/rotate",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("DELETE /api/v1/domains/:id/dkim/rotate", { domainId: params.id });
+      /** Another workspace's domain is 404, like a missing one (#520). */
+      if (!(await domainService.getDomainInWorkspace(params.id, apiKeyWorkspaceId))) {
+        set.status = 404;
+        return { success: false, error: "Domain not found" };
+      }
 
       const domain = await cancelDkimRotation(
         params.id,
@@ -400,10 +453,15 @@ export const domainsPlugin = new Elysia({
    */
   .post(
     "/:id/tracking-revocation",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("POST /api/v1/domains/:id/tracking-revocation", {
         domainId: params.id,
       });
+      /** Another workspace's domain is 404, like a missing one (#520). */
+      if (!(await domainService.getDomainInWorkspace(params.id, apiKeyWorkspaceId))) {
+        set.status = 404;
+        return { success: false, error: "Domain not found" };
+      }
 
       const domain = await revokeTrackingLinks(
         params.id,

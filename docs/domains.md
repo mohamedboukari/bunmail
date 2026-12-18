@@ -244,16 +244,19 @@ The verdict is `ready` (valid record, DMARC enforces, logo passes), `not-ready` 
 ### domain.service.ts
 
 #### `createDomain(input): Promise<Domain>`
-Creates a domain record and auto-generates a 2048-bit RSA keypair for DKIM signing. The name is normalised and checked (see Domain Name above; a refused one throws `InvalidDomainNameError`, `422 INVALID_DOMAIN_NAME`, #406) and stored in that form; a name already registered in any form throws `DomainAlreadyRegisteredError` (`409 DOMAIN_ALREADY_REGISTERED`). Lookups by name (`domainNameIs`, used by `getDomainByName`, `domainExistsByName`, the sender-domain check and the queue's legacy lookup) ignore case and normalise the name the same way; when that changes more than the case, the name trimmed and lowercased as before #406 matches too, so a row stored in that form is still found. The key is generated under `input.dkimSelector` (default `bunmail`; an invalid one throws `InvalidDkimSelectorError`, #250). `input.createdByUserId` (#219) records who added it: the dashboard user, or over REST the calling key's user (null = the owner). `input.trackOpens` / `input.trackClicks` (#187) set the tracking opt-in, off when omitted.
+Creates a domain record and auto-generates a 2048-bit RSA keypair for DKIM signing. The name is normalised and checked (see Domain Name above; a refused one throws `InvalidDomainNameError`, `422 INVALID_DOMAIN_NAME`, #406) and stored in that form; a name already registered in any form throws `DomainAlreadyRegisteredError` (`409 DOMAIN_ALREADY_REGISTERED`). Lookups by name (`domainNameIs`, used by `getDomainByName`, `domainExistsByName`, the sender-domain check and the queue's legacy lookup) ignore case and normalise the name the same way; when that changes more than the case, the name trimmed and lowercased as before #406 matches too, so a row stored in that form is still found. The key is generated under `input.dkimSelector` (default `bunmail`; an invalid one throws `InvalidDkimSelectorError`, #250). `input.createdByUserId` (#219) records who added it: the dashboard user, or over REST the calling key's user (null = the owner). `input.trackOpens` / `input.trackClicks` (#187) set the tracking opt-in, off when omitted. `input.workspaceId` (#520) is the owning workspace: the calling key's over REST; omitted means the default workspace (the dashboard, until #522). Names stay unique on the instance, so a name another workspace owns is also `409` ("already registered on this instance").
 
 #### `getDkimDnsRecord(domain): string | null`
 Returns the DKIM DNS TXT record value (`v=DKIM1; k=rsa; p=<base64>`) for a domain.
 
 #### `listDomains(): Promise<Domain[]>`
-Returns all registered domains.
+Returns all registered domains, across workspaces: for background work (scheduled re-verification, MTA-STS, BIMI) and the dashboard until it is scoped (#522).
 
 #### `getDomainById(id): Promise<Domain | undefined>`
-Returns a single domain by ID.
+Returns a single domain by ID, in any workspace.
+
+#### `listDomainsInWorkspace(workspaceId)` / `getDomainInWorkspace(id, workspaceId)` (#520)
+The REST API's reads: only the domains of the calling key's workspace. Another workspace's domain reads as missing, so every `/:id` route answers `404` and never reveals that the id exists; the routes that change a domain check it first.
 
 #### `getDomainByName(name): Promise<Domain | undefined>`
 Returns a single domain by its name. Used by the inbound-notification path (#106) to resolve the recipient domain's `notify_email` + DKIM material.

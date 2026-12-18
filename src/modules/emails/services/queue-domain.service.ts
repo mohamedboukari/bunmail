@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { domains } from "../../domains/models/domain.schema.ts";
 import { logger } from "../../../utils/logger.ts";
@@ -6,6 +6,7 @@ import { loggableError } from "../../../utils/db-error.ts";
 import { decryptSecret, isEncryptedSecret } from "../../../utils/crypto.ts";
 import { config } from "../../../config.ts";
 import { domainNameIs } from "../../domains/services/domain.service.ts";
+import { keyWorkspace } from "./sender-domain.service.ts";
 
 /**
  * Subset of the `domains` row used by the queue's DKIM + unsubscribe
@@ -34,17 +35,20 @@ export interface DomainLookupRow {
  *      at create-time. Survives sender renames and is the right answer
  *      even if a future schema allows non-unique names per API key.
  *   2. **By sender domain name (legacy fallback)**, only used when
- *      `domainId` is null, which only happens for rows created before
- *      the FK existed (schema 0001). New rows always carry `domainId`
- *      when the domain is registered.
+ *      `domainId` is null: rows created before the FK existed (schema
+ *      0001), and, outside production, sends from a domain that was not
+ *      registered **for the sending key's workspace**. The lookup is
+ *      scoped to that key's workspace (#520): without it, a key could
+ *      pass the send check as "unregistered" with another workspace's
+ *      domain and get its mail signed with that workspace's DKIM key here.
  *
  * Exported for unit testing, see test/unit/resolve-domain-for-email.test.ts.
  */
 export async function resolveDomainForEmail(
-  email: { domainId: string | null; fromAddress: string },
+  email: { domainId: string | null; fromAddress: string; apiKeyId: string },
   queries: {
     byId: (id: string) => Promise<DomainLookupRow | undefined>;
-    byName: (name: string) => Promise<DomainLookupRow | undefined>;
+    byName: (name: string, apiKeyId: string) => Promise<DomainLookupRow | undefined>;
   },
 ): Promise<DomainLookupRow | undefined> {
   /** Primary path: FK is the canonical pointer. */
@@ -55,7 +59,7 @@ export async function resolveDomainForEmail(
   /** Legacy fallback: pre-FK rows. Skip if `fromAddress` is malformed. */
   const senderDomain = email.fromAddress.split("@")[1];
   if (!senderDomain) return undefined;
-  return queries.byName(senderDomain);
+  return queries.byName(senderDomain, email.apiKeyId);
 }
 
 /**
@@ -123,9 +127,13 @@ export async function queryDomainById(id: string): Promise<DomainLookupRow | und
   return { ...row, ...readDkimPrivateKey(row.dkimPrivateKey, row.name) };
 }
 
-/** Concrete `byName` query against the live Drizzle DB. */
+/**
+ * Concrete `byName` query against the live Drizzle DB, limited to the
+ * workspace of the email's API key (#520).
+ */
 export async function queryDomainByName(
   name: string,
+  apiKeyId: string,
 ): Promise<DomainLookupRow | undefined> {
   const [row] = await db
     .select({
@@ -138,7 +146,7 @@ export async function queryDomainByName(
       trackingEpoch: domains.trackingEpoch,
     })
     .from(domains)
-    .where(domainNameIs(name));
+    .where(and(domainNameIs(name), eq(domains.workspaceId, keyWorkspace(apiKeyId))));
   if (!row) return undefined;
   return { ...row, ...readDkimPrivateKey(row.dkimPrivateKey, row.name) };
 }

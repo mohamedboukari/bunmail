@@ -1,4 +1,4 @@
-import { DrizzleQueryError, eq, sql, type SQL } from "drizzle-orm";
+import { DrizzleQueryError, and, eq, sql, type SQL } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { domains } from "../models/domain.schema.ts";
 import { generateId } from "../../../utils/id.ts";
@@ -118,6 +118,8 @@ export async function createDomain(input: CreateDomainInput): Promise<Domain> {
         trackOpens: input.trackOpens ?? false,
         trackClicks: input.trackClicks ?? false,
         createdByUserId: input.createdByUserId ?? null,
+        /** Omitted: the column default (the default workspace) until #522. */
+        ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
       })
       .returning();
   } catch (error: unknown) {
@@ -205,6 +207,36 @@ export async function findNonCanonicalDomainNames(): Promise<NonCanonicalDomainN
     if (normalized !== null && normalized === asciiLowerCase(row.name)) return [];
     return [{ id: row.id, name: row.name, normalized }];
   });
+}
+
+/**
+ * The domains of one workspace (#520), for the REST API: an API key only
+ * ever sees its own workspace's domains.
+ */
+export async function listDomainsInWorkspace(workspaceId: string): Promise<Domain[]> {
+  const result = await db
+    .select()
+    .from(domains)
+    .where(eq(domains.workspaceId, workspaceId));
+  logger.debug("Domains listed", { workspaceId, count: result.length });
+  return result;
+}
+
+/**
+ * A domain by id, only when it belongs to `workspaceId` (#520). Another
+ * workspace's domain reads as missing, so the API answers `404` and never
+ * reveals that the id exists.
+ */
+export async function getDomainInWorkspace(
+  id: string,
+  workspaceId: string,
+): Promise<Domain | undefined> {
+  const [domain] = await db
+    .select()
+    .from(domains)
+    .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)));
+  if (!domain) logger.debug("Domain not found in workspace", { id, workspaceId });
+  return domain;
 }
 
 /**

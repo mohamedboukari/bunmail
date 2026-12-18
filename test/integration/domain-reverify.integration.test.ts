@@ -365,7 +365,11 @@ describe("runReverifyCycle", () => {
 });
 
 describe("REQUIRE_VERIFIED_DOMAIN after re-verification", () => {
-  const IDS = { id: "msg_test", apiKeyId: "key_test" };
+  /** A real key (seeded per test): the check scopes the domain to its workspace (#520). */
+  const IDS = { id: "msg_test", apiKeyId: "" };
+  beforeEach(async () => {
+    IDS.apiKeyId = (await seed.apiKey({ name: "reverify gate" })).id;
+  });
 
   /** The real gate, re-verifying inline through the test DNS. */
   function gate(name: string) {

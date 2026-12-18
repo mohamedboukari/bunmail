@@ -26,6 +26,11 @@ interface AuthenticatedKey {
    * inherit it.
    */
   createdByUserId: string | null;
+  /**
+   * The workspace the key belongs to (#520): everything the request reads,
+   * changes or sends is scoped to it.
+   */
+  workspaceId: string;
 }
 const authCache = new WeakMap<Request, AuthenticatedKey>();
 
@@ -88,6 +93,7 @@ export const authMiddleware = new Elysia({ name: "auth-middleware" })
         isActive: apiKeys.isActive,
         isAdmin: apiKeys.isAdmin,
         createdByUserId: apiKeys.createdByUserId,
+        workspaceId: apiKeys.workspaceId,
         /** The creator's deactivation (#219); null when active or no creator. */
         creatorDisabledAt: users.disabledAt,
       })
@@ -133,6 +139,7 @@ export const authMiddleware = new Elysia({ name: "auth-middleware" })
       name: apiKey.name,
       isAdmin: apiKey.isAdmin,
       createdByUserId: apiKey.createdByUserId,
+      workspaceId: apiKey.workspaceId,
     });
   })
   /**
@@ -182,6 +189,8 @@ export const authMiddleware = new Elysia({ name: "auth-middleware" })
       apiKeyIsAdmin: cached.isAdmin,
       /** Recorded as the creator of anything this request creates (#219). */
       apiKeyCreatedByUserId: cached.createdByUserId,
+      /** The key's workspace (#520): pass it to every service the request calls. */
+      apiKeyWorkspaceId: cached.workspaceId,
     };
   })
   /**

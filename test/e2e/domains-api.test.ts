@@ -132,6 +132,11 @@ void mock.module("../../src/modules/domains/services/domain.service.ts", () => (
   getDomainById: mock((id: string) =>
     Promise.resolve(id === "dom_test123" ? mockDomain : undefined),
   ),
+  /** The routes' scoped reads (#520): the mock key's workspace owns `dom_test123`. */
+  listDomainsInWorkspace: mock(() => Promise.resolve([mockDomain])),
+  getDomainInWorkspace: mock((id: string) =>
+    Promise.resolve(id === "dom_test123" ? mockDomain : undefined),
+  ),
   deleteDomain: mock((id: string) =>
     Promise.resolve(id === "dom_test123" ? mockDomain : undefined),
   ),
@@ -188,6 +193,7 @@ void mock.module("../../src/middleware/auth.ts", () => ({
   authMiddleware: new Elysia({ name: "auth-middleware" }).derive(() => ({
     apiKeyId: "key_test",
     apiKeyName: "Test Key",
+    apiKeyWorkspaceId: "ws_default",
   })),
   adminMiddleware: new Elysia({ name: "admin-middleware" }),
 }));

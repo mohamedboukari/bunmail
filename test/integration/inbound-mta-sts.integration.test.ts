@@ -289,9 +289,11 @@ describe("the inline check of a send", () => {
 
   test("re-verifies an unverified enforce domain without fetching its policy; Verify does fetch", async () => {
     const id = await domainWith("inline.example.org", "enforce", false);
+    /** A real key: the check scopes the domain to its workspace (#520). */
+    const key = await seed.apiKey({ name: "inline check" });
     let refused: unknown = null;
     try {
-      await checkSenderDomain("inline.example.org", { id: "msg_x", apiKeyId: "key_x" });
+      await checkSenderDomain("inline.example.org", { id: "msg_x", apiKeyId: key.id });
     } catch (error) {
       refused = error;
     }

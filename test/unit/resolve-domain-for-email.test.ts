@@ -41,8 +41,9 @@ function makeQueries(opts: {
         calls.byId.push(id);
         return opts.byIdResult;
       },
-      byName: async (name) => {
-        calls.byName.push(name);
+      /** Records the key too: the fallback must be scoped by it (#520). */
+      byName: async (name, apiKeyId) => {
+        calls.byName.push(`${name}|${apiKeyId}`);
         return opts.byNameResult;
       },
     },
@@ -54,7 +55,7 @@ describe("resolveDomainForEmail: FK path", () => {
     const { queries, calls } = makeQueries({ byIdResult: sampleRow });
 
     const result = await resolveDomainForEmail(
-      { domainId: "dom_123", fromAddress: "hello@example.com" },
+      { domainId: "dom_123", fromAddress: "hello@example.com", apiKeyId: "key_1" },
       queries,
     );
 
@@ -74,7 +75,7 @@ describe("resolveDomainForEmail: FK path", () => {
     const { queries, calls } = makeQueries({ byIdResult: undefined });
 
     const result = await resolveDomainForEmail(
-      { domainId: "dom_deleted", fromAddress: "hello@example.com" },
+      { domainId: "dom_deleted", fromAddress: "hello@example.com", apiKeyId: "key_1" },
       queries,
     );
 
@@ -89,20 +90,20 @@ describe("resolveDomainForEmail: legacy name fallback", () => {
     const { queries, calls } = makeQueries({ byNameResult: sampleRow });
 
     const result = await resolveDomainForEmail(
-      { domainId: null, fromAddress: "hello@example.com" },
+      { domainId: null, fromAddress: "hello@example.com", apiKeyId: "key_1" },
       queries,
     );
 
     expect(result).toBe(sampleRow);
     expect(calls.byId).toEqual([]);
-    expect(calls.byName).toEqual(["example.com"]);
+    expect(calls.byName).toEqual(["example.com|key_1"]);
   });
 
   test("returns undefined when fromAddress has no @ (malformed legacy row)", async () => {
     const { queries, calls } = makeQueries({});
 
     const result = await resolveDomainForEmail(
-      { domainId: null, fromAddress: "not-an-email" },
+      { domainId: null, fromAddress: "not-an-email", apiKeyId: "key_1" },
       queries,
     );
 
@@ -115,7 +116,7 @@ describe("resolveDomainForEmail: legacy name fallback", () => {
     const { queries } = makeQueries({ byNameResult: undefined });
 
     const result = await resolveDomainForEmail(
-      { domainId: null, fromAddress: "hello@unregistered.com" },
+      { domainId: null, fromAddress: "hello@unregistered.com", apiKeyId: "key_1" },
       queries,
     );
 
