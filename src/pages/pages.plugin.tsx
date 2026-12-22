@@ -5,6 +5,7 @@ import { withSessionGuard } from "./lib/session-guard.ts";
 import { authPages } from "./plugins/auth.plugin.tsx";
 import { homePages } from "./plugins/home.plugin.tsx";
 import { accountPages } from "./plugins/account.plugin.tsx";
+import { inviteJoinPages } from "./plugins/invite-join.plugin.tsx";
 import { passkeyAccountPages, passkeyLoginPages } from "./plugins/passkeys.plugin.tsx";
 import { ssoAccountPages } from "./plugins/sso.plugin.tsx";
 import { ssoLoginPages } from "./plugins/sso-login.plugin.tsx";
@@ -45,6 +46,9 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  * - POST /dashboard/setup           → set the owner password, sign in (public, #215)
  * - GET  /dashboard/invite?token=   → invitation accept form (public, #217)
  * - POST /dashboard/invite          → create the invited account, sign in (public, #217)
+ * - POST /dashboard/invite/sign-in → keep the invitation and sign in with an existing account (public, #533)
+ * - GET  /dashboard/invite/accept  → confirm joining the workspace (public, needs a session, #533)
+ * - POST /dashboard/invite/accept  → join it with the signed-in account (public, needs a session, #533)
  * - GET  /dashboard/reset?token=    → password reset form (public, #277)
  * - POST /dashboard/reset           → set the new password, sign out everywhere, sign in (public, #277)
  * - GET  /dashboard/assets/dashboard.css → the self-hosted stylesheet (public, #255)
@@ -76,7 +80,7 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  * - POST /dashboard/api-keys/:id/admin → promote/demote a key (admin)
  * - POST /dashboard/api-keys/:id/senders → set allowed senders (members: own keys, #219)
  * - POST /dashboard/api-keys/:id/revoke → revoke API key (members: own keys, #219)
- * - GET  /dashboard/invitations     → pending invitations + invite form (admin, #217)
+ * - GET  /dashboard/invitations     → the current workspace's pending invitations + invite form (admin, #217, #533)
  * - POST /dashboard/invitations     → invite an address (admin, #217)
  * - POST /dashboard/invitations/:id/revoke → revoke an invitation (admin, #217)
  * - POST /dashboard/invitations/:id/resend → new link, sent again (admin, #217)
@@ -121,7 +125,7 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  * Roles (#222): the session guard puts the signed-in account on `auth`,
  * and every protected route carries a role check from `guards.tsx` as its
  * own `beforeHandle`: `memberGuard` (any signed-in account), `adminGuard`,
- * `invitationsGuard`, `instanceGuard` or `ownerGuard`. A new route needs one of them and an entry in the
+ * `instanceGuard` or `ownerGuard`. A new route needs one of them and an entry in the
  * route table of `dashboard-route-access.integration.test.ts`.
  *
  * Layout (#291): the routes live in one functional plugin per area under
@@ -162,6 +166,9 @@ export const pagesPlugin = new Elysia({
 
   /** Login, logout, owner setup, invitation accept, password reset. */
   .use(authPages)
+
+  /** Accepting an invitation with an existing account (#533). */
+  .use(inviteJoinPages)
 
   /** Passwordless passkey sign-in and the passkey second step (#223). */
   .use(passkeyLoginPages)

@@ -57,7 +57,7 @@ describe("an account and its membership are created together (#526)", () => {
   test("an invited account, in the workspace of its invitation", async () => {
     const owner = await seed.owner({ email: "owner@example.com" });
     const issued = await createInvitation(
-      { id: owner.id, role: "owner" },
+      { id: owner.id, role: "owner", workspaceId: "ws_default" },
       "new@example.org",
       "admin",
     );
@@ -82,7 +82,7 @@ describe("an account and its membership are created together (#526)", () => {
   test("an invitation that names no workspace is refused, and creates no account", async () => {
     const owner = await seed.owner({ email: "owner@example.com" });
     const issued = await createInvitation(
-      { id: owner.id, role: "owner" },
+      { id: owner.id, role: "owner", workspaceId: "ws_default" },
       "new@example.org",
       "member",
     );

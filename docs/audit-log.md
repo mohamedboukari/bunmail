@@ -10,12 +10,12 @@ Every event is either a **workspace** event or an **instance** event, decided by
 
 | Events | Actions | Read by |
 |---|---|---|
-| Workspace | `api_key.*`, `domain.*`, `webhook.*`, `suppression.*`, `export.downloaded`, `member.*`, `user.role.changed` (#533) | that workspace's admins, and the owner while it is their current workspace |
+| Workspace | `api_key.*`, `domain.*`, `webhook.*`, `suppression.*`, `export.downloaded`, `member.*`, `user.role.changed`, `user.invitation.*` (#533) | that workspace's admins, and the owner while it is their current workspace |
 | Instance | everything else: `auth.*`, `user.*`, `audit_log.purged` | the instance owner only |
 
 - **The workspace is recorded, not guessed.** `workspaceId` is a required field of a workspace event, so an action that forgets it does not compile. It is the calling key's workspace over REST and the session's current one on the dashboard. Passed with an instance action, it is not stored.
 - **One rule for every view.** The page, its actor filter and the CSV export all go through the same `AuditViewer` (`auditViewerOf(auth)`: the workspace, and whether instance events are included), applied in the query.
-- **Events from before the upgrade** were filed once by migration `0052`: under the workspace of the API key that acted, else under the default one. Migration `0054` did the same for role changes (#533), under the default one. Instance events still name none.
+- **Events from before the upgrade** were filed once by migration `0052`: under the workspace of the API key that acted, else under the default one. Migrations `0054` and `0055` did the same for role changes, under the default one, and for invitations, under the workspace each one was into (#533). Instance events still name none.
 - **Admins no longer see sign-ins and account changes.** An account can belong to several workspaces, so where it signed in from is not one workspace's business.
 
 ## Module layout
@@ -52,7 +52,7 @@ Indexes: `(occurred_at DESC, id DESC)` (the page and the purge), `(action, occur
 
 **No foreign keys to users, keys or domains** (only `workspace_id` references `workspaces`, #514). Actor and target are snapshots: deleting a user, an API key or a domain never deletes, blocks or rewrites its history. A label left out by the caller is read from the live row in the same `INSERT` (users: email, API keys: name, domains: name); a deleted row's label is passed explicitly (a removed account keeps its email in `target_label`).
 
-**Append-only.** The application inserts and, for retention only, deletes. Migration `0028` adds a statement-level trigger, `audit_events_no_update`, that raises `audit_events is append-only: UPDATE is not allowed` (SQLSTATE `42501`) on any `UPDATE` of the table, from any connection: a bug or an injected query through the application cannot rewrite an entry. Two migrations did, once each: `0052` (#528) and `0054` (#533) switch the trigger off to fill in `workspace_id`, and no other column, on past events, and back on in the same transaction, with the table locked against other writes. `DELETE` stays allowed for the retention purge. A database superuser (or the table owner, who can drop the trigger) can still alter or delete rows; nothing is shipped off the host.
+**Append-only.** The application inserts and, for retention only, deletes. Migration `0028` adds a statement-level trigger, `audit_events_no_update`, that raises `audit_events is append-only: UPDATE is not allowed` (SQLSTATE `42501`) on any `UPDATE` of the table, from any connection: a bug or an injected query through the application cannot rewrite an entry. Three migrations did, once each: `0052` (#528), `0054` and `0055` (#533) switch the trigger off to fill in `workspace_id`, and no other column, on past events, and back on in the same transaction, with the table locked against other writes. `DELETE` stays allowed for the retention purge. A database superuser (or the table owner, who can drop the trigger) can still alter or delete rows; nothing is shipped off the host.
 
 ## Writing events
 
@@ -101,7 +101,7 @@ recordAuditEvent(input, tx?)
 | `auth.owner_setup.issued` | system (`boot`, `reset-owner`) | user (the owner) | `via`, `sessionsRevoked` |
 | `auth.owner_setup.completed` | user (the owner) | user | |
 | `user.invitation.created` / `resent` / `revoked` | user | invitation (label: the invited address) | `role`, `replaced` / `previousInvitationId` |
-| `user.invitation.accepted` | user (the new account) | invitation | `role`, `invitedBy` |
+| `user.invitation.accepted` | user (the account that joined, new or not: the event does not say which) | invitation | `role`, `invitedBy` |
 | `user.role.changed` | user | user | `from`, `to`: the role in the event's workspace; making an owner with a wrong password: outcome `failure`, `reason` (#533) |
 | `member.removed` / `member.left` (#533) | user | user | `role` (the one held), `keysDisabled` |
 | `member.owner_named` (#533) | user (the instance owner) | user (the new owner) | `from` (null when it was not a member); on a wrong password: outcome `failure`, `reason` |

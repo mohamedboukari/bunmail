@@ -17,7 +17,6 @@ import {
   type IssuedInvitation,
   type SessionClient,
   type Tx,
-  type UserRole,
 } from "../types/user.types.ts";
 import * as inviteEmail from "./invite-email.service.ts";
 import {
@@ -32,13 +31,13 @@ import {
   INVITE,
   NO_CLIENT,
   accountLabel,
-  emailHasAccount,
+  emailIsMember,
   expiryAfterDays,
   liveInvite,
   revokeOpenInvites,
   withInviteLock,
 } from "./invite-store.service.ts";
-import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
+import { workspaces } from "../../workspaces/models/workspace.schema.ts";
 
 /**
  * Issuing invitations (#217): creating and resending one under the address
@@ -46,36 +45,46 @@ import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts"
  * `invite.service.ts`.
  */
 
-/** An issued invitation plus the label of its inviter, for the email. */
+/** An issued invitation plus the names its email shows. */
 interface IssuedWithInviter {
   invitation: IssuedInvitation;
   inviter: string;
+  workspaceName: string;
 }
 
 /**
- * True when a live invitation for `email` grants a role `actorRole` cannot
- * grant (an owner's admin invitation, seen by an admin): the actor may
- * not replace it, which would also downgrade it.
+ * True when a live invitation for `email` into the actor's workspace grants
+ * a role the actor cannot grant (an owner's admin invitation, seen by an
+ * admin): the actor may not replace it, which would also downgrade it.
  */
 async function hasHigherPendingInvite(
   tx: Tx,
   email: string,
-  actorRole: UserRole,
+  actor: InviteActor,
 ): Promise<boolean> {
   const rows = await tx
     .select({ role: userTokens.role })
     .from(userTokens)
-    .where(and(liveInvite(), eq(userTokens.email, email)));
-  return rows.some((row) => row.role === null || !canGrantRole(actorRole, row.role));
+    .where(
+      and(
+        liveInvite(),
+        eq(userTokens.email, email),
+        eq(userTokens.workspaceId, actor.workspaceId),
+      ),
+    );
+  return rows.some((row) => row.role === null || !canGrantRole(actor.role, row.role));
 }
 
 /**
- * Replaces the open invitations for `email` with a fresh one under the
- * address lock: refuses when an account holds the address (and revokes
- * the open invitations, which can no longer be accepted), refuses when a
- * live invitation grants a role the actor cannot grant (nothing changes),
- * otherwise revokes them and inserts the new token. The expiry is set on
- * the database clock and read back.
+ * Replaces the open invitations for `email` into the actor's workspace with
+ * a fresh one under the address lock: refuses when the address belongs to a
+ * member of it, refuses when a live invitation grants a role the actor
+ * cannot grant (nothing changes), otherwise revokes them and inserts the
+ * new token. The expiry is set on the database clock and read back.
+ *
+ * An address that holds an account elsewhere in the instance is invited
+ * like any other (#533): the answer, the email and the page say nothing
+ * about it, so an inviter cannot find out who has an account.
  */
 async function replaceInvite(
   tx: Tx,
@@ -83,14 +92,14 @@ async function replaceInvite(
 ): Promise<
   { ok: true; issued: IssuedWithInviter } | { ok: false; reason: InviteRefusal }
 > {
-  if (await emailHasAccount(tx, input.email)) {
-    await revokeOpenInvites(tx, input.email);
-    return { ok: false, reason: "account_exists" };
+  const { workspaceId } = input.actor;
+  if (await emailIsMember(tx, input.email, workspaceId)) {
+    return { ok: false, reason: "already_member" };
   }
-  if (await hasHigherPendingInvite(tx, input.email, input.actor.role)) {
+  if (await hasHigherPendingInvite(tx, input.email, input.actor)) {
     return { ok: false, reason: "pending_higher_role" };
   }
-  const replaced = await revokeOpenInvites(tx, input.email);
+  const replaced = await revokeOpenInvites(tx, input.email, workspaceId);
 
   const { token, hash } = mintToken();
   const invitationId = generateId("utk");
@@ -102,11 +111,8 @@ async function replaceInvite(
       purpose: INVITE,
       role: input.role,
       invitedBy: input.actor.id,
-      /**
-       * The workspace the account will join (#526). Invitations are
-       * instance-wide until members are managed per workspace (#516).
-       */
-      workspaceId: DEFAULT_WORKSPACE_ID,
+      /** The workspace the account will join: the inviter's current one (#533). */
+      workspaceId,
       tokenHash: hash,
       expiresAt: expiryAfterDays(config.invites.expiryDays),
     })
@@ -115,6 +121,13 @@ async function replaceInvite(
   if (!inserted) throw new Error("Invitation insert returned no row");
   const { expiresAt } = inserted;
   const inviter = (await accountLabel(tx, input.actor.id)) ?? "A BunMail administrator";
+  const [workspace] = await tx
+    .select({ name: workspaces.name })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  /** Unreachable: the insert above just checked the foreign key. */
+  if (!workspace) throw new Error("Invitation workspace not found");
   return {
     ok: true,
     issued: {
@@ -127,6 +140,7 @@ async function replaceInvite(
         replaced,
       },
       inviter,
+      workspaceName: workspace.name,
     },
   };
 }
@@ -139,7 +153,7 @@ async function replaceInvite(
  * to the inviter once instead.
  */
 async function deliver(issued: IssuedWithInviter): Promise<IssueInvitationResult> {
-  const { invitation, inviter } = issued;
+  const { invitation, inviter, workspaceName } = issued;
   const { url, usedFallback } = buildInviteUrl(
     config.appBaseUrl,
     config.server.port,
@@ -164,6 +178,7 @@ async function deliver(issued: IssuedWithInviter): Promise<IssueInvitationResult
     to: invitation.email,
     url,
     inviter,
+    workspaceName,
     role: invitation.role,
     expiresAt: invitation.expiresAt,
   });
@@ -179,6 +194,7 @@ export function logRefusal(
 ): void {
   logger.warn("Invitation refused", {
     action,
+    workspaceId: actor.workspaceId,
     actorId: actor.id,
     actorRole: actor.role,
     reason,
@@ -192,8 +208,8 @@ export function logRefusal(
  * Checks, in order: the address (trimmed, lower-cased, one bare address),
  * the role (`canGrantRole` on the actor's role, so a crafted `owner`, or
  * an admin asking for `admin`, is refused), then, under the address lock,
- * that no account holds the address. Inviting an address with a pending
- * invitation replaces it: the old link dies, exactly one stays live.
+ * that the address is not a member's already. Inviting an address with a
+ * pending invitation into this workspace replaces it: the old link dies, exactly one stays live.
  * A live invitation for the address that grants a role the actor cannot
  * grant is never replaced (`pending_higher_role`). After commit the email
  * is sent (see `sendInviteEmail`); its outcome is returned so the caller
@@ -227,6 +243,7 @@ export async function createInvitation(
       const { invitation } = replaced.issued;
       await recordAuditEvent(
         {
+          workspaceId: actor.workspaceId,
           action: "user.invitation.created",
           actor: { type: "user", id: actor.id },
           ...client,
@@ -249,6 +266,7 @@ export async function createInvitation(
   const { invitation } = result.issued;
   logger.info("Invitation created", {
     invitationId: invitation.invitationId,
+    workspaceId: actor.workspaceId,
     invitedBy: actor.id,
     role,
     email: redactEmail(email),
@@ -258,15 +276,21 @@ export async function createInvitation(
   return deliver(result.issued);
 }
 
-/** The pending invitation with id `id`: open and unexpired. */
+/**
+ * The pending invitation `id` into `workspaceId`: open and unexpired. One
+ * of another workspace is not found, like an unknown id (#533).
+ */
 export async function findPendingById(
   executor: DbExecutor,
   id: string,
+  workspaceId: string,
 ): Promise<{ email: string; role: InviteRole } | null> {
   const [row] = await executor
     .select({ email: userTokens.email, role: userTokens.role })
     .from(userTokens)
-    .where(and(liveInvite(), eq(userTokens.id, id)))
+    .where(
+      and(liveInvite(), eq(userTokens.id, id), eq(userTokens.workspaceId, workspaceId)),
+    )
     .limit(1);
   if (!row?.email || !row.role || !isInviteRole(row.role)) return null;
   return { email: row.email, role: row.role };
@@ -283,7 +307,9 @@ export async function resendInvitation(
   id: string,
   client: SessionClient = NO_CLIENT,
 ): Promise<IssueInvitationResult> {
-  const pending = await withSanitizedErrors(() => findPendingById(db, id));
+  const pending = await withSanitizedErrors(() =>
+    findPendingById(db, id, actor.workspaceId),
+  );
   if (!pending) {
     logRefusal("resend", actor, "not_found", { invitationId: id });
     return { ok: false, reason: "not_found" };
@@ -298,7 +324,7 @@ export async function resendInvitation(
 
   const result = await withInviteLock(pending.email, async (tx) => {
     /** Re-read under the lock: a concurrent resend or revoke may have won. */
-    if (!(await findPendingById(tx, id))) {
+    if (!(await findPendingById(tx, id, actor.workspaceId))) {
       return { ok: false as const, reason: "not_found" as const };
     }
     const replaced = await replaceInvite(tx, {
@@ -309,6 +335,7 @@ export async function resendInvitation(
     if (replaced.ok) {
       await recordAuditEvent(
         {
+          workspaceId: actor.workspaceId,
           action: "user.invitation.resent",
           actor: { type: "user", id: actor.id },
           ...client,
@@ -333,6 +360,7 @@ export async function resendInvitation(
   logger.info("Invitation resent", {
     invitationId: invitation.invitationId,
     previousInvitationId: id,
+    workspaceId: actor.workspaceId,
     invitedBy: actor.id,
     role: invitation.role,
     email: redactEmail(invitation.email),

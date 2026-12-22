@@ -33,7 +33,9 @@ export interface InviteEmailInput {
   url: string;
   /** Who invited: their name, or their email when they have no name. */
   inviter: string;
-  /** Role the new account will get. */
+  /** The workspace it invites into (#533). */
+  workspaceName: string;
+  /** Role the account will get. */
   role: InviteRole;
   /** When the link stops working. */
   expiresAt: Date;
@@ -58,13 +60,14 @@ function withArticle(role: InviteRole): string {
  */
 export function buildInviteEmail(input: InviteEmailInput): InviteEmailContent {
   const inviter = oneLine(input.inviter);
+  const workspace = oneLine(input.workspaceName);
   const role = withArticle(input.role);
   const expires = input.expiresAt.toUTCString();
 
   const text = [
-    `${inviter} invited you to join BunMail as ${role}.`,
+    `${inviter} invited you to join the ${workspace} workspace on BunMail as ${role}.`,
     "",
-    "Accept the invitation and choose your password:",
+    "Accept the invitation, with a new account or the one you have:",
     input.url,
     "",
     `The link works once and expires on ${expires}.`,
@@ -73,7 +76,7 @@ export function buildInviteEmail(input: InviteEmailInput): InviteEmailContent {
 
   const html = [
     `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:15px;color:#1f2328;line-height:1.5;">`,
-    `<p style="margin:0 0 16px;"><strong>${escapeHtml(inviter)}</strong> invited you to join BunMail as ${escapeHtml(role)}.</p>`,
+    `<p style="margin:0 0 16px;"><strong>${escapeHtml(inviter)}</strong> invited you to join the <strong>${escapeHtml(workspace)}</strong> workspace on BunMail as ${escapeHtml(role)}.</p>`,
     `<p style="margin:16px 0;"><a href="${escapeHtml(input.url)}" style="color:#0969da;">Accept the invitation</a></p>`,
     `<p style="margin:16px 0;font-size:13px;color:#656d76;">The link works once and expires on ${escapeHtml(expires)}.</p>`,
     `<p style="margin:0;font-size:12px;color:#8b949e;">If you were not expecting this invitation, ignore this email.</p>`,

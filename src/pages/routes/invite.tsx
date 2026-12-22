@@ -14,14 +14,69 @@ import { INPUT_CLASS, LABEL_CLASS, SetupShell } from "./setup.tsx";
  * token in its URL and loads the Tailwind CDN script.
  */
 
+/** The filled button of the main action. */
+const PRIMARY_BUTTON_CLASS =
+  "w-full mt-4 px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors";
+
+/** The outlined button of the other action. */
+const SECONDARY_BUTTON_CLASS =
+  "w-full px-4 py-2 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors";
+
+/** What the invitation is for: workspace, address and role. */
+function InvitationFacts({
+  workspaceName,
+  email,
+  role,
+}: {
+  workspaceName: string;
+  email: string;
+  role: InviteRole;
+}) {
+  return (
+    <div class="text-sm text-gray-600 dark:text-gray-400 mb-4 space-y-1">
+      <p>
+        Workspace:{" "}
+        <span class="font-medium text-gray-900 dark:text-gray-100" safe>
+          {workspaceName}
+        </span>
+      </p>
+      <p>
+        Account:{" "}
+        <span class="font-medium text-gray-900 dark:text-gray-100" safe>
+          {email}
+        </span>
+      </p>
+      <p>
+        Role: <span class="font-medium text-gray-900 dark:text-gray-100">{role}</span>
+      </p>
+    </div>
+  );
+}
+
+/** Goes to sign in, with the invitation kept for after it (#533). */
+function SignInForm({ token }: { token: string }) {
+  return (
+    <form method="POST" action="/dashboard/invite/sign-in">
+      <input type="hidden" name="token" value={token} />
+      <button type="submit" class={SECONDARY_BUTTON_CLASS}>
+        I already have an account
+      </button>
+    </form>
+  );
+}
+
 /**
- * Accept form: the invitee picks a display name and a password.
+ * Accept form: the invitee picks a display name and a password, or says
+ * they have an account and signs in (#533). The page is the same whether
+ * or not an account holds the address: the link may have been handed over
+ * by the inviter, who must not learn it from here.
  *
  * The token rides in a hidden input (escaped attribute) so the POST can
  * spend it; it is never rendered as text. The action is the fixed
  * `/dashboard/invite`, never derived from the request.
  *
  * @param token Well-formed, live invitation token from the link.
+ * @param workspaceName The workspace it invites into (#533).
  * @param email The invited address, shown so the invitee knows which
  *              account they are creating.
  * @param role  Role the account will get.
@@ -30,19 +85,21 @@ import { INPUT_CLASS, LABEL_CLASS, SetupShell } from "./setup.tsx";
  */
 export function InviteAcceptPage({
   token,
+  workspaceName,
   email,
   role,
   name,
   error,
 }: {
   token: string;
+  workspaceName: string;
   email: string;
   role: InviteRole;
   name?: string;
   error?: string;
 }) {
   return (
-    <SetupShell title="Accept invitation" subtitle="Create your BunMail account">
+    <SetupShell title="Accept invitation" subtitle="Join a BunMail workspace">
       {!!error && (
         <div
           class="bg-red-50 text-red-800 border border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800 rounded-lg px-4 py-3 text-sm mb-4"
@@ -52,15 +109,7 @@ export function InviteAcceptPage({
         </div>
       )}
 
-      <p class="text-sm text-gray-600 dark:text-gray-400 mb-1">
-        Account:{" "}
-        <span class="font-medium text-gray-900 dark:text-gray-100" safe>
-          {email}
-        </span>
-      </p>
-      <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
-        Role: <span class="font-medium text-gray-900 dark:text-gray-100">{role}</span>
-      </p>
+      <InvitationFacts workspaceName={workspaceName} email={email} role={role} />
 
       <form method="POST" action="/dashboard/invite">
         <input type="hidden" name="token" value={token} />
@@ -112,13 +161,14 @@ export function InviteAcceptPage({
           class={INPUT_CLASS}
         />
 
-        <button
-          type="submit"
-          class="w-full mt-4 px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
-        >
+        <button type="submit" class={PRIMARY_BUTTON_CLASS}>
           Create account
         </button>
       </form>
+
+      <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-800">
+        <SignInForm token={token} />
+      </div>
     </SetupShell>
   );
 }
@@ -143,23 +193,89 @@ export function InviteInvalidPage() {
 }
 
 /**
- * Shown when an account took the invited address after the invitation
- * was sent. Says no more than the link holder already knows (the address
- * was on the form), and points at the login page.
+ * Shown when the create form was sent for an address that has an account
+ * (#533): the invitation is still good, by signing in.
  */
-export function InviteAccountExistsPage() {
+export function InviteAccountExistsPage({ token }: { token: string }) {
   return (
     <SetupShell title="Account exists" subtitle="Invitation">
       <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-2">
         An account already exists for this address
       </h2>
-      <p class="text-sm text-gray-600 dark:text-gray-400">
-        The invitation can no longer be used.{" "}
-        <a href="/dashboard/login" class="underline">
-          Sign in
-        </a>{" "}
-        instead.
+      <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
+        Sign in with it to accept the invitation.
       </p>
+      <SignInForm token={token} />
+    </SetupShell>
+  );
+}
+
+/**
+ * The confirmation of a signed-in account (#533). The token rides in the
+ * form, so what is accepted is the invitation shown here, whatever another
+ * tab did to the cookie since.
+ */
+export function InviteConfirmPage({
+  token,
+  workspaceName,
+  email,
+  role,
+}: {
+  token: string;
+  workspaceName: string;
+  email: string;
+  role: InviteRole;
+}) {
+  return (
+    <SetupShell title="Accept invitation" subtitle="Join a BunMail workspace">
+      <InvitationFacts workspaceName={workspaceName} email={email} role={role} />
+      <form method="POST" action="/dashboard/invite/accept">
+        <input type="hidden" name="token" value={token} />
+        <button type="submit" class={PRIMARY_BUTTON_CLASS}>
+          Join this workspace
+        </button>
+      </form>
+      <p class="text-center text-sm mt-4">
+        <a href="/dashboard" class="underline text-gray-600 dark:text-gray-400">
+          Not now
+        </a>
+      </p>
+    </SetupShell>
+  );
+}
+
+/**
+ * Shown when the signed-in account is not the invited one (#533). Names
+ * both addresses: the browser holds the link and the session.
+ */
+export function InviteWrongAccountPage({
+  invitedEmail,
+  email,
+}: {
+  invitedEmail: string;
+  email: string;
+}) {
+  return (
+    <SetupShell title="Another account" subtitle="Invitation">
+      <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-2">
+        This invitation is for another account
+      </h2>
+      <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
+        It was sent to{" "}
+        <span class="font-medium text-gray-900 dark:text-gray-100" safe>
+          {invitedEmail}
+        </span>
+        , and you are signed in as{" "}
+        <span class="font-medium text-gray-900 dark:text-gray-100" safe>
+          {email}
+        </span>
+        . Sign out, then sign in with the invited account.
+      </p>
+      <form method="POST" action="/dashboard/logout">
+        <button type="submit" class={SECONDARY_BUTTON_CLASS}>
+          Sign out
+        </button>
+      </form>
     </SetupShell>
   );
 }

@@ -36,6 +36,15 @@ export const WEBAUTHN_COOKIE = "bm_wa";
 export const SSO_FLOW_COOKIE = "bm_sso";
 
 /**
+ * Name of the invitation cookie (#533): the token of an invitation its
+ * holder is accepting with an existing account, kept while they sign in.
+ */
+export const INVITE_COOKIE = "bm_invite";
+
+/** How long a sign-in may take before the invitation link must be opened again. */
+const INVITE_COOKIE_SECONDS = 15 * 60;
+
+/**
  * Cookie attributes shared by every `Set-Cookie` of the session (#133):
  * `HttpOnly` (no JS access), `SameSite=Lax` (baseline CSRF defense),
  * `Secure` when requested (production: never over plaintext HTTP), and
@@ -179,4 +188,24 @@ export function ssoFlowSetCookie(
 /** `Set-Cookie` value that removes the SSO flow cookie (#224) from the browser. */
 export function clearSsoFlowCookie(secure: boolean): string {
   return `${SSO_FLOW_COOKIE}=; ${attributes(secure)}; Max-Age=0`;
+}
+
+/** Reads the invitation cookie (#533). The caller checks its shape. */
+export function readInviteCookie(cookieHeader: string | null): string | undefined {
+  return readCookie(cookieHeader, INVITE_COOKIE);
+}
+
+/**
+ * `Set-Cookie` value of the invitation cookie (#533), for 15 minutes.
+ * `SameSite=Lax` like the SSO flow cookie: a sign-in through a provider
+ * comes back from another site. The cookie alone joins nothing: that takes
+ * a session of the invited address and a same-origin POST.
+ */
+export function inviteSetCookie(token: string, secure: boolean): string {
+  return `${INVITE_COOKIE}=${token}; ${attributes(secure)}; Max-Age=${INVITE_COOKIE_SECONDS}`;
+}
+
+/** `Set-Cookie` value that removes the invitation cookie (#533) from the browser. */
+export function clearInviteCookie(secure: boolean): string {
+  return `${INVITE_COOKIE}=; ${attributes(secure)}; Max-Age=0`;
 }

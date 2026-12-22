@@ -10,7 +10,7 @@ import type {
 } from "../../modules/users/types/user.types.ts";
 import { InvitationsPage } from "../routes/invitations.tsx";
 import { ForbiddenPage } from "../routes/forbidden.tsx";
-import { invitationsGuard } from "../guards.tsx";
+import { adminGuard } from "../guards.tsx";
 import * as inviteService from "../../modules/users/services/invite.service.ts";
 import { grantableRoles } from "../../modules/users/services/invite-policy.service.ts";
 import { redirect, setNoStore } from "../lib/responses.ts";
@@ -23,9 +23,13 @@ import type { FlashCode } from "../lib/flash-codes.ts";
 
 /* ─── Invitation helpers (#217) ─── */
 
-/** The account acting on invitations: id and role from the guard's `auth`. */
+/** The account acting on invitations, in its current workspace, from the guard's `auth`. */
 function inviteActorOf(auth: DashboardAuth): InviteActor {
-  return { id: auth.user.id, role: auth.user.role };
+  return {
+    id: auth.user.id,
+    role: auth.user.role,
+    workspaceId: auth.workspaceId,
+  };
 }
 
 /**
@@ -44,7 +48,7 @@ const INVITE_MAIL_FAILURE_FLASH: Record<InviteMailFailure, FlashCode> = {
 const INVITE_REFUSAL_FLASH: Record<InviteRefusal, FlashCode> = {
   invalid_email: "invite_invalid_email",
   role_not_allowed: "invite_role_not_allowed",
-  account_exists: "invite_account_exists",
+  already_member: "invite_already_member",
   pending_higher_role: "invite_pending_higher_role",
   not_found: "invite_not_found",
 };
@@ -120,7 +124,9 @@ export function invitationPages(app: GuardedDashboard) {
         "/invitations",
         async ({ query, auth, set }) => {
           setNoStore(set);
-          const invitations = await inviteService.listPendingInvitations();
+          const invitations = await inviteService.listPendingInvitations(
+            auth.workspaceId,
+          );
           const flash = toFlash(query.flash, query.flashN);
           /** One-time reveal bound to this user and session (#280): never in a URL. */
           const revealedLink = await consumeRevealSecret(
@@ -138,7 +144,7 @@ export function invitationPages(app: GuardedDashboard) {
           );
         },
         {
-          beforeHandle: invitationsGuard,
+          beforeHandle: adminGuard,
           query: t.Object({
             ...FLASH_QUERY,
             reveal: t.Optional(t.String()),
@@ -173,7 +179,7 @@ export function invitationPages(app: GuardedDashboard) {
           }
         },
         {
-          beforeHandle: invitationsGuard,
+          beforeHandle: adminGuard,
           body: t.Object({
             email: t.String({ maxLength: 320 }),
             role: t.String({ maxLength: 20 }),
@@ -198,7 +204,7 @@ export function invitationPages(app: GuardedDashboard) {
           return invitationsRedirect(set, "invitation_revoked");
         },
         {
-          beforeHandle: invitationsGuard,
+          beforeHandle: adminGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )
@@ -228,7 +234,7 @@ export function invitationPages(app: GuardedDashboard) {
           }
         },
         {
-          beforeHandle: invitationsGuard,
+          beforeHandle: adminGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )

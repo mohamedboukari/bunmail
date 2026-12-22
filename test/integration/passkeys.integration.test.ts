@@ -44,6 +44,7 @@ import { resetCodesExhaustedAlerts } from "../../src/pages/lib/two-factor-limite
 import { userCredentials } from "../../src/modules/users/models/user-credential.schema.ts";
 import { users } from "../../src/modules/users/models/user.schema.ts";
 import { auditEvents } from "../../src/modules/audit/models/audit-event.schema.ts";
+import { mintToken } from "../../src/modules/users/services/token.service.ts";
 import * as sessionService from "../../src/modules/users/services/session.service.ts";
 import * as twoFactorAlert from "../../src/modules/users/services/two-factor-alert.service.ts";
 import { passkeyChallenges } from "../../src/modules/users/services/passkey-challenge.service.ts";
@@ -100,6 +101,8 @@ function call(
   opts: {
     token?: string;
     wa?: string;
+    /** The `bm_invite` cookie (#533). */
+    invite?: string;
     body?: Record<string, string>;
     ip?: string;
     origin?: string;
@@ -109,6 +112,7 @@ function call(
   const cookies: string[] = [];
   if (opts.token) cookies.push(`bm_session=${opts.token}`);
   if (opts.wa) cookies.push(`bm_wa=${opts.wa}`);
+  if (opts.invite) cookies.push(`bm_invite=${opts.invite}`);
   if (cookies.length > 0) headers["cookie"] = cookies.join("; ");
   if (opts.ip) headers["x-forwarded-for"] = opts.ip;
   const url = `http://localhost${path}`;
@@ -171,7 +175,7 @@ async function registrationOptions(
 function finish(
   path: string,
   credential: unknown,
-  opts: { token?: string; wa?: string; ip?: string } = {},
+  opts: { token?: string; wa?: string; ip?: string; invite?: string } = {},
 ): Promise<Response> {
   return call("POST", path, {
     ...opts,
@@ -696,6 +700,29 @@ describe("The second login step with a passkey (#223)", () => {
     expect(await sessionService.findPendingSession(pending)).toBeNull();
     const [audit] = await auditRows("auth.login.succeeded");
     expect(audit?.metadata).toEqual({ method: "passkey" });
+  });
+
+  test("either passkey sign-in goes back to the invitation it was opened for (#533)", async () => {
+    const browser = await fullSession(ids.owner);
+    const authenticator = await addPasskey(browser.token);
+    const invite = mintToken().token;
+
+    const pending = await pendingLogin(OWNER);
+    const second = await finish(
+      `${SECOND_STEP}/passkey`,
+      await authenticator.assert(await secondStepOptions(pending)),
+      { token: pending, invite },
+    );
+    expect(second.headers.get("location")).toBe("/dashboard/invite/accept");
+
+    const ip = "198.18.250.1";
+    const { options, wa } = await signInOptions(ip);
+    const alone = await finish(
+      "/dashboard/login/passkey",
+      await authenticator.assert(options),
+      { wa, ip, invite },
+    );
+    expect(alone.headers.get("location")).toBe("/dashboard/invite/accept");
   });
 
   test("another account's passkey, a replay and a bad signature fail; the budget then ends the pending session", async () => {

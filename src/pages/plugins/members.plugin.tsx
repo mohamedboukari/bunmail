@@ -4,7 +4,6 @@ import type {
   MemberRefusal,
 } from "../../modules/workspaces/types/member.types.ts";
 import * as memberAdminService from "../../modules/workspaces/services/member-admin.service.ts";
-import { DEFAULT_WORKSPACE_ID } from "../../modules/workspaces/types/workspace.types.ts";
 import type { DashboardAuth } from "../../modules/users/types/user.types.ts";
 import { adminGuard, memberGuard } from "../guards.tsx";
 import { dashboardClient } from "../lib/audit.ts";
@@ -96,7 +95,6 @@ export function memberPages(app: GuardedDashboard) {
                 isInstanceOwner: auth.user.isInstanceOwner,
                 disabled: false,
               }}
-              canInvite={auth.workspaceId === DEFAULT_WORKSPACE_ID}
               flash={toFlash(query.flash, query.flashN)}
             />
           );

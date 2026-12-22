@@ -1,6 +1,6 @@
 import { t } from "elysia";
 import { logger } from "../../utils/logger.ts";
-import { adminGuard, instanceGuard, invitationsGuard } from "../guards.tsx";
+import { adminGuard, instanceGuard } from "../guards.tsx";
 import { redirect } from "../lib/responses.ts";
 import { flashUrl } from "../lib/flash.ts";
 import { auditViewerOf, parseAuditActor } from "../lib/audit.ts";
@@ -39,8 +39,8 @@ import type { GuardedDashboard } from "../lib/session-guard.ts";
 
 /**
  * CSV exports (#430): one `GET <page>/export.csv` per dashboard table,
- * for admins and owners only (`adminGuard` on every route, `invitationsGuard`
- * on invitations, `instanceGuard` on users; members get the 403 page and see no Export link).
+ * for admins and owners only (`adminGuard` on every route,
+ * `instanceGuard` on users; members get the 403 page and see no Export link).
  *
  * Each route reads the same query parameters as its list page, validated
  * the same way (an unknown value is ignored, as on the page), builds the
@@ -392,14 +392,14 @@ export function exportPages(app: GuardedDashboard) {
         "/invitations/export.csv",
         ({ auth, request, server, set }) =>
           csvExportResponse({
-            source: invitationsExport(),
+            source: invitationsExport(auth.workspaceId),
             filters: [],
             auth,
             request,
             server,
             set,
           }),
-        { beforeHandle: invitationsGuard },
+        { beforeHandle: adminGuard },
       )
   );
 }

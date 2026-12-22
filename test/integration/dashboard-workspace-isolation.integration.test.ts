@@ -23,6 +23,8 @@ import { inboundEmails } from "../../src/modules/inbound/models/inbound-email.sc
 import { dmarcReports } from "../../src/modules/dmarc-reports/models/dmarc-report.schema.ts";
 import { emailTombstones } from "../../src/modules/emails/models/email-tombstone.schema.ts";
 import { webhookDeliveries } from "../../src/modules/webhooks/models/webhook-delivery.schema.ts";
+import { userTokens } from "../../src/modules/users/models/user-token.schema.ts";
+import { mintToken } from "../../src/modules/users/services/token.service.ts";
 import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { recordAuditEvent } from "../../src/modules/audit/services/audit.service.ts";
 import { getDashboardStats } from "../../src/modules/emails/services/stats.service.ts";
@@ -76,7 +78,8 @@ type Kind =
   | "deliveries"
   | "dmarc-reports"
   | "suppressions"
-  | "members";
+  | "members"
+  | "invitations";
 
 /** Workspace B's rows, by the path segment that names them. */
 const live: Record<Kind, string> = {
@@ -90,6 +93,7 @@ const live: Record<Kind, string> = {
   "dmarc-reports": "dmr_victim",
   suppressions: "",
   members: "",
+  invitations: "utk_victim",
 };
 /** The trashed copies: restore, permanent delete and the detail pages reach them. */
 const trashed: Partial<Record<Kind, string>> = { inbound: "inb_victim_trash" };
@@ -99,10 +103,9 @@ const MISSING = "x_does_not_exist";
 
 /**
  * Accounts, sessions and a workspace left without an owner: the instance
- * owner's (#533), or the caller's own. Invitations until they belong to a
- * workspace.
+ * owner's (#533), or the caller's own.
  */
-const INSTANCE_WIDE = /^\/dashboard\/(account|users|workspaces|invitations|login)\//;
+const INSTANCE_WIDE = /^\/dashboard\/(account|users|workspaces|login)\//;
 
 /** A valid form body for the write routes that need one. */
 const BODIES: Record<string, Record<string, string>> = {
@@ -195,7 +198,13 @@ async function snapshot(): Promise<unknown> {
     .from(workspaceMembers)
     .where(eq(workspaceMembers.workspaceId, WS_B))
     .orderBy(workspaceMembers.userId);
-  return { rows, members, deliveries: await db.select().from(webhookDeliveries) };
+  const invitations = await db.select().from(userTokens);
+  return {
+    rows,
+    members,
+    invitations,
+    deliveries: await db.select().from(webhookDeliveries),
+  };
 }
 
 beforeAll(async () => {
@@ -213,6 +222,17 @@ beforeAll(async () => {
   live.members = (
     await seed.user({ email: `${MARKER}@example.com`, workspaceId: WS_B })
   ).id;
+
+  await db.insert(userTokens).values({
+    id: live.invitations,
+    email: `${MARKER}@example.org`,
+    purpose: "invite",
+    role: "member",
+    invitedBy: admin.id,
+    workspaceId: WS_B,
+    tokenHash: mintToken().hash,
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
 
   const key = await seed.apiKey({ name: MARKER, isAdmin: true, workspaceId: WS_B });
   live["api-keys"] = key.id;
@@ -298,9 +318,7 @@ const lists = routes.filter(
   (r) =>
     r.method === "GET" &&
     !r.path.includes("/:") &&
-    !/^\/dashboard\/(login|setup|invite|reset|account|assets|users|invitations)/.test(
-      r.path,
-    ),
+    !/^\/dashboard\/(login|setup|invite|reset|account|assets|users)/.test(r.path),
 );
 
 describe("another workspace's resources (#527)", () => {

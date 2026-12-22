@@ -2,9 +2,11 @@ import type { Context } from "elysia";
 import { config } from "../../config.ts";
 import { logger } from "../../utils/logger.ts";
 import {
+  clearInviteCookie,
   clearSessionCookie,
   clearSsoFlowCookie,
   deviceSetCookie,
+  inviteSetCookie,
   sessionSetCookie,
   ssoFlowSetCookie,
   webAuthnSetCookie,
@@ -97,6 +99,16 @@ export function issueSsoFlowCookie(set: Context["set"], value: string): void {
 /** Removes the `bm_sso` cookie (#224): the callback read it, whatever its outcome. Appended. */
 export function clearSsoFlow(set: Context["set"]): void {
   appendSetCookie(set, clearSsoFlowCookie(secureCookies()));
+}
+
+/** Keeps an invitation's token (#533) while its holder signs in. Appended. */
+export function issueInviteCookie(set: Context["set"], token: string): void {
+  appendSetCookie(set, inviteSetCookie(token, secureCookies()));
+}
+
+/** Removes the `bm_invite` cookie (#533): accepted, or no longer valid. Appended. */
+export function clearInvite(set: Context["set"]): void {
+  appendSetCookie(set, clearInviteCookie(secureCookies()));
 }
 
 /** Removes the `bm_session` cookie from the browser (same attributes, Max-Age=0). */

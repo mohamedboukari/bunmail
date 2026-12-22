@@ -31,6 +31,7 @@ import type { PublicDashboard } from "../lib/session-guard.ts";
 import {
   UNKNOWN_ACCOUNT,
   completeSignIn,
+  signInLanding,
   requestIp,
   setAuthPageHeaders,
   userActor,
@@ -251,7 +252,7 @@ export function passkeySignInPages(app: PublicDashboard) {
               sessionId: session.sessionId,
               ip,
             });
-            return redirect(set, "/dashboard");
+            return redirect(set, signInLanding(request));
           } catch (error: unknown) {
             logger.error("Passkey sign-in failed: session store error", {
               ip,

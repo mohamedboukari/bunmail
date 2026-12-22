@@ -39,6 +39,8 @@ import { OwnerSetupPage, OwnerSetupInvalidPage } from "../../src/pages/routes/se
 import {
   InviteAcceptPage,
   InviteAccountExistsPage,
+  InviteConfirmPage,
+  InviteWrongAccountPage,
   InviteInvalidPage,
 } from "../../src/pages/routes/invite.tsx";
 import { InvitationsPage } from "../../src/pages/routes/invitations.tsx";
@@ -649,6 +651,7 @@ describe("Dashboard page render smoke tests", () => {
     test("InviteAcceptPage: token only in the hidden input, hostile values escaped", async () => {
       const html = await InviteAcceptPage({
         token,
+        workspaceName: "<i>Acme</i>",
         email: "<script>alert(1)</script>@example.com",
         role: "member",
         name: '"><img src=x onerror=alert(3)>',
@@ -656,7 +659,10 @@ describe("Dashboard page render smoke tests", () => {
       });
       expect(html).toContain('action="/dashboard/invite"');
       expect(html).toContain(`<input type="hidden" name="token" value="${token}"`);
-      expect(html.split(token).length - 1).toBe(1);
+      /** Once per form: create an account, or sign in (#533). */
+      expect(html.split(token).length - 1).toBe(2);
+      expect(html.split(`name="token" value="${token}"`).length - 1).toBe(2);
+      expect(html).toContain("&lt;i&gt;Acme&lt;/i&gt;");
       expect(html).toContain('<meta name="referrer" content="strict-origin"');
       expect(html).not.toContain("<script>alert(1)</script>");
       expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;@example.com");
@@ -666,13 +672,32 @@ describe("Dashboard page render smoke tests", () => {
       expect(html).not.toContain('value=""><img');
     });
 
-    test("InviteInvalidPage and InviteAccountExistsPage carry no form", async () => {
+    test("InviteInvalidPage carries no form; InviteAccountExistsPage only the way to sign in", async () => {
       const invalid = await InviteInvalidPage();
       expect(invalid).toContain("This invitation link is not valid");
       expect(invalid).not.toContain("<form");
-      const exists = await InviteAccountExistsPage();
-      expect(exists).toContain('href="/dashboard/login"');
-      expect(exists).not.toContain("<form");
+      const exists = await InviteAccountExistsPage({ token });
+      expect(exists.split("<form").length - 1).toBe(1);
+      expect(exists).toContain('action="/dashboard/invite/sign-in"');
+    });
+
+    test("InviteConfirmPage and InviteWrongAccountPage escape stored values (#533)", async () => {
+      const confirm = await InviteConfirmPage({
+        token,
+        workspaceName: "<i>Acme</i>",
+        email: "<b>x</b>@example.com",
+        role: "member",
+      });
+      expect(confirm).toContain('action="/dashboard/invite/accept"');
+      expect(confirm.split(token).length - 1).toBe(1);
+      expect(confirm).toContain("&lt;i&gt;Acme&lt;/i&gt;");
+      expect(confirm).toContain("&lt;b&gt;x&lt;/b&gt;@example.com");
+      const wrong = await InviteWrongAccountPage({
+        invitedEmail: "<b>x</b>@example.com",
+        email: "<b>y</b>@example.com",
+      });
+      expect(wrong).toContain("&lt;b&gt;x&lt;/b&gt;@example.com");
+      expect(wrong).toContain("&lt;b&gt;y&lt;/b&gt;@example.com");
     });
 
     test("InvitationsPage escapes stored values and the revealed link", async () => {

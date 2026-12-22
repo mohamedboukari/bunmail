@@ -41,6 +41,7 @@ import { ssoSignInButtons } from "../lib/sso.ts";
 import {
   UNKNOWN_ACCOUNT,
   completeSignIn,
+  signInLanding,
   setAuthPageHeaders,
   userActor,
 } from "../lib/sign-in.tsx";
@@ -370,7 +371,7 @@ export function authLoginPages(app: PublicDashboard) {
               sessionId,
               ip,
             });
-            return redirect(set, "/dashboard");
+            return redirect(set, signInLanding(request));
           } catch (error: unknown) {
             logger.error("Dashboard login failed: session store error", {
               ip,

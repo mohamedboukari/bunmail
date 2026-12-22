@@ -66,7 +66,7 @@ The CSV export (#430) is a `GET` and checks `Sec-Fetch-Site` instead (see [CSV e
 
 ### One workspace per request (#527)
 
-Every page, action and CSV export is limited to `auth.workspaceId`, the account's current workspace. The services require it, so a query that forgets it does not compile. A resource of another workspace answers exactly like an id that does not exist: same status, same redirect, same page. The Users page is the instance owner's and covers every account (#533); invitations are managed in the default workspace for now. The audit log shows the workspace's events, plus the instance's own (sign-ins, account changes) to the owner only (#528).
+Every page, action and CSV export is limited to `auth.workspaceId`, the account's current workspace. The services require it, so a query that forgets it does not compile. A resource of another workspace answers exactly like an id that does not exist: same status, same redirect, same page. The Users page is the instance owner's and covers every account (#533). The audit log shows the workspace's events, plus the instance's own (sign-ins, account changes) to the owner only (#528).
 
 ### Roles (#222)
 
@@ -96,7 +96,6 @@ The role is the one the account holds in the workspace the session works in (#53
 | `memberGuard` | any signed-in account | home, change password (form and `POST`, #279), active sessions (the page and both sign-out actions, own sessions only, #281), two-factor authentication (the page and its four actions, own account only, #220), send (form and `POST`), emails and inbound lists and detail pages, restore from trash (single message), inbound reply form, tombstones, templates (view and create; edit and delete of the member's own templates, checked in the service, #219), API keys (#219: the page, create, allowed senders and revoke, scoped in the service to the member's own keys; a member's keys are always restricted), and the view pages (`GET`) of domains, webhooks and their deliveries, DMARC reports and suppressions |
 | `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound, and the Members page and its actions (#533; the owner-only rules are checked in the service). Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
 | `instanceGuard` | the owner of the BunMail instance, whatever its role in the current workspace (#533) | the Users page and its actions (#218, including Reset password #277 and naming a workspace's owner), and the users CSV export: they act on accounts of the whole instance |
-| `invitationsGuard` | admins and owners, in the default workspace only (#532) | the Invitations page, its actions (#217; which roles an account may grant is checked in the service) and its CSV export, until invitations belong to a workspace (#533) |
 | `ownerGuard` | owners | no route: changing roles and making owners (#533) are owner-only inside the member service, which checks the live role in its transaction |
 
 They are thin wrappers of `requireRole(min)`, which ranks owner > admin > member. `requireAssurance(level)` is the same kind of check on the session: `requireAssurance("mfa")` refuses a `password` session. No route uses it: two-factor authentication (#220) is enforced by the login (a `pending` session until the code) and by the `REQUIRE_2FA` policy in the guard, so accounts without a second factor keep working unchanged.
@@ -134,18 +133,26 @@ After setup the owner signs in at `/dashboard/login` with `BUNMAIL_OWNER_EMAIL` 
 
 ### Invitations (#217)
 
-Admins and the owner invite teammates at **Invitations** (`/dashboard/invitations`, linked from Members and the dashboard home). Internals and the full rules: [docs/users.md](users.md#invitations-217).
+Admins and owners invite people into their current workspace at **Invitations** (`/dashboard/invitations`, linked from Members and the dashboard home). The list, its CSV and every action cover that workspace only (#533). Internals and the full rules: [docs/users.md](users.md#invitations-217).
 
-- **Invite form:** an address and a role. The owner may grant `admin` or `member`, an admin only `member` (the select lists only those). The service re-checks the role against the signed-in account's role: a crafted `role=owner`, or an admin posting `role=admin`, gets `403`. An address that already has an account is refused with an error flash; inviting a pending address replaces its link, except that an admin cannot replace (or downgrade) a pending admin invitation from the owner: that gets the error flash `A pending invitation from a higher role exists for this address.` and nothing changes.
+- **Invite form:** an address and a role. The owner may grant `admin` or `member`, an admin only `member` (the select lists only those). The service re-checks the role against the signed-in account's role: a crafted `role=owner`, or an admin posting `role=admin`, gets `403`. An address that belongs to a member of the workspace is refused with an error flash. One that has an account elsewhere is invited like an unknown one: same answer, same email, same page (#533). Inviting a pending address replaces its link, except that an admin cannot replace (or downgrade) a pending admin invitation from the owner: that gets the error flash `A pending invitation from a higher role exists for this address.` and nothing changes.
 - **Pending list:** email, role, invited by, created, expires, with **Resend** (a new link for the same address and role; the old one stops working) and **Revoke**. Rows of a role the viewer cannot grant (admin invitations, for an admin) show "Owner only".
 - **Email or one-time link:** when `SYSTEM_MAIL_FROM` is set and its domain is registered and DKIM-verified, the invitation is emailed (`Invitation sent by email.`). Otherwise, or when the send fails, the flash says why (`no system sender is configured`, `the system sender's domain is not registered or not DKIM-verified`, `sending failed`, or `APP_BASE_URL is not set, so no usable link could be emailed`: a link that falls back to `localhost` is never emailed) and the accept link is shown **once**, through the one-time reveal store (kind `invite_link`, bound to the inviter's user and session, 60 seconds, #280). The link never appears in a URL, a flash message or a log. The Invitations, Users, API Keys and Webhooks pages, which can show a one-time secret, are sent with `Cache-Control: no-store`.
 
 **Accepting** (public, registered before the session guard like owner setup):
 
-1. `GET /dashboard/invite?token=...` only reads the token. Missing, malformed, unknown, expired, used and revoked tokens, and invitations whose inviter was since deleted, disabled or demoted below the role it granted, all get the same `400` "This invitation link is not valid" page, which never echoes the token. A live token renders the form (`200`): the invited address and role, a hidden token field, a name (1 to 100 characters, no control or invisible formatting characters) and a password with confirmation (15 to 256 characters, the owner setup policy).
+1. `GET /dashboard/invite?token=...` only reads the token. Missing, malformed, unknown, expired, used and revoked tokens, and invitations whose inviter was since deleted, disabled or demoted below the role it granted, all get the same `400` "This invitation link is not valid" page, which never echoes the token. A live token renders the form (`200`): the workspace, the invited address and role, then two ways to accept. The page is the same whether or not the address has an account. To create one: a hidden token field, a name (1 to 100 characters, no control or invisible formatting characters) and a password with confirmation (15 to 256 characters, the owner setup policy).
 2. `POST /dashboard/invite` (form fields `token`, `name`, `password`, `confirm`) checks same-origin first (`403` and a `warn` log `Invitation accept POST rejected: cross-origin (possible CSRF)`), then the token (the same `400` page), then the policy (a problem re-renders the form with `200`, no hashing, no write), then creates the account, its password and its session in one transaction and spends the token.
-3. When an account took the address after the invitation was sent, the answer is `409` with a page pointing at the login page, and the address's invitations are revoked.
+3. When the address has an account, the answer is `409` with a page that offers to sign in. The invitation stays open.
 4. On success the session the browser already presented is revoked (as at login), the new session's cookie is set (same attributes and 7-day `Max-Age` as a login) and the browser goes to `/dashboard`. Logged at `warn` as `Invitation accepted`.
+
+**With an existing account (#533).** It takes the link and a sign-in as the invited address; neither is enough alone.
+
+1. **I already have an account** (`POST /dashboard/invite/sign-in`, field `token`) keeps the token in the `bm_invite` cookie (`HttpOnly`, `SameSite=Lax`, `Path=/dashboard`, `Secure` in production, 15 minutes) and goes to the confirmation.
+2. `GET /dashboard/invite/accept` asks for a sign-in when there is none. Every way to sign in (password, two-factor code, passkey, SSO) comes back here while the cookie lives. It shows the workspace and the role, and changes nothing.
+3. **Join this workspace** (`POST /dashboard/invite/accept`, field `token`) adds the membership, spends the token, clears the cookie and opens the dashboard in the joined workspace. Logged at `warn` as `Invitation accepted by an existing account`.
+
+Signed in as another account, the page names both addresses and offers to sign out (`403` on the `POST`). An account that is a member already keeps its role. These routes are public, before the session guard, so an account that belongs to no workspace can use them; they look the session up themselves. `REQUIRE_2FA` applies from the next page.
 
 Every response from the accept handlers sends the same auth-page headers as owner setup (`Cache-Control: no-store`, `Referrer-Policy: strict-origin` plus the meta tag, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`).
 
@@ -319,7 +326,7 @@ Recorded from the dashboard: sign-in (success, each failure with its reason, a l
 
 ### CSV exports (#430)
 
-Every dashboard table can be downloaded as CSV by **admins and the owner** (`adminGuard`; `invitationsGuard` on invitations and `instanceGuard` on users, which only the instance owner exports; a member gets the 403 page and sees no link). An **Export CSV** link sits in the page header (on the API keys page, next to the tabs) and carries the page's current filters, so the file holds what the page lists, every page of it, not only the one on screen. Admins get every API key's records of the current workspace, like the lists.
+Every dashboard table can be downloaded as CSV by **admins and the owner** (`adminGuard`; `instanceGuard` on users, which only the instance owner exports; a member gets the 403 page and sees no link). An **Export CSV** link sits in the page header (on the API keys page, next to the tabs) and carries the page's current filters, so the file holds what the page lists, every page of it, not only the one on screen. Admins get every API key's records of the current workspace, like the lists.
 
 | Page | Export route | Filters it follows | Columns |
 |------|--------------|--------------------|---------|
@@ -406,6 +413,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/assets/dashboard.js  | Dashboard script, public, cached 1 year (#255)                    |
 | GET /dashboard/setup             | Owner setup form from the one-time link (standalone, public, #215) |
 | GET /dashboard/invite            | Invitation accept form from the invitation link (standalone, public, #217) |
+| GET /dashboard/invite/accept     | Confirm joining a workspace with the signed-in account (standalone, public, #533) |
 | GET /dashboard/reset             | Password reset form from a one-time link (standalone, public, #277) |
 | GET /dashboard                   | Stats overview: outbound, inbound, configuration sections. Outbound shows **Success Rate** (`sent ÷ (sent + failed + bounced)`, #250), **Bounced** and **Bounce Rate** (`bounced ÷ (sent + bounced)`, 0 with neither, #250); above 2% (`BOUNCE_RATE_WARNING_THRESHOLD` in `routes/home.tsx`) the bounce card turns red with a list hygiene hint. For admins and the owner, a **Server identity** card (#248): each sending IP (`MAIL_PUBLIC_IP` or the A/AAAA records of `MAIL_HOSTNAME`) with whether its PTR names `MAIL_HOSTNAME` and resolves back. The result comes from the boot check and refreshes in the background every 10 minutes, so the page never waits on DNS. Next to it, a **Blocklists** card (#250): the latest DNSBL self-check of each sending IP on Spamhaus ZEN, Barracuda and SpamCop (IPv6 on ZEN only), per zone `listed` (with each return code's meaning and a link to the zone's lookup and removal page; a Spamhaus PBL-only listing is shown as a `policy listing` warning), `not listed`, `unavailable` (the zone refused the query, with the public-resolver hint), `unknown`, or "Not checked yet" before the first run, with the time of the last check. Off with `SENDING_IP_DNSBL_CHECK=false`. Information only: a listing never holds mail. Above them, for admins and the owner, a **System health** card (#362): the queue (due now, sending, queued with retries, and a `moving` or `stuck?` badge once the most overdue email has waited over 5 minutes, `QUEUE_STUCK_AFTER_SECONDS`), the webhook backlog (due now, pending) and the active suppressions by reason, from the same cached database snapshot as `/metrics` (refreshed at most every 15 s); an outage shows as such, not as zeros. See [metrics.md](metrics.md#on-the-dashboard) |
 | GET /dashboard/account/password  | Change your own password; signs out every other session (any role, #279) |
@@ -420,7 +428,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/emails/:id/attachments/:position | Download one attachment (#181), with the email page's guard (`memberGuard`), for a live or trashed email. Always a forced download, whatever the file: `Content-Type: application/octet-stream`, `Content-Disposition: attachment; filename*=UTF-8''<RFC 5987 name>`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`, `Cache-Control: no-store`. `410` with a page saying the file is no longer stored once the bytes were dropped; `404` for an unknown email or position. Logged with the size, never the filename |
 | GET /dashboard/emails/tombstones | Post-purge audit snapshots with a Message-ID search (#34)        |
 | GET /dashboard/api-keys          | API keys list + create form: every key with its creator and why it is disabled (admins, owner), or the member's own keys (#219). Two tabs with counts: **Active** (default) and **Revoked** (`?tab=revoked`: revoked keys and keys disabled with their creator); only the open tab's keys are rendered, any other `tab` value opens Active |
-| GET /dashboard/invitations       | Pending invitations + invite form, one-time link reveal (admin, #217) |
+| GET /dashboard/invitations       | Pending invitations + invite form, one-time link reveal (admin, the current workspace's, #217, #533) |
 | GET /dashboard/members           | Members of the current workspace, with the actions the viewer may take (admin, #533) |
 | GET /dashboard/users             | Every account, its workspaces and status, one-time reset link reveal (instance owner, #218, #277, #533) |
 | GET /dashboard/audit-log         | Security-relevant actions (sign-ins, account, 2FA, API key, domain, webhook, suppression changes), filter by action, actor and outcome; read-only (admin, #221) |
@@ -528,7 +536,8 @@ src/pages/
 │   ├── auth-login-two-factor.plugin.tsx ← Second login step with a TOTP or recovery code (#220)
 │   ├── auth-logout.plugin.tsx ← Sign-out (#216)
 │   ├── auth-setup.plugin.tsx ← Owner setup (#215)
-│   ├── auth-invite.plugin.tsx ← Invitation accept (#217)
+│   ├── auth-invite.plugin.tsx ← Invitation accept: a new account (#217)
+│   ├── invite-join.plugin.tsx ← Invitation accept: an existing account (#533)
 │   ├── auth-reset.plugin.tsx ← Password reset (#277)
 │   ├── home.plugin.tsx       ← Stats overview
 │   ├── account.plugin.tsx    ← The signed-in user's own account: active sessions (#281), change password (#279), two-factor (#220); composes the account-* groups below, in this order (#387)
@@ -599,7 +608,7 @@ src/pages/
 │   ├── login.tsx             ← Email + password login page (#216)
 │   ├── login-two-factor.tsx  ← Second login step: the code form (#220)
 │   ├── setup.tsx             ← Owner setup form and invalid-link page (#215); its shell is shared with invite.tsx and reset.tsx
-│   ├── invite.tsx            ← Invitation accept form, invalid-link and account-exists pages (#217)
+│   ├── invite.tsx            ← Invitation accept form, confirmation, invalid-link, account-exists and wrong-account pages (#217, #533)
 │   ├── invitations.tsx       ← Invitations page: invite form, pending list, one-time link (#217)
 │   ├── members.tsx           ← Members page: roles, owners, removal, leaving (#533)
 │   ├── users.tsx             ← Users page: accounts, deactivate, remove, transfer (#218), reset link (#277), workspaces without an owner (#533)
@@ -734,6 +743,7 @@ A new flash: add its code (lower snake case, never reused for another meaning) t
 - Sign in with an SSO provider → `POST /dashboard/login/sso/:id` (public; no fields; sets `bm_sso` and goes to the provider, which comes back to `GET /dashboard/login/sso/:id/callback`, #224)
 - Second login step with a passkey → `POST /dashboard/login/two-factor/passkey/options` (JSON) then `POST /dashboard/login/two-factor/passkey` (public, needs a pending session; field `credential`, #223)
 - Accept invitation → `POST /dashboard/invite` (public; form fields: `token`, `name`, `password`, `confirm`)
+- Accept it with an existing account → `POST /dashboard/invite/sign-in`, then `POST /dashboard/invite/accept` (public, the second needs a session; form field: `token`)
 - Add domain → `POST /dashboard/domains` (form fields: `name`, optional `dkimSelector`: one lowercase DNS label, empty for `bunmail`; an invalid one is an error flash, #250)
 - Delete domain → `POST /dashboard/domains/:id/delete` (hard delete; emails detach via `ON DELETE SET NULL`)
 - Verify domain DNS → `POST /dashboard/domains/:id/verify` (5 DNS checks per domain in a fixed one-minute window from the first one, else an error flash; per replica in memory, or shared by every replica in Redis with `REDIS_URL`, #185)

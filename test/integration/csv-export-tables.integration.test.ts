@@ -236,6 +236,7 @@ beforeAll(async () => {
     purpose: "invite",
     role: "member",
     invitedBy: ctx.adminId,
+    workspaceId: "ws_default",
     tokenHash: invite.hash,
     expiresAt: new Date(Date.now() + 86_400_000),
   });

@@ -466,7 +466,7 @@ describe("other sign-in flows never run the check", () => {
 
     /** Invitation accept. */
     const invited = await createInvitation(
-      { id: ownerId, role: "owner" },
+      { id: ownerId, role: "owner", workspaceId: "ws_default" },
       "new@example.org",
       "member",
     );

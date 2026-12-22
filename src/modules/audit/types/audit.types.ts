@@ -384,12 +384,13 @@ export type WorkspaceAuditAction = Extract<
   | `webhook.${string}`
   | `suppression.${string}`
   | `member.${string}`
+  | `user.invitation.${string}`
   | "user.role.changed"
   | "export.downloaded"
 >;
 
 const WORKSPACE_ACTION_RE =
-  /^(?:api_key|domain|webhook|suppression|member)\.|^(?:user\.role\.changed|export\.downloaded)$/;
+  /^(?:api_key|domain|webhook|suppression|member|user\.invitation)\.|^(?:user\.role\.changed|export\.downloaded)$/;
 
 /** Whether `action` belongs to a workspace; the runtime side of {@link WorkspaceAuditAction}. */
 export function isWorkspaceAuditAction(

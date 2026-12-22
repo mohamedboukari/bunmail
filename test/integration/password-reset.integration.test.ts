@@ -915,7 +915,7 @@ describe("sessions are bound to the credential they were opened with", () => {
 
     /** Invitation acceptance. */
     const invited = await createInvitation(
-      { id: ids.owner, role: "owner" },
+      { id: ids.owner, role: "owner", workspaceId: "ws_default" },
       "invitee@example.org",
       "member",
     );
@@ -943,7 +943,7 @@ describe("sessions are bound to the credential they were opened with", () => {
 describe("a completed reset revokes what the account issued", () => {
   test("its open invitations and reset links die with its old password", async () => {
     const invited = await createInvitation(
-      { id: ids.admin, role: "admin" },
+      { id: ids.admin, role: "admin", workspaceId: "ws_default" },
       "pending@example.org",
       "member",
     );
@@ -952,7 +952,7 @@ describe("a completed reset revokes what the account issued", () => {
     const memberLink = await insertReset({ userId: ids.member, issuedBy: ids.admin });
     /** Another issuer's invitation is untouched. */
     const ownerInvite = await createInvitation(
-      { id: ids.owner, role: "owner" },
+      { id: ids.owner, role: "owner", workspaceId: "ws_default" },
       "other@example.org",
       "member",
     );
