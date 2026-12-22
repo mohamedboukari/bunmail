@@ -218,15 +218,16 @@ export async function reactivateAccount(
 
 /**
  * Deletes an account for good. `confirm` must be the target's email
- * (trimmed, case-insensitive). The open invitations it issued are revoked
- * and its sessions deleted first (for the counts in the log line). Refused
- * while it is the only active owner of a workspace (#533): that workspace
- * needs another owner first, and
- * every active API key it created is disabled (#219, `creator_removed`)
- * before the row delete, which cascades to its credentials and tokens and
- * sets `invited_by` on its past invitations and `created_by_user_id` on
- * its keys, templates, domains and webhooks to NULL (they then belong to
- * the owner; the next boot records that explicitly).
+ * (trimmed, case-insensitive). Refused while it is the only active owner
+ * of a workspace (#533): that workspace needs another owner first.
+ *
+ * The open invitations it issued are revoked and its sessions deleted
+ * first (for the counts in the log line), and every active API key it
+ * created is disabled (#219, `creator_removed`) before the row delete.
+ * The delete cascades to its credentials and tokens and sets `invited_by`
+ * on its past invitations and `created_by_user_id` on its keys, templates,
+ * domains and webhooks to NULL (in the default workspace they then belong
+ * to the owner; the next boot records that explicitly).
  */
 export async function removeAccount(
   actorId: string,
@@ -265,8 +266,9 @@ export async function removeAccount(
 /**
  * Issues a one-time password reset link for an account (#277). The rules
  * (`reset_password` in `accountActionRefusal`: the instance owner, for
- * any other account that is not deactivated) are checked on the live rows under the owner lock,
- * and the link is minted in the same transaction (`replaceResetToken`:
+ * any other account that is not deactivated) are checked on the live rows
+ * under the owner lock, and the link is minted in the same transaction
+ * (`replaceResetToken`:
  * earlier open links of the account are revoked, the new one lives one
  * hour on the database clock, `invited_by` records the issuer).
  *
