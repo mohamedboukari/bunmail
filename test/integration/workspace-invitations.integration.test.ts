@@ -308,7 +308,7 @@ describe("inviting an address that has an account (#533)", () => {
         send.mockRestore();
       }
     }
-    expect(seen[0]).toEqual(seen[1]!);
+    expect(seen[0]).toEqual(seen[1]);
     expect(seen[0]?.status).toBe(302);
     expect(seen[0]?.mail.workspaceName).toBeTruthy();
   });
@@ -429,7 +429,7 @@ describe("accepting with an existing account (#533)", () => {
       .from(auditEvents)
       .where(eq(auditEvents.action, "user.invitation.accepted"));
     expect(events).toHaveLength(2);
-    expect(events[0]).toEqual(events[1]!);
+    expect(events[0]).toEqual(events[1]);
   });
 
   test("an account that belongs to no workspace can accept", async () => {
