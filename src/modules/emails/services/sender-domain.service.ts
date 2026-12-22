@@ -1,7 +1,7 @@
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { domains } from "../../domains/models/domain.schema.ts";
-import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
+import { keyWorkspace } from "../../workspaces/services/key-workspace.service.ts";
 import { domainNameIs } from "../../domains/services/domain.service.ts";
 import {
   verifyDomain,
@@ -143,15 +143,6 @@ async function recheckDomain(
   });
   deps.cache.inFlight.set(domain.id, check);
   return check;
-}
-
-/**
- * The workspace of an API key, as a subquery (#520): the domain lookups
- * compare against it in the same statement, so scoping costs no extra
- * round trip and cannot be skipped by a caller.
- */
-export function keyWorkspace(apiKeyId: string): SQL {
-  return sql`(select ${apiKeys.workspaceId} from ${apiKeys} where ${apiKeys.id} = ${apiKeyId})`;
 }
 
 /**

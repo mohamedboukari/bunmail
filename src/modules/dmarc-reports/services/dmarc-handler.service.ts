@@ -21,6 +21,8 @@ import { generateId } from "../../../utils/id.ts";
 import { logger } from "../../../utils/logger.ts";
 import { parseAggregateReport, looksLikeDmarcReport } from "./dmarc-parser.service.ts";
 import type { ParsedDmarcReport } from "../types/dmarc-report.types.ts";
+import { findWorkspaceOfDomain } from "../../domains/services/domain-workspace.service.ts";
+import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
 
 /**
  * Subset of mailparser's `Attachment` shape that we actually use. Keeps
@@ -129,16 +131,39 @@ export async function handleInboundDmarcReport(
 }
 
 /**
+ * The workspace a report is filed under (#521): the one that owns the
+ * reported domain. A policy is often published on the organizational
+ * domain (`example.com`) while the registered sender is a subdomain
+ * (`mail.example.com`), so when the reported domain is not registered, the
+ * workspace whose address received the report takes it, rather than the
+ * default workspace seeing another workspace's report. The default
+ * workspace is the last resort.
+ */
+async function reportWorkspace(
+  domain: string,
+  recipients: readonly string[],
+): Promise<string> {
+  const candidates = [domain, ...recipients.map((r) => r.slice(r.lastIndexOf("@") + 1))];
+  for (const name of new Set(candidates)) {
+    const workspaceId = await findWorkspaceOfDomain(name);
+    if (workspaceId !== undefined) return workspaceId;
+  }
+  return DEFAULT_WORKSPACE_ID;
+}
+
+/**
  * Real-DB implementation of `persistReport`. Uses a transaction so the
  * report row + its records insert atomically: partial state would
  * produce orphan reports in the dashboard.
  */
 async function persistReportToDb(
   parsed: ParsedDmarcReport,
+  recipients: readonly string[],
 ): Promise<{ inserted: boolean; reportId: string }> {
   const reportId = generateId("dmr");
   let actuallyInserted = false;
   let finalReportId = reportId;
+  const workspaceId = await reportWorkspace(parsed.domain, recipients);
 
   await db.transaction(async (tx) => {
     /**
@@ -150,6 +175,7 @@ async function persistReportToDb(
       .insert(dmarcReports)
       .values({
         id: reportId,
+        workspaceId,
         orgName: parsed.orgName,
         orgEmail: parsed.orgEmail,
         reportId: parsed.reportId,
@@ -212,14 +238,16 @@ async function persistReportToDb(
 
 /**
  * Public wrapper. The smtp-receiver calls this with mailparser's
- * `ParsedMail.attachments` + the raw message string + the text body.
+ * `ParsedMail.attachments` + the raw message string + the text body, and
+ * the envelope recipients the report was delivered to (#521).
  */
 export async function persistDmarcReportFromInbound(
   rawMessage: string,
   attachments: DmarcAttachment[],
   textBody: string | null,
+  recipients: readonly string[] = [],
 ): Promise<HandleDmarcResult> {
   return handleInboundDmarcReport(rawMessage, attachments, textBody, {
-    persistReport: persistReportToDb,
+    persistReport: (parsed) => persistReportToDb(parsed, recipients),
   });
 }

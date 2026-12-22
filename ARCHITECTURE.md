@@ -224,6 +224,7 @@ bunmail/
 │   │   │   │   ├── dns-verification.service.ts ← SPF/DKIM/DMARC checks (pass, fail or unknown)
 │   │   │   │   ├── domain-check-state.ts ← Verification state machine: failure count, flip, schedule (#250)
 │   │   │   │   ├── domain-check.service.ts ← Stores a check + its webhook event in one transaction (#250)
+│   │   │   │   ├── domain-workspace.service.ts ← The workspace that owns a domain name (#521)
 │   │   │   │   ├── domain-reverify.service.ts ← Scheduled DNS re-verification worker (#250)
 │   │   │   │   ├── dmarc-check.service.ts ← One DMARC record, org-domain fallback, strict tags (#250)
 │   │   │   │   ├── domain-dns-status.service.ts ← Cached live DMARC check + MX status per domain (#250)
@@ -298,7 +299,8 @@ bunmail/
 │   │   │   │   ├── smtp-receiver-session.service.ts ← Per-connection stats, log context, spans, SMTP errors
 │   │   │   │   ├── smtp-receiver-handlers.service.ts ← Connect (rate limit, DNSBL), MAIL FROM, RCPT TO, close
 │   │   │   │   ├── smtp-receiver-data.service.ts ← DATA: unsubscribe, return-path, feedback, bounce, DMARC, storage, notification
-│   │   │   │   ├── smtp-receiver-store.service.ts ← Inbound row + `email.received` in one transaction (#184)
+│   │   │   │   ├── smtp-receiver-store.service.ts ← One inbound row per workspace + its `email.received`, in one transaction (#184, #521)
+│   │   │   │   ├── recipient-workspaces.service.ts ← Envelope recipients split by the workspace owning their domain (#521)
 │   │   │   │   ├── connection-limit.ts   ← Per-IP connection rate limit, shared store (#185)
 │   │   │   │   ├── arf-parser.service.ts ← Pure ARF (RFC 5965) feedback-report parser (#191)
 │   │   │   │   ├── feedback-handler.service.ts ← Message-ID link, recipient choice, complaint / opt-out, webhook (#191)
@@ -445,6 +447,7 @@ bunmail/
 │   │   │   └── types/                    ← role / credential / assurance / purpose / invite / SSO value sets; user.types.ts keeps Tx and DbExecutor and re-exports one file per concern (#387): user-value-sets, invite, account, password, owner, session, two-factor, passkey
 │   │   ├── workspaces/                   ← Workspaces (#508): schema only in part 1 (#514); see docs/workspaces.md
 │   │   │   ├── models/                   ← workspaces, workspace_members, workspaceIdColumn() / optionalWorkspaceIdColumn()
+│   │   │   ├── services/                 ← key-workspace.service.ts (a key's workspace as a subquery, #520)
 │   │   │   └── types/                    ← DEFAULT_WORKSPACE_ID (ws_default), statuses, roles
 │   │   └── dmarc-reports/                ← DMARC `rua` aggregate report ingest (#41)
 │   │       ├── dmarc-reports.plugin.ts   ← Routes: list + get
@@ -1034,7 +1037,7 @@ SMTP TLS reports to send (migration `0041`). `tlsrpt_reports`: one row per recip
 
 ### `dmarc_reports` / `dmarc_records`
 
-DMARC aggregate (`rua`) reports parsed from inbound XML attachments (#41). No FK to `domains` or `api_keys`; `dmarc_reports.workspace_id` (#514) is the workspace of the reported domain (every report is in the default workspace until #515 scopes them). See [docs/dmarc-reports.md](docs/dmarc-reports.md).
+DMARC aggregate (`rua`) reports parsed from inbound XML attachments (#41). No FK to `domains` or `api_keys`; `dmarc_reports.workspace_id` (#514) is the workspace of the reported domain (#521). See [docs/dmarc-reports.md](docs/dmarc-reports.md).
 
 `dmarc_reports` (one row per received report):
 

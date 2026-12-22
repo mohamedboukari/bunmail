@@ -11,6 +11,8 @@
  * - no key, an invalid key, a revoked key → 401
  * - a restricted key on an admin-only route → 403
  * - another tenant's key on a tenant-owned resource → 404, resource intact
+ * - an admin key on another workspace's resource → 404, resource intact
+ *   (#521); every admin route with a path id must name its resource
  * - an allowed key → not 401/403
  *
  * Request bodies are validated before the auth hooks run, so write routes
@@ -22,11 +24,14 @@ import { Elysia } from "elysia";
 import { eq } from "drizzle-orm";
 import { apiPlugins } from "../../src/modules/api-plugins.ts";
 import { emailTombstones } from "../../src/modules/emails/models/email-tombstone.schema.ts";
+import { inboundEmails } from "../../src/modules/inbound/models/inbound-email.schema.ts";
+import { dmarcReports } from "../../src/modules/dmarc-reports/models/dmarc-report.schema.ts";
 import {
   truncateAll,
   seed,
   db,
   apiKeys,
+  domains,
   emails,
   templates,
   webhooks,
@@ -39,6 +44,9 @@ const app = new Elysia().use(apiPlugins);
 /** Kinds of tenant-owned resources a route can take in its path. */
 type Owned = "email" | "tombstone" | "template" | "webhook" | "delivery" | "suppression";
 
+/** Kinds of workspace-owned resources, managed by that workspace's admin keys (#521). */
+type WorkspaceOwned = "api_key" | "domain" | "inbound" | "inbound_trash" | "dmarc";
+
 interface RouteSpec {
   /** `admin`: admin keys only. `key`: any active key. */
   access: "admin" | "key";
@@ -46,6 +54,8 @@ interface RouteSpec {
   body?: unknown;
   /** The path id is a resource owned by one API key. */
   owned?: Owned;
+  /** The path id is a resource owned by one workspace. */
+  workspaceOwned?: WorkspaceOwned;
 }
 
 const HOOK_URL = "https://93.184.216.34/hook";
@@ -78,20 +88,34 @@ const ROUTES: Record<string, RouteSpec> = {
 
   "GET /api/v1/api-keys/": { access: "admin" },
   "POST /api/v1/api-keys/": { access: "admin", body: { name: "matrix" } },
-  "PATCH /api/v1/api-keys/:id": { access: "admin", body: { name: "renamed" } },
-  "DELETE /api/v1/api-keys/:id": { access: "admin" },
+  "PATCH /api/v1/api-keys/:id": {
+    access: "admin",
+    workspaceOwned: "api_key",
+    body: { name: "renamed" },
+  },
+  "DELETE /api/v1/api-keys/:id": { access: "admin", workspaceOwned: "api_key" },
 
   "POST /api/v1/domains/": { access: "admin", body: { name: "matrix.acme.io" } },
   "GET /api/v1/domains/": { access: "admin" },
-  "GET /api/v1/domains/:id": { access: "admin" },
-  "PATCH /api/v1/domains/:id": { access: "admin", body: { unsubscribeUrl: null } },
-  "DELETE /api/v1/domains/:id": { access: "admin" },
-  "POST /api/v1/domains/:id/verify": { access: "admin" },
-  "POST /api/v1/domains/:id/dkim/rotate": { access: "admin" },
-  "POST /api/v1/domains/:id/dkim/rotate/complete": { access: "admin" },
-  "DELETE /api/v1/domains/:id/dkim/rotate": { access: "admin" },
+  "GET /api/v1/domains/:id": { access: "admin", workspaceOwned: "domain" },
+  "PATCH /api/v1/domains/:id": {
+    access: "admin",
+    workspaceOwned: "domain",
+    body: { unsubscribeUrl: null },
+  },
+  "DELETE /api/v1/domains/:id": { access: "admin", workspaceOwned: "domain" },
+  "POST /api/v1/domains/:id/verify": { access: "admin", workspaceOwned: "domain" },
+  "POST /api/v1/domains/:id/dkim/rotate": { access: "admin", workspaceOwned: "domain" },
+  "POST /api/v1/domains/:id/dkim/rotate/complete": {
+    access: "admin",
+    workspaceOwned: "domain",
+  },
+  "DELETE /api/v1/domains/:id/dkim/rotate": { access: "admin", workspaceOwned: "domain" },
   /** Revoke the domain's click tracking links (#424). */
-  "POST /api/v1/domains/:id/tracking-revocation": { access: "admin" },
+  "POST /api/v1/domains/:id/tracking-revocation": {
+    access: "admin",
+    workspaceOwned: "domain",
+  },
 
   "POST /api/v1/webhooks/": {
     access: "key",
@@ -118,13 +142,22 @@ const ROUTES: Record<string, RouteSpec> = {
 
   "GET /api/v1/inbound/": { access: "admin" },
   "GET /api/v1/inbound/trash": { access: "admin" },
-  "GET /api/v1/inbound/:id": { access: "admin" },
-  "GET /api/v1/inbound/:id/attachments": { access: "admin" },
-  "GET /api/v1/inbound/:id/attachments/:position": { access: "admin" },
-  "GET /api/v1/inbound/:id/raw": { access: "admin" },
-  "DELETE /api/v1/inbound/:id": { access: "admin" },
-  "DELETE /api/v1/inbound/:id/permanent": { access: "admin" },
-  "POST /api/v1/inbound/:id/restore": { access: "admin" },
+  "GET /api/v1/inbound/:id": { access: "admin", workspaceOwned: "inbound" },
+  "GET /api/v1/inbound/:id/attachments": { access: "admin", workspaceOwned: "inbound" },
+  "GET /api/v1/inbound/:id/attachments/:position": {
+    access: "admin",
+    workspaceOwned: "inbound",
+  },
+  "GET /api/v1/inbound/:id/raw": { access: "admin", workspaceOwned: "inbound" },
+  "DELETE /api/v1/inbound/:id": { access: "admin", workspaceOwned: "inbound" },
+  "DELETE /api/v1/inbound/:id/permanent": {
+    access: "admin",
+    workspaceOwned: "inbound_trash",
+  },
+  "POST /api/v1/inbound/:id/restore": {
+    access: "admin",
+    workspaceOwned: "inbound_trash",
+  },
   "POST /api/v1/inbound/bulk-delete": { access: "admin", body: { ids: ["inb_missing"] } },
   "POST /api/v1/inbound/trash/empty": { access: "admin" },
 
@@ -139,13 +172,13 @@ const ROUTES: Record<string, RouteSpec> = {
   "GET /api/v1/smtp-submission/stats": { access: "key" },
 
   "GET /api/v1/dmarc-reports/": { access: "admin" },
-  "GET /api/v1/dmarc-reports/:id": { access: "admin" },
+  "GET /api/v1/dmarc-reports/:id": { access: "admin", workspaceOwned: "dmarc" },
 };
 
 const routes = app.routes.map((r) => `${r.method} ${r.path}`);
 
 /** Raw keys and the resources tenant A owns. */
-const keys = { admin: "", tenantA: "", tenantB: "", revoked: "" };
+const keys = { admin: "", tenantA: "", tenantB: "", revoked: "", workspaceB: "" };
 const ownedByA: Record<Owned, string> = {
   email: "",
   tombstone: "",
@@ -155,9 +188,42 @@ const ownedByA: Record<Owned, string> = {
   suppression: "",
 };
 
-/** Fills path params with `id` (or the matching owned id). */
+/**
+ * What workspace B owns (#521). The caller is the DEFAULT workspace's admin
+ * key, so these tests also prove the default workspace is not special.
+ */
+const WS_B = "ws_test_b";
+const ownedByWorkspaceB: Record<WorkspaceOwned, string> = {
+  api_key: "",
+  domain: "",
+  inbound: "inb_wsb1",
+  inbound_trash: "inb_wsb2",
+  dmarc: "dmr_wsb1",
+};
+
+/** A message with one attachment, so `attachments/0` exists for its owner. */
+const RAW_WITH_ATTACHMENT = [
+  "From: alice@example.org",
+  "To: inbox@b.example.net",
+  "Subject: matrix",
+  'Content-Type: multipart/mixed; boundary="b"',
+  "",
+  "--b",
+  "Content-Type: text/plain",
+  "",
+  "hello",
+  "--b",
+  'Content-Type: text/plain; name="a.txt"',
+  'Content-Disposition: attachment; filename="a.txt"',
+  "",
+  "attached",
+  "--b--",
+  "",
+].join("\r\n");
+
+/** Fills path params with `id` (or the matching owned id); a position is 0. */
 function concretePath(path: string, id: string): string {
-  return path.replace(/:[A-Za-z]+/g, id);
+  return path.replace(":position", "0").replace(/:[A-Za-z]+/g, id);
 }
 
 function call(route: string, key: string | null, id = "x_missing"): Promise<Response> {
@@ -211,11 +277,51 @@ beforeAll(async () => {
   ownedByA.suppression = (
     await seed.suppression({ apiKeyId: a.id, email: "blocked@example.org" })
   ).id;
+
+  await seed.workspace({ id: WS_B, slug: "test-b" });
+  const b = await seed.apiKey({ isAdmin: true, workspaceId: WS_B });
+  keys.workspaceB = b.rawKey;
+  ownedByWorkspaceB.api_key = b.id;
+  ownedByWorkspaceB.domain = (
+    await seed.domain({ name: "b.example.net", workspaceId: WS_B })
+  ).id;
+  const received = {
+    workspaceId: WS_B,
+    fromAddress: "alice@example.org",
+    toAddress: "inbox@b.example.net",
+    rawMessageBytes: Buffer.from(RAW_WITH_ATTACHMENT),
+  };
+  await db.insert(inboundEmails).values([
+    { ...received, id: ownedByWorkspaceB.inbound },
+    { ...received, id: ownedByWorkspaceB.inbound_trash, deletedAt: new Date() },
+  ]);
+  await db.insert(dmarcReports).values({
+    id: ownedByWorkspaceB.dmarc,
+    workspaceId: WS_B,
+    orgName: "receiver",
+    orgEmail: "dmarc@example.org",
+    reportId: "wsb-1",
+    domain: "b.example.net",
+    dateBegin: new Date("2026-01-01T00:00:00Z"),
+    dateEnd: new Date("2026-01-02T00:00:00Z"),
+    policyP: "none",
+    rawXml: "<feedback/>",
+  });
 });
 
 describe("route inventory", () => {
   test("every mounted route has an expectation, and every expectation a route", () => {
     expect(routes.toSorted()).toEqual(Object.keys(ROUTES).toSorted());
+  });
+
+  test("every admin route with a path id names the workspace resource it takes (#521)", () => {
+    const unnamed = routes.filter(
+      (r) =>
+        r.includes("/:") &&
+        ROUTES[r]?.access === "admin" &&
+        ROUTES[r]?.workspaceOwned === undefined,
+    );
+    expect(unnamed).toEqual([]);
   });
 });
 
@@ -291,5 +397,82 @@ describe("another tenant's resources are invisible (404) and untouched", () => {
     expect(
       (await call("GET /api/v1/emails/:id", keys.tenantA, ownedByA.email)).status,
     ).toBe(200);
+  });
+});
+
+describe("another workspace's resources are invisible (404) to an admin key (#521)", () => {
+  /** Every row workspace B owns, to compare before and after. */
+  async function snapshot(): Promise<unknown> {
+    return {
+      keys: await db.select().from(apiKeys).where(eq(apiKeys.workspaceId, WS_B)),
+      domains: await db.select().from(domains).where(eq(domains.workspaceId, WS_B)),
+      inbound: await db
+        .select()
+        .from(inboundEmails)
+        .where(eq(inboundEmails.workspaceId, WS_B))
+        .orderBy(inboundEmails.id),
+      dmarc: await db
+        .select()
+        .from(dmarcReports)
+        .where(eq(dmarcReports.workspaceId, WS_B)),
+    };
+  }
+  /** `last_used_at` moves when B's own key is used, so B is only called after. */
+  let before: unknown;
+  beforeAll(async () => {
+    before = await snapshot();
+  });
+
+  for (const route of routes.filter((r) => ROUTES[r]?.workspaceOwned)) {
+    test(route, async () => {
+      const id = ownedByWorkspaceB[ROUTES[route]!.workspaceOwned!];
+      expect((await call(route, keys.admin, id)).status).toBe(404);
+    });
+  }
+
+  test("lists show none of them", async () => {
+    for (const route of [
+      "GET /api/v1/api-keys/",
+      "GET /api/v1/domains/",
+      "GET /api/v1/inbound/",
+      "GET /api/v1/inbound/trash",
+      "GET /api/v1/dmarc-reports/",
+    ]) {
+      const res = await call(route, keys.admin);
+      expect({ route, status: res.status }).toEqual({ route, status: 200 });
+      const body = await res.text();
+      for (const id of Object.values(ownedByWorkspaceB)) expect(body).not.toContain(id);
+    }
+  });
+
+  test("bulk actions and an emptied trash leave them alone", async () => {
+    const bulk = await app.handle(
+      new Request("http://localhost/api/v1/inbound/bulk-delete", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${keys.admin}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ ids: [ownedByWorkspaceB.inbound] }),
+      }),
+    );
+    expect(bulk.status).toBe(200);
+    expect((await call("POST /api/v1/inbound/trash/empty", keys.admin)).status).toBe(200);
+  });
+
+  test("every row of workspace B is unchanged", async () => {
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test("its own admin key reads each of them (the ids and routes are right)", async () => {
+    for (const route of routes.filter(
+      (r) => r.startsWith("GET ") && ROUTES[r]?.workspaceOwned,
+    )) {
+      const id = ownedByWorkspaceB[ROUTES[route]!.workspaceOwned!];
+      expect({ route, status: (await call(route, keys.workspaceB, id)).status }).toEqual({
+        route,
+        status: 200,
+      });
+    }
   });
 });

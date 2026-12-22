@@ -11,9 +11,10 @@ import { redactUrl } from "../../../utils/redact.ts";
 import { assertPublicWebhookUrl } from "../../../utils/ssrf-guard.ts";
 import { config } from "../../../config.ts";
 import type { Webhook, CreateWebhookInput } from "../types/webhook.types.ts";
+import { keyWorkspace } from "../../workspaces/services/key-workspace.service.ts";
 
 /**
- * Events delivered to admin keys' webhooks only (`{ adminOnly: true }`):
+ * Events delivered to admin keys' webhooks only (`{ adminOnly: true, workspaceId }`):
  * inbound mail and domains have no owning API key (#130, #250).
  */
 const ADMIN_ONLY_EVENTS: ReadonlySet<string> = new Set([
@@ -100,6 +101,7 @@ export async function createWebhook(
       .values({
         id,
         apiKeyId,
+        workspaceId: keyWorkspace(apiKeyId),
         url: input.url,
         events: input.events,
         /** Only the ciphertext is stored (#259); the caller gets the raw secret once. */

@@ -12,7 +12,7 @@ Revoking a key (`DELETE /api/v1/api-keys/:id`) only disables it, so its suppress
 
 ### Shared hard suppressions (`SUPPRESSIONS_SHARED_HARD`, #250)
 
-Every key sends from the same IP and signs with DKIM domains on the same server, so one key mailing a bad list damages delivery for all of them. With `SUPPRESSIONS_SHARED_HARD=true` (default `false`, strictly `true` or `false`) the send gate also refuses an address that **any** key holds one of these for:
+Every key sends from the same IP and signs with DKIM domains on the same server, so one key mailing a bad list damages delivery for all of them. With `SUPPRESSIONS_SHARED_HARD=true` (default `false`, strictly `true` or `false`) the send gate also refuses an address that **any** key holds one of these for: It is shared across workspaces too (#521), since they all send from that IP.
 
 - a permanent hard bounce written by the bounce paths (`reason = 'bounce'`, `bounce_type = 'hard'`, `expires_at IS NULL`: the inline 5xx, or a DSN);
 - a permanent complaint from a **verified** feedback-loop report (`reason = 'complaint'`, `complaint_verified = true`, `expires_at IS NULL`): the report came from one of the operator's `FEEDBACK_LOOP_SENDERS` and carried a passing DKIM signature of one of `FEEDBACK_LOOP_DOMAINS` aligned with its `From` (see [feedback-loops.md](feedback-loops.md#3-optional-list-the-providers-feedback-loop-signers-and-senders-feedback_loop_domains-feedback_loop_senders)).

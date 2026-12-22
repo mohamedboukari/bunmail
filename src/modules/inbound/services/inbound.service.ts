@@ -38,6 +38,19 @@ export const INBOUND_SUMMARY_COLUMNS = summaryColumns;
 export interface ListInboundFilters {
   page: number;
   limit: number;
+  /** Only this workspace's mail (#521); see {@link inWorkspace}. */
+  workspaceId?: string;
+}
+
+/**
+ * Limits a query to one workspace's received mail (#521). The REST API
+ * always passes the calling key's workspace, so another workspace's email
+ * reads as missing. The dashboard passes none until it is scoped (#522).
+ */
+function inWorkspace(workspaceId: string | undefined): SQL | undefined {
+  return workspaceId === undefined
+    ? undefined
+    : eq(inboundEmails.workspaceId, workspaceId);
 }
 
 /* ─── Reads (exclude trashed by default) ─── */
@@ -51,7 +64,10 @@ export async function listInboundEmails(
   const offset = (filters.page - 1) * filters.limit;
   logger.debug("Listing inbound emails", { ...filters, offset });
 
-  const conditions = isNull(inboundEmails.deletedAt);
+  const conditions = and(
+    isNull(inboundEmails.deletedAt),
+    inWorkspace(filters.workspaceId),
+  );
 
   const [data, [countRow]] = await Promise.all([
     db
@@ -80,6 +96,8 @@ export interface ListInboundAfterFilters {
   after?: string;
   /** Only mail received after this instant. */
   since?: Date;
+  /** Only this workspace's mail (#521); a cursor of another one does not exist. */
+  workspaceId?: string;
 }
 
 /**
@@ -111,7 +129,7 @@ export async function listInboundAfter(
     const [cursor] = await db
       .select({ id: inboundEmails.id })
       .from(inboundEmails)
-      .where(eq(inboundEmails.id, filters.after));
+      .where(and(eq(inboundEmails.id, filters.after), inWorkspace(filters.workspaceId)));
     if (!cursor) {
       logger.warn("Inbound cursor not found", { after: filters.after });
       throw new InboundCursorNotFoundError();
@@ -125,7 +143,9 @@ export async function listInboundAfter(
   const rows = await db
     .select(INBOUND_SUMMARY_COLUMNS)
     .from(inboundEmails)
-    .where(and(isNull(inboundEmails.deletedAt), position))
+    .where(
+      and(isNull(inboundEmails.deletedAt), inWorkspace(filters.workspaceId), position),
+    )
     .orderBy(asc(inboundEmails.receivedAt), asc(inboundEmails.id))
     .limit(filters.limit + 1);
 
@@ -137,11 +157,20 @@ export async function listInboundAfter(
 /**
  * Returns a single inbound email by id, excluding trashed rows.
  */
-export async function getInboundEmailById(id: string): Promise<InboundEmail | undefined> {
+export async function getInboundEmailById(
+  id: string,
+  workspaceId?: string,
+): Promise<InboundEmail | undefined> {
   const [email] = await db
     .select()
     .from(inboundEmails)
-    .where(and(eq(inboundEmails.id, id), isNull(inboundEmails.deletedAt)));
+    .where(
+      and(
+        eq(inboundEmails.id, id),
+        isNull(inboundEmails.deletedAt),
+        inWorkspace(workspaceId),
+      ),
+    );
   return email;
 }
 
@@ -152,12 +181,19 @@ export async function getInboundEmailById(id: string): Promise<InboundEmail | un
  */
 export async function trashInboundEmail(
   id: string,
+  workspaceId?: string,
 ): Promise<InboundEmailSummary | undefined> {
   logger.info("Trashing inbound email", { id });
   const [email] = await db
     .update(inboundEmails)
     .set({ deletedAt: new Date() })
-    .where(and(eq(inboundEmails.id, id), isNull(inboundEmails.deletedAt)))
+    .where(
+      and(
+        eq(inboundEmails.id, id),
+        isNull(inboundEmails.deletedAt),
+        inWorkspace(workspaceId),
+      ),
+    )
     .returning(INBOUND_SUMMARY_COLUMNS);
   return email;
 }
@@ -165,13 +201,22 @@ export async function trashInboundEmail(
 /**
  * Bulk-trash inbound emails. Returns count actually trashed.
  */
-export async function trashInboundEmails(ids: string[]): Promise<number> {
+export async function trashInboundEmails(
+  ids: string[],
+  workspaceId?: string,
+): Promise<number> {
   if (ids.length === 0) return 0;
   logger.info("Bulk-trashing inbound emails", { count: ids.length });
   const rows = await db
     .update(inboundEmails)
     .set({ deletedAt: new Date() })
-    .where(and(inArray(inboundEmails.id, ids), isNull(inboundEmails.deletedAt)))
+    .where(
+      and(
+        inArray(inboundEmails.id, ids),
+        isNull(inboundEmails.deletedAt),
+        inWorkspace(workspaceId),
+      ),
+    )
     .returning({ id: inboundEmails.id });
   return rows.length;
 }
@@ -183,7 +228,10 @@ export async function listTrashedInboundEmails(
   filters: ListInboundFilters,
 ): Promise<{ data: InboundEmailSummary[]; total: number }> {
   const offset = (filters.page - 1) * filters.limit;
-  const conditions = isNotNull(inboundEmails.deletedAt);
+  const conditions = and(
+    isNotNull(inboundEmails.deletedAt),
+    inWorkspace(filters.workspaceId),
+  );
 
   const [data, [countRow]] = await Promise.all([
     db
@@ -207,11 +255,18 @@ export async function listTrashedInboundEmails(
  */
 export async function getTrashedInboundEmailById(
   id: string,
+  workspaceId?: string,
 ): Promise<InboundEmail | undefined> {
   const [email] = await db
     .select()
     .from(inboundEmails)
-    .where(and(eq(inboundEmails.id, id), isNotNull(inboundEmails.deletedAt)));
+    .where(
+      and(
+        eq(inboundEmails.id, id),
+        isNotNull(inboundEmails.deletedAt),
+        inWorkspace(workspaceId),
+      ),
+    );
   return email;
 }
 
@@ -220,12 +275,19 @@ export async function getTrashedInboundEmailById(
  */
 export async function restoreInboundEmail(
   id: string,
+  workspaceId?: string,
 ): Promise<InboundEmailSummary | undefined> {
   logger.info("Restoring inbound email", { id });
   const [email] = await db
     .update(inboundEmails)
     .set({ deletedAt: null })
-    .where(and(eq(inboundEmails.id, id), isNotNull(inboundEmails.deletedAt)))
+    .where(
+      and(
+        eq(inboundEmails.id, id),
+        isNotNull(inboundEmails.deletedAt),
+        inWorkspace(workspaceId),
+      ),
+    )
     .returning(INBOUND_SUMMARY_COLUMNS);
   return email;
 }
@@ -236,24 +298,32 @@ export async function restoreInboundEmail(
  */
 export async function permanentDeleteInboundEmail(
   id: string,
+  workspaceId?: string,
 ): Promise<InboundEmailSummary | undefined> {
   logger.info("Permanently deleting inbound email", { id });
   const [email] = await db
     .delete(inboundEmails)
-    .where(and(eq(inboundEmails.id, id), isNotNull(inboundEmails.deletedAt)))
+    .where(
+      and(
+        eq(inboundEmails.id, id),
+        isNotNull(inboundEmails.deletedAt),
+        inWorkspace(workspaceId),
+      ),
+    )
     .returning(INBOUND_SUMMARY_COLUMNS);
   return email;
 }
 
 /**
- * Empties the inbound trash: permanently deletes all trashed inbound rows.
+ * Empties the inbound trash: permanently deletes all trashed inbound rows
+ * (of `workspaceId` only, when given, #521).
  * Returns count purged.
  */
-export async function emptyInboundTrash(): Promise<number> {
+export async function emptyInboundTrash(workspaceId?: string): Promise<number> {
   logger.info("Emptying inbound trash");
   const rows = await db
     .delete(inboundEmails)
-    .where(isNotNull(inboundEmails.deletedAt))
+    .where(and(isNotNull(inboundEmails.deletedAt), inWorkspace(workspaceId)))
     .returning({ id: inboundEmails.id });
   return rows.length;
 }

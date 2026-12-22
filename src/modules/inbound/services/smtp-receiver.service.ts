@@ -1,6 +1,6 @@
 /**
  * The inbound SMTP receiver's public surface: `start`, `stop`,
- * `listeningPort` (#443) and `storeInboundEmail` (#387). The rest lives in one file per concern,
+ * `listeningPort` (#443) and `storeInboundEmails` (#387). The rest lives in one file per concern,
  * beside this one:
  *
  *   - `smtp-receiver-session.service.ts`: per-connection stats, log context, spans, SMTP errors
@@ -12,7 +12,7 @@
  */
 import { readFileSync } from "fs";
 import { SMTPServer } from "smtp-server";
-export { storeInboundEmail } from "./smtp-receiver-store.service.ts";
+export { storeInboundEmails } from "./smtp-receiver-store.service.ts";
 import { inboundNotifyDeps, type InboundNotifyDeps } from "./inbound-notify.service.ts";
 import { selfTestDnsbl } from "./dnsbl.service.ts";
 import { receiverSessionHandlers } from "./smtp-receiver-handlers.service.ts";

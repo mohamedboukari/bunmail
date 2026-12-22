@@ -42,7 +42,15 @@ export const apiKeysPlugin = new Elysia({
    */
   .post(
     "/",
-    async ({ body, apiKeyCreatedByUserId, apiKeyId, apiKeyName, request, server }) => {
+    async ({
+      body,
+      apiKeyCreatedByUserId,
+      apiKeyId,
+      apiKeyName,
+      apiKeyWorkspaceId,
+      request,
+      server,
+    }) => {
       logger.info("POST /api/v1/api-keys", { name: body.name });
 
       const { apiKey, rawKey } = await apiKeyService.createApiKey({
@@ -50,6 +58,8 @@ export const apiKeysPlugin = new Elysia({
         allowedSenders: body.allowedSenders,
         /** The new key belongs to the calling key's user (#219). */
         createdByUserId: apiKeyCreatedByUserId,
+        /** And to the calling key's workspace (#521). */
+        workspaceId: apiKeyWorkspaceId,
       });
       await recordAuditEvent({
         ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
@@ -84,10 +94,11 @@ export const apiKeysPlugin = new Elysia({
 
   .get(
     "/",
-    async () => {
+    async ({ apiKeyWorkspaceId }) => {
       logger.info("GET /api/v1/api-keys");
 
-      const keys = await apiKeyService.listApiKeys();
+      /** An admin key is admin of its own workspace only (#521). */
+      const keys = await apiKeyService.listApiKeys(undefined, apiKeyWorkspaceId);
 
       return {
         success: true,
@@ -98,7 +109,8 @@ export const apiKeysPlugin = new Elysia({
       detail: {
         tags: ["API Keys"],
         summary: "List API keys",
-        description: "Returns all API keys (active and revoked). Key hashes are hidden.",
+        description:
+          "Returns the API keys of the calling key's workspace (active and revoked). Key hashes are hidden.",
         security: [{ bearerAuth: [] }],
       },
     },
@@ -106,16 +118,27 @@ export const apiKeysPlugin = new Elysia({
 
   .patch(
     "/:id",
-    async ({ params, body, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({
+      params,
+      body,
+      set,
+      apiKeyId,
+      apiKeyName,
+      apiKeyWorkspaceId,
+      request,
+      server,
+    }) => {
       logger.info("PATCH /api/v1/api-keys/:id", {
         apiKeyId: params.id,
         fields: Object.keys(body),
       });
 
-      const apiKey = await apiKeyService.updateApiKey(params.id, {
-        name: body.name,
-        allowedSenders: body.allowedSenders,
-      });
+      const apiKey = await apiKeyService.updateApiKey(
+        params.id,
+        { name: body.name, allowedSenders: body.allowedSenders },
+        undefined,
+        apiKeyWorkspaceId,
+      );
 
       if (!apiKey) {
         set.status = 404;
@@ -158,10 +181,14 @@ export const apiKeysPlugin = new Elysia({
 
   .delete(
     "/:id",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("DELETE /api/v1/api-keys/:id", { apiKeyId: params.id });
 
-      const apiKey = await apiKeyService.revokeApiKey(params.id);
+      const apiKey = await apiKeyService.revokeApiKey(
+        params.id,
+        undefined,
+        apiKeyWorkspaceId,
+      );
 
       if (!apiKey) {
         set.status = 404;

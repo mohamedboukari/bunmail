@@ -414,6 +414,8 @@ export async function prepareEmail(
     values: {
       id,
       apiKeyId,
+      /** An email belongs to its key's workspace (#521). */
+      workspaceId: key.workspaceId,
       domainId,
       fromAddress: input.from,
       fromName,

@@ -75,21 +75,21 @@ src/modules/api-keys/
 
 ## Service Methods
 
-`KeyActor` (`{ id, role }`, #219) is the signed-in dashboard account. The dashboard passes it to every call below; the REST management plane (admin keys) passes none and sees every key.
+`KeyActor` (`{ id, role }`, #219) is the signed-in dashboard account. The dashboard passes it to every call below; the REST management plane (admin keys) passes none, and `workspaceId` instead (#521): an admin key is admin of its own workspace only, so another workspace's key is "not found".
 
 ### `createApiKey(input: CreateApiKeyInput, actor?: KeyActor): Promise<{ apiKey: ApiKey; rawKey: string }>`
 
-Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). With an `actor`, the key belongs to that user and a member's key is always restricted (`input.isAdmin` is ignored). Without one, `input.createdByUserId` is recorded (REST: the calling key's creator).
+Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). With an `actor`, the key belongs to that user and a member's key is always restricted (`input.isAdmin` is ignored). Without one, `input.createdByUserId` is recorded (REST: the calling key's creator). `input.workspaceId` (#521) is the key's workspace: the calling key's over REST, the default one when omitted (the dashboard, until #522).
 
-### `updateApiKey(id, input: UpdateApiKeyInput, actor?: KeyActor): Promise<ApiKey | undefined>`
+### `updateApiKey(id, input: UpdateApiKeyInput, actor?: KeyActor, workspaceId?: string): Promise<ApiKey | undefined>`
 
 Updates a key's `name` and/or `allowedSenders` (#126). `allowedSenders` uses **replace** semantics: the caller sends the full desired list (add = include an address, remove = omit it). Returns the updated row, or `undefined` if the key doesn't exist, or (member `actor`) is not the member's own.
 
-### `listApiKeys(actor?: KeyActor): Promise<ApiKey[]>`
+### `listApiKeys(actor?: KeyActor, workspaceId?: string): Promise<ApiKey[]>`
 
 Returns all API keys (active and revoked), or a member `actor`'s own keys. The serializer strips `keyHash` before sending to the client.
 
-### `revokeApiKey(id: string, actor?: KeyActor): Promise<ApiKey | undefined>`
+### `revokeApiKey(id: string, actor?: KeyActor, workspaceId?: string): Promise<ApiKey | undefined>`
 
 Sets `is_active` to false for the given key ID and records `disabled_reason = 'revoked'` (an earlier reason is kept). Returns the updated row, or undefined if not found (or, member `actor`, not its own).
 

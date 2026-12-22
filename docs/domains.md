@@ -19,6 +19,7 @@ src/modules/domains/
 │   ├── dns-verification.service.ts ← SPF/DKIM/DMARC DNS verification (pass, fail or unknown)
 │   ├── domain-check-state.ts       ← Verification state machine: failure count, flip, schedule (#250)
 │   ├── domain-check.service.ts     ← Stores a check and its webhook event in one transaction (#250)
+│   ├── domain-workspace.service.ts ← The workspace that owns a domain name (#521)
 │   ├── domain-reverify.service.ts  ← Scheduled re-verification worker: claim, check, reschedule (#250)
 │   ├── dmarc-check.service.ts      ← DMARC discovery, org-domain fallback, strict tag parsing (#250)
 │   ├── domain-dns-status.service.ts ← Cached live DMARC check + MX status, mail-flow summary (#250)

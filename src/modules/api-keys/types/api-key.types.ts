@@ -68,6 +68,12 @@ export interface CreateApiKeyInput {
    * records the actor instead.
    */
   createdByUserId?: string | null;
+
+  /**
+   * The workspace the key belongs to (#521): the calling key's over REST.
+   * Omitted means the default workspace, until the dashboard is scoped (#522).
+   */
+  workspaceId?: string;
 }
 
 /**

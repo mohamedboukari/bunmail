@@ -17,11 +17,10 @@ import { logger } from "../../utils/logger.ts";
  * - GET /              List reports, paginated, optional `?domain=` filter
  * - GET /:id           Detail with per-source-IP records + computed totals
  *
- * Reports are operator-level data (not tenant-scoped), see
- * docs/dmarc-reports.md for the rationale: they cover every registered
- * domain, with sending IPs, volumes and authentication results. So, like
- * domains and inbound mail (#130), they are admin-only: a restricted key
- * gets 403 `ADMIN_REQUIRED`.
+ * Reports cover whole domains, not one API key: sending IPs, volumes and
+ * authentication results. So, like domains and inbound mail (#130), they
+ * are admin-only (a restricted key gets 403 `ADMIN_REQUIRED`), and an admin
+ * key sees its own workspace's reports only (#521).
  */
 export const dmarcReportsPlugin = new Elysia({
   prefix: "/api/v1/dmarc-reports",
@@ -33,13 +32,14 @@ export const dmarcReportsPlugin = new Elysia({
 
   .get(
     "/",
-    async ({ query, apiKeyId }) => {
+    async ({ query, apiKeyId, apiKeyWorkspaceId }) => {
       logger.info("GET /api/v1/dmarc-reports", { apiKeyId, ...query });
 
       const { data, total } = await dmarcReportsService.listDmarcReports({
         page: query.page ?? 1,
         limit: query.limit ?? 20,
         domain: query.domain,
+        workspaceId: apiKeyWorkspaceId,
       });
 
       return {
@@ -62,10 +62,13 @@ export const dmarcReportsPlugin = new Elysia({
 
   .get(
     "/:id",
-    async ({ params, set, apiKeyId }) => {
+    async ({ params, set, apiKeyId, apiKeyWorkspaceId }) => {
       logger.info("GET /api/v1/dmarc-reports/:id", { apiKeyId, id: params.id });
 
-      const result = await dmarcReportsService.getDmarcReportById(params.id);
+      const result = await dmarcReportsService.getDmarcReportById(
+        params.id,
+        apiKeyWorkspaceId,
+      );
       if (!result) {
         set.status = 404;
         return { success: false, error: "DMARC report not found" };

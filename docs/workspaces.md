@@ -14,7 +14,12 @@ The epic ships in four parts:
 **Status: part 1 and part 2A.** The tables exist and every existing row is in the default workspace. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
-- **2B (#521):** key-owned data, admin-key reads, inbound, DMARC and derived rows scoped by workspace.
+- **2B (#521), done:** the API and background work.
+  - **Admin keys** manage only their own workspace: API keys, inbound mail and DMARC reports of another one are `404`.
+  - **Received mail** is filed by the workspace that owns the recipient's domain. A message for two workspaces is one row in each, with only that workspace's recipients.
+  - **Admin-only events** (`email.received`, `domain.verified`, `domain.verification_failed`) reach only that workspace's admin webhooks.
+  - **DMARC reports** go to the reported domain's workspace, else to the one whose address received them, else to the default one.
+  - **Rows a key causes** (emails, templates, webhooks, suppressions, tombstones) carry the key's workspace explicitly. A key never changes workspace, so inserts read it from the key (`keyWorkspace(apiKeyId)`).
 - **2C (#522):** the dashboard, then the migration that drops the column defaults.
 
 With only the default workspace, an instance behaves exactly as before.
@@ -24,10 +29,11 @@ With only the default workspace, an instance behaves exactly as before.
 ```
 src/modules/workspaces/
   ├── models/workspace.schema.ts   ← workspaces, workspace_members, the workspace_id column helpers
+  ├── services/key-workspace.service.ts ← keyWorkspace(apiKeyId): a key's workspace as a subquery (#520)
   └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles
 ```
 
-Services, routes and pages arrive with parts 2 and 3.
+Routes and pages arrive with part 3.
 
 ## Schema
 
@@ -78,6 +84,7 @@ The column defaults are deliberate and temporary: no insert path had to change i
 - `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.
 - The dashboard's current workspace is stored on the session (part 3), not in the URL.
 - Only the instance owner creates workspaces, for now.
+- `SUPPRESSIONS_SHARED_HARD` stays instance-wide: it protects the sending IP every workspace shares, and a refusal never says whose suppression it was.
 - `users.role` stays until part 3.
 
 ## Tests

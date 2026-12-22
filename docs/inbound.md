@@ -59,7 +59,8 @@ src/modules/inbound/
 │   ├── smtp-receiver-session.service.ts ← per-connection stats, log context, trace spans, SMTP errors
 │   ├── smtp-receiver-handlers.service.ts ← connect (rate limit, DNSBL), MAIL FROM, RCPT TO, close summary
 │   ├── smtp-receiver-data.service.ts ← DATA: unsubscribe, return-path, feedback, bounce and DMARC branches, storage, notification
-│   ├── smtp-receiver-store.service.ts ← storeInboundEmail: the row and its `email.received` event in one transaction (#184)
+│   ├── smtp-receiver-store.service.ts ← storeInboundEmails: one row per workspace and its `email.received` event, in one transaction (#184, #521)
+│   ├── recipient-workspaces.service.ts ← Splits the envelope recipients by the workspace owning their domain (#521)
 │   ├── connection-limit.ts          ← per-IP connection rate limit in the shared store (#185)
 │   ├── arf-parser.service.ts        ← Pure ARF feedback-report parser (#191)
 │   ├── feedback-handler.service.ts  ← Feedback report → complaint / opt-out suppression + webhook (#191)
@@ -220,8 +221,8 @@ Layers 1 to 3 fail open on errors (DNS timeout, DB unreachable). This means legi
 1. Client connects → rate limit check (memory, or one Redis round trip) → DNSBL check (DNS lookup); with a certificate it may then upgrade with STARTTLS (#414)
 2. RCPT TO command → `unsub+<token>` addresses (#249) and `b+` return paths (#236) verified, others validated against registered domains
 3. DATA command → `unsub+` recipients suppressed (#249), mail to verified return paths handled (DSNs bounce the bound recipient, the rest is dropped, #236), feedback-loop reports handled (#191), DSNs to any other address dropped, then the message is parsed with `mailparser`
-4. Sender, recipient, subject, HTML, text, raw message, the validated threading ids and the link to the email it replies to (#192) stored in `inbound_emails`
-5. `email.received` enqueued for admin keys' webhooks, in the same transaction as step 4 (`storeInboundEmail`, #184): both are stored or neither is; a failure is logged (`Inbound email not stored`) and answered `451`, so the sender retries
+4. Sender, recipient, subject, HTML, text, raw message, the validated threading ids and the link to the email it replies to (#192) stored in `inbound_emails`, **one row per workspace** that owns a recipient's domain (#521): each row lists only its workspace's `envelope_recipients`, so neither workspace learns who else the message went to. A domain that is not registered (accepted only with `SMTP_RECIPIENT_VALIDATION=false`) belongs to the default workspace
+5. `email.received` enqueued per row for the webhooks of its workspace's admin keys, in the same transaction as step 4 (`storeInboundEmails`, #184): every row and event is stored or none is; a failure is logged (`Inbound email not stored`) and answered `451`, so the sender retries
 6. If the recipient domain has a `notify_email` set, a summary notification email is sent (fire-and-forget), see below
 
 Unsubscribe requests, mail to return paths, feedback-loop reports, bounces (DSNs) and DMARC aggregate reports are detected earlier and routed to their own handlers; they are **not** stored in `inbound_emails` and never fire steps 5 to 6.
@@ -336,7 +337,7 @@ See [docs/domains.md](domains.md#inbound-notifications-106) for the field and en
 
 ### smtp-receiver.service.ts
 
-The receiver's public surface; the code sits in the `smtp-receiver-*.service.ts` files beside it, one per concern (#387, see the module layout above). It also re-exports `storeInboundEmail` (`smtp-receiver-store.service.ts`).
+The receiver's public surface; the code sits in the `smtp-receiver-*.service.ts` files beside it, one per concern (#387, see the module layout above). It also re-exports `storeInboundEmails` (`smtp-receiver-store.service.ts`).
 
 #### `start(notifyDeps?, portOverride?): void`
 Starts the SMTP server on the configured port (or `portOverride`, for tests),
@@ -392,8 +393,8 @@ The first `Message-ID`, `In-Reply-To` and `References` of a message from its raw
 
 ### reply-threading.service.ts (#192)
 
-#### `threadingColumnsFor(headerLines, recipients)`
-The receiver's threading columns, with the link to our email scoped to the recipients' domains.
+#### `threadingColumnsFor(headerLines, recipients, workspaceId)`
+The receiver's threading columns, with the link to our email scoped to the recipients' domains and to the emails of the row's workspace (#521).
 
 #### `replyHeadersForInbound(inboundId)`
 The reply headers for a dashboard reply, recovering the ids from the stored raw message once for older rows.
@@ -416,6 +417,8 @@ Resolves the query name; any A record means listed. Fails open on NOTFOUND or ti
 ### inbound.service.ts
 
 All read methods exclude trashed rows by default; trash methods explicitly target trashed rows.
+
+**Workspaces (#521).** Every method takes an optional `workspaceId` (a filter on the lists, the last parameter elsewhere). The REST API always passes the calling key's, so another workspace's email, cursor or trash reads as missing. The dashboard passes none until it is scoped (#522).
 
 #### `listInboundEmails(filters)` / `getInboundEmailById(id)`
 Live (non-trashed) reads, used by the API and dashboard.
