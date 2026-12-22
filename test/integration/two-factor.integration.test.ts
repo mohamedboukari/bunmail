@@ -845,9 +845,9 @@ describe("disable and regenerate", () => {
 /* ─── Recovery semantics ─── */
 
 describe("lost authenticator and other account flows", () => {
-  test("a completed admin-issued reset removes the second factor; the new session is a password one", async () => {
+  test("a completed reset link removes the second factor; the new session is a password one", async () => {
     await seedTotp(ids.member);
-    const issued = await issuePasswordReset(ids.admin, ids.member);
+    const issued = await issuePasswordReset(ids.owner, ids.member);
     if (!issued.ok) throw new Error(issued.reason);
     const token = new URL(issued.url).searchParams.get("token") ?? "";
     /** Issuing alone removes nothing. */
@@ -935,7 +935,7 @@ describe("REQUIRE_2FA", () => {
     const admin = await fullSession(ids.admin);
     const member = await fullSession(ids.member);
     expect(
-      (await call("GET", "/dashboard/users", { token: admin.token })).headers.get(
+      (await call("GET", "/dashboard/members", { token: admin.token })).headers.get(
         "location",
       ),
     ).toBe(PAGE);
@@ -960,7 +960,7 @@ describe("REQUIRE_2FA", () => {
       token: admin.token,
       body: { code: codeAt(key) },
     });
-    expect((await call("GET", "/dashboard/users", { token: admin.token })).status).toBe(
+    expect((await call("GET", "/dashboard/members", { token: admin.token })).status).toBe(
       200,
     );
   });
@@ -1114,7 +1114,7 @@ describe("re-authentication before enrolment (review 1)", () => {
     const alerts = spyAlerts();
     try {
       await seedTotp(ids.member);
-      const issued = await issuePasswordReset(ids.admin, ids.member);
+      const issued = await issuePasswordReset(ids.owner, ids.member);
       if (!issued.ok) throw new Error(issued.reason);
       const resetToken = new URL(issued.url).searchParams.get("token") ?? "";
       await call("POST", "/dashboard/reset", {

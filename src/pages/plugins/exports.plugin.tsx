@@ -1,6 +1,6 @@
 import { t } from "elysia";
 import { logger } from "../../utils/logger.ts";
-import { accountsGuard, adminGuard } from "../guards.tsx";
+import { adminGuard, instanceGuard, invitationsGuard } from "../guards.tsx";
 import { redirect } from "../lib/responses.ts";
 import { flashUrl } from "../lib/flash.ts";
 import { auditViewerOf, parseAuditActor } from "../lib/audit.ts";
@@ -29,6 +29,7 @@ import {
   apiKeysExport,
   domainsExport,
   invitationsExport,
+  membersExport,
   templatesExport,
   usersExport,
   webhooksExport,
@@ -38,8 +39,8 @@ import type { GuardedDashboard } from "../lib/session-guard.ts";
 
 /**
  * CSV exports (#430): one `GET <page>/export.csv` per dashboard table,
- * for admins and the owner only (`adminGuard` on every route, `accountsGuard`
- * on users and invitations; members get the 403 page and see no Export link).
+ * for admins and owners only (`adminGuard` on every route, `invitationsGuard`
+ * on invitations, `instanceGuard` on users; members get the 403 page and see no Export link).
  *
  * Each route reads the same query parameters as its list page, validated
  * the same way (an unknown value is ignored, as on the page), builds the
@@ -368,7 +369,22 @@ export function exportPages(app: GuardedDashboard) {
             server,
             set,
           }),
-        { beforeHandle: accountsGuard },
+        { beforeHandle: instanceGuard },
+      )
+
+      /** GET /dashboard/members/export.csv: the members of the current workspace (#533). */
+      .get(
+        "/members/export.csv",
+        ({ auth, request, server, set }) =>
+          csvExportResponse({
+            source: membersExport(auth.workspaceId),
+            filters: [],
+            auth,
+            request,
+            server,
+            set,
+          }),
+        { beforeHandle: adminGuard },
       )
 
       /** GET /dashboard/invitations/export.csv: the pending invitations. */
@@ -383,7 +399,7 @@ export function exportPages(app: GuardedDashboard) {
             server,
             set,
           }),
-        { beforeHandle: accountsGuard },
+        { beforeHandle: invitationsGuard },
       )
   );
 }

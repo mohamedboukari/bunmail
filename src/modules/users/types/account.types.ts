@@ -2,6 +2,13 @@ import type { UserRole } from "./user-value-sets.types.ts";
 
 /** Account management types (#218). Re-exported by `user.types.ts`. */
 
+/** One workspace an account belongs to, on the Users page (#533). */
+export interface AccountMembership {
+  workspaceId: string;
+  workspaceName: string;
+  role: UserRole;
+}
+
 /** An account as the Users page lists it (#218). */
 export interface AccountSummary {
   /** `users.id`. */
@@ -10,45 +17,44 @@ export interface AccountSummary {
   email: string;
   /** Display name, or `null` when none was set (the owner). */
   name: string | null;
-  role: UserRole;
+  /** The one account that owns the BunMail instance (#532). */
+  isInstanceOwner: boolean;
+  /** The workspaces it belongs to (#533), by name. */
+  memberships: AccountMembership[];
   /** True when the account is deactivated (`disabled_at` set). */
   disabled: boolean;
   createdAt: Date;
 }
 
 /**
- * What one account can do to another on the Users page (#218):
+ * What the instance owner can do to another account on the Users page
+ * (#218, #533). Roles belong to a workspace: they change on its Members page.
  *
- * - `change_role`: member to admin or back (owner only; never to or from owner).
  * - `deactivate` / `reactivate`: set or clear `disabled_at`.
  * - `remove`: delete the account for good.
- * - `transfer_ownership`: make an active admin the owner (owner only).
+ * - `transfer_ownership`: hand the instance to an active admin or owner of
+ *   the default workspace.
  * - `reset_password`: issue a one-time password reset link (#277), shown
- *   once to the issuer; same "who may manage whom" as deactivation, and
- *   never for a disabled account.
+ *   once to the issuer; never for a disabled account.
  */
 export type AccountAction =
-  | "change_role"
-  | "deactivate"
-  | "reactivate"
-  | "remove"
-  | "transfer_ownership"
-  | "reset_password";
+  "deactivate" | "reactivate" | "remove" | "transfer_ownership" | "reset_password";
 
 /**
  * Why an account action was refused (#218):
  *
- * - `actor_inactive`: the acting account is gone, deactivated or has an
- *   unknown role (a request that raced its own deactivation).
+ * - `actor_inactive`: the acting account is gone or deactivated (a
+ *   request that raced its own deactivation).
  * - `not_found`: no account has the target id.
- * - `self`: nobody changes the role or status of their own account.
- * - `target_is_owner`: the owner is never demoted, deactivated or removed.
- * - `role_not_allowed`: the actor's role may not do this to the target's role.
- * - `invalid_role`: the requested role is not `admin` or `member`.
- * - `unchanged`: the target already has that role or status.
+ * - `self`: nobody changes the status of their own account.
+ * - `role_not_allowed`: the actor does not own the instance.
+ * - `unchanged`: the target already has that status.
+ * - `last_owner`: removing the account would leave a workspace it owns
+ *   without an active owner (#533).
  * - `confirm_mismatch`: the removal confirmation is not the target's email.
  * - `wrong_password`: the ownership transfer password is wrong.
- * - `not_eligible`: the transfer target is not an active admin.
+ * - `not_eligible`: the transfer target is not an active admin or owner of
+ *   the default workspace.
  * - `sso_link_without_second_factor`: the transfer target has an SSO link
  *   and no BunMail second factor, which the owner may not (#224).
  * - `rate_limited`: too many failed ownership transfer password checks.
@@ -59,10 +65,9 @@ export type AccountRefusal =
   | "actor_inactive"
   | "not_found"
   | "self"
-  | "target_is_owner"
   | "role_not_allowed"
-  | "invalid_role"
   | "unchanged"
+  | "last_owner"
   | "confirm_mismatch"
   | "wrong_password"
   | "not_eligible"

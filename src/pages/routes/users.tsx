@@ -11,16 +11,20 @@ import type {
   AccountAction,
   AccountSummary,
 } from "../../modules/users/types/user.types.ts";
+import type { OwnerlessWorkspace } from "../../modules/workspaces/types/member.types.ts";
+import { DEFAULT_WORKSPACE_ID } from "../../modules/workspaces/types/workspace.types.ts";
 
 /** Props for the Users page (#218). */
 interface UsersPageProps {
   /** Every account, oldest first. */
   accounts: AccountSummary[];
   /**
-   * The signed-in account: its row is marked, and each row gets only the
-   * buttons `allowedAccountActions` grants it. The service checks again.
+   * The signed-in instance owner: its row is marked, and each row gets only
+   * the buttons `allowedAccountActions` grants it. The service checks again.
    */
-  viewer: AccountParty;
+  viewerId: string;
+  /** Workspaces without an active owner (#533). */
+  ownerless: OwnerlessWorkspace[];
   /** Optional flash message (after an action). */
   flash?: { message: string; type: "success" | "error" };
   /**
@@ -45,12 +49,69 @@ const DANGER_BUTTON =
 const INPUT_CLASS =
   "w-56 px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs";
 
-/** The role badge's colors. */
-const ROLE_CLASS: Record<AccountSummary["role"], string> = {
-  owner: "bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
-  admin: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
-  member: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
-};
+/** An account as the rules see it. */
+function partyOf(account: AccountSummary): AccountParty {
+  return {
+    id: account.id,
+    isInstanceOwner: account.isInstanceOwner,
+    disabled: account.disabled,
+    defaultRole:
+      account.memberships.find((m) => m.workspaceId === DEFAULT_WORKSPACE_ID)?.role ??
+      null,
+  };
+}
+
+/**
+ * Workspaces none of whose owners is active (#533), each with a form to
+ * name one. Nothing when every workspace has one, the normal case.
+ */
+function OwnerlessWorkspaces({
+  workspaces,
+  accounts,
+}: {
+  workspaces: OwnerlessWorkspace[];
+  accounts: AccountSummary[];
+}) {
+  if (workspaces.length === 0) return "";
+  const active = accounts.filter((account) => !account.disabled);
+  return (
+    <div class="bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800 rounded-lg px-4 py-3 text-sm mb-4 space-y-3">
+      <p class="font-medium">
+        These workspaces have no active owner. Name one so they can be managed again:
+      </p>
+      {workspaces.map((workspace) => (
+        <form
+          method="POST"
+          action={`/dashboard/workspaces/${encodeURIComponent(workspace.id)}/owner`}
+          class="flex flex-wrap items-center gap-2"
+        >
+          <span class="font-medium" safe>
+            {workspace.name}
+          </span>
+          <select name="userId" required aria-label="New owner" class={INPUT_CLASS}>
+            {active.map((account) => (
+              <option value={account.id} safe>
+                {account.email}
+              </option>
+            ))}
+          </select>
+          <input
+            type="password"
+            name="password"
+            required
+            autocomplete="current-password"
+            aria-label="Your password"
+            placeholder="Your password"
+            class={INPUT_CLASS}
+          />
+          <button type="submit" class={ACTION_BUTTON}>
+            Make owner
+          </button>
+        </form>
+      ))}
+    </div>
+  );
+}
 
 /** The forms of one account's allowed actions. */
 function AccountActions({
@@ -64,17 +125,8 @@ function AccountActions({
     return <span class="text-xs text-gray-400 dark:text-gray-500">None</span>;
   }
   const base = `/dashboard/users/${account.id}`;
-  const otherRole = account.role === "admin" ? "member" : "admin";
   return (
     <div class="flex flex-wrap items-start gap-3">
-      {actions.includes("change_role") && (
-        <form method="POST" action={`${base}/role`}>
-          <input type="hidden" name="role" value={otherRole} />
-          <button type="submit" class={ACTION_BUTTON}>
-            {otherRole === "admin" ? "Make admin" : "Make member"}
-          </button>
-        </form>
-      )}
       {actions.includes("reset_password") && (
         <form method="POST" action={`${base}/reset-password`}>
           <button
@@ -106,11 +158,11 @@ function AccountActions({
       )}
       {actions.includes("transfer_ownership") && (
         <details>
-          <summary class={`${ACTION_BUTTON} cursor-pointer`}>Make owner</summary>
+          <summary class={`${ACTION_BUTTON} cursor-pointer`}>Transfer instance</summary>
           <form method="POST" action={`${base}/transfer`} class="mt-2 space-y-2">
             <p class="text-xs text-gray-500 dark:text-gray-400 max-w-xs">
-              You become an admin and this account becomes the owner. Confirm with your
-              password.
+              This account becomes the owner of the BunMail instance and you become an
+              admin of the default workspace. Confirm with your password.
             </p>
             <input
               type="password"
@@ -157,34 +209,34 @@ function AccountActions({
 }
 
 /**
- * Users page (#218, admins and the owner): every account with its role
- * and status, and the actions the viewer may take on each. Every dynamic
+ * Users page (#218, the instance owner only since #533): every account
+ * with its workspaces and status, and the actions it may take on each. Every dynamic
  * value is escaped; no event handler attribute carries a dynamic value.
  */
 export function UsersPage({
   accounts,
-  viewer,
+  viewerId,
+  ownerless,
   flash,
   revealedResetLink,
 }: UsersPageProps) {
+  /** The page is the instance owner's: its guard let nobody else in. */
+  const viewer: AccountParty = {
+    id: viewerId,
+    isInstanceOwner: true,
+    defaultRole: "owner",
+    disabled: false,
+  };
   return (
     <BaseLayout title="Users" activeNav="users">
       <div class="flex items-center justify-between mb-6">
         <h1 class="text-xl font-semibold">Users</h1>
-        <div class="flex items-center gap-4">
-          <ExportCsvLink path="/dashboard/users/export.csv" />
-          <a
-            href="/dashboard/invitations"
-            class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
-          >
-            Invitations
-          </a>
-        </div>
+        <ExportCsvLink path="/dashboard/users/export.csv" instance />
       </div>
 
       {flash != null && <FlashMessage message={flash.message} type={flash.type} />}
 
-      {/* Password reset link (#277), shown once to the admin who issued it */}
+      {/* Password reset link (#277), shown once to whoever issued it */}
       {!!revealedResetLink && (
         <div class="bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800 rounded-lg px-4 py-3 text-sm mb-4">
           <p class="font-medium mb-1">
@@ -206,11 +258,13 @@ export function UsersPage({
       )}
 
       <p class="text-xs text-gray-500 dark:text-gray-400 mb-4">
-        The owner manages admins and members and is the only one who can change roles or
-        hand over ownership; admins manage members. Nobody changes their own account here,
-        and the owner is never deactivated, removed or given a reset link (the owner uses
-        reset-owner).
+        Every account of this BunMail instance. What you do here reaches every workspace
+        the account belongs to; roles change on each workspace's Members page. You cannot
+        change your own account here: transfer the instance first, or use reset-owner for
+        your password.
       </p>
+
+      <OwnerlessWorkspaces workspaces={ownerless} accounts={accounts} />
 
       {accounts.length === 0 ? (
         <EmptyState message="No accounts." />
@@ -221,7 +275,7 @@ export function UsersPage({
               <tr class="border-b border-gray-200 dark:border-gray-800">
                 <th class={TH_CLASS}>Name</th>
                 <th class={TH_CLASS}>Email</th>
-                <th class={TH_CLASS}>Role</th>
+                <th class={TH_CLASS}>Workspaces</th>
                 <th class={TH_CLASS}>Status</th>
                 <th class={TH_CLASS}>Created</th>
                 <th class={TH_CLASS}>Actions</th>
@@ -232,7 +286,7 @@ export function UsersPage({
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors align-top">
                   <td class="px-4 py-3 font-medium text-gray-900 dark:text-gray-100">
                     <span safe>{account.name ?? "(no name)"}</span>
-                    {account.id === viewer.id && (
+                    {account.id === viewerId && (
                       <span class="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">
                         (you)
                       </span>
@@ -242,11 +296,20 @@ export function UsersPage({
                     {account.email}
                   </td>
                   <td class="px-4 py-3">
-                    <span
-                      class={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${ROLE_CLASS[account.role]}`}
-                    >
-                      {account.role}
-                    </span>
+                    {account.isInstanceOwner && (
+                      <p class="text-xs font-medium text-violet-700 dark:text-violet-300">
+                        Instance owner
+                      </p>
+                    )}
+                    {account.memberships.length === 0 ? (
+                      <span class="text-xs text-gray-400 dark:text-gray-500">None</span>
+                    ) : (
+                      account.memberships.map((membership) => (
+                        <p class="text-xs text-gray-600 dark:text-gray-300" safe>
+                          {`${membership.workspaceName} (${membership.role})`}
+                        </p>
+                      ))
+                    )}
                   </td>
                   <td class="px-4 py-3">
                     {account.disabled ? (
@@ -265,11 +328,7 @@ export function UsersPage({
                   <td class="px-4 py-3">
                     <AccountActions
                       account={account}
-                      actions={allowedAccountActions(viewer, {
-                        id: account.id,
-                        role: account.role,
-                        disabled: account.disabled,
-                      })}
+                      actions={allowedAccountActions(viewer, partyOf(account))}
                     />
                   </td>
                 </tr>

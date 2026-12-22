@@ -604,7 +604,7 @@ const CASES: Case[] = [
   {
     name: "role changed",
     run: async () => {
-      await dash("POST", `/dashboard/users/${ids.member}/role`, {
+      await dash("POST", `/dashboard/members/${ids.member}/role`, {
         token: tokens.owner,
         body: { role: "admin" },
       });
@@ -619,14 +619,77 @@ const CASES: Case[] = [
     },
   },
   {
-    name: "account deactivated",
+    name: "member made owner refused: wrong password",
     run: async () => {
-      await dash("POST", `/dashboard/users/${ids.member}/deactivate`, {
+      await dash("POST", `/dashboard/members/${ids.member}/owner`, {
+        token: tokens.owner,
+        body: { password: "not the password" },
+      });
+      return {
+        action: "user.role.changed",
+        outcome: "failure",
+        ...asUser("owner"),
+        targetId: ids.member,
+        metadata: { from: "member", to: "owner", reason: "wrong_password" },
+      };
+    },
+  },
+  {
+    name: "member removed from the workspace",
+    run: async () => {
+      await dash("POST", `/dashboard/members/${ids.member}/remove`, {
         token: tokens.admin,
       });
       return {
-        action: "user.deactivated",
+        action: "member.removed",
         ...asUser("admin"),
+        targetId: ids.member,
+        targetLabel: MEMBER,
+        metadata: { role: "member", keysDisabled: 0 },
+      };
+    },
+  },
+  {
+    name: "member left the workspace",
+    run: async () => {
+      await dash("POST", "/dashboard/members/leave", { token: tokens.admin });
+      return {
+        action: "member.left",
+        ...asUser("admin"),
+        targetId: ids.admin,
+        targetLabel: ADMIN,
+        metadata: { role: "admin", keysDisabled: 0 },
+      };
+    },
+  },
+  {
+    name: "workspace owner named by the instance owner",
+    run: async () => {
+      await seed.workspace({ id: "ws_ownerless", slug: "ownerless" });
+      await dash("POST", "/dashboard/workspaces/ws_ownerless/owner", {
+        token: tokens.owner,
+        body: { userId: ids.member, password: PASSWORD },
+      });
+      return {
+        action: "member.owner_named",
+        ...asUser("owner"),
+        targetId: ids.member,
+        targetLabel: MEMBER,
+        workspaceId: "ws_ownerless",
+        /** It was not in the workspace before. */
+        metadata: { from: null },
+      };
+    },
+  },
+  {
+    name: "account deactivated",
+    run: async () => {
+      await dash("POST", `/dashboard/users/${ids.member}/deactivate`, {
+        token: tokens.owner,
+      });
+      return {
+        action: "user.deactivated",
+        ...asUser("owner"),
         targetId: ids.member,
         metadata: { sessionsRevoked: 1, keysDisabled: 0 },
       };
@@ -635,23 +698,23 @@ const CASES: Case[] = [
   {
     name: "account reactivated",
     run: async () => {
-      await deactivateAccount(ids.admin, ids.member);
+      await deactivateAccount(ids.owner, ids.member);
       await dash("POST", `/dashboard/users/${ids.member}/reactivate`, {
-        token: tokens.admin,
+        token: tokens.owner,
       });
-      return { action: "user.reactivated", ...asUser("admin"), targetId: ids.member };
+      return { action: "user.reactivated", ...asUser("owner"), targetId: ids.member };
     },
   },
   {
     name: "account removed (the label survives the row)",
     run: async () => {
       await dash("POST", `/dashboard/users/${ids.member}/remove`, {
-        token: tokens.admin,
+        token: tokens.owner,
         body: { confirm: MEMBER },
       });
       return {
         action: "user.removed",
-        ...asUser("admin"),
+        ...asUser("owner"),
         targetId: ids.member,
         targetLabel: MEMBER,
         metadata: { role: "member", keysDisabled: 0 },
@@ -694,11 +757,11 @@ const CASES: Case[] = [
     name: "password reset link issued",
     run: async () => {
       await dash("POST", `/dashboard/users/${ids.member}/reset-password`, {
-        token: tokens.admin,
+        token: tokens.owner,
       });
       return {
         action: "auth.password_reset.issued",
-        ...asUser("admin"),
+        ...asUser("owner"),
         targetType: "user",
         targetId: ids.member,
       };
@@ -707,7 +770,7 @@ const CASES: Case[] = [
   {
     name: "password reset completed",
     run: async () => {
-      const issued = await issuePasswordReset(ids.admin, ids.member);
+      const issued = await issuePasswordReset(ids.owner, ids.member);
       if (!issued.ok) throw new Error("not issued");
       await dash("POST", "/dashboard/reset", {
         body: {
@@ -720,7 +783,7 @@ const CASES: Case[] = [
         action: "auth.password_reset.completed",
         ...asUser("member"),
         targetId: ids.member,
-        metadata: { issuedBy: ids.admin, sessionsRevoked: 1 },
+        metadata: { issuedBy: ids.owner, sessionsRevoked: 1 },
       };
     },
   },
@@ -728,7 +791,7 @@ const CASES: Case[] = [
     name: "two-factor removed by a completed reset",
     run: async () => {
       await seedTotp(ids.member);
-      const issued = await issuePasswordReset(ids.admin, ids.member);
+      const issued = await issuePasswordReset(ids.owner, ids.member);
       if (!issued.ok) throw new Error("not issued");
       await dash("POST", "/dashboard/reset", {
         body: {

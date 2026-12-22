@@ -43,7 +43,7 @@ export function InvitationsPage({
   revealedLink,
 }: InvitationsPageProps) {
   return (
-    <BaseLayout title="Invitations" activeNav="users">
+    <BaseLayout title="Invitations" activeNav="members">
       <ExportCsvLink path="/dashboard/invitations/export.csv" />
       <h1 class="text-xl font-semibold mb-6">Invitations</h1>
 

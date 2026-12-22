@@ -6,167 +6,106 @@ import {
   type AccountParty,
 } from "../../src/modules/users/services/user-admin-policy.service.ts";
 import { getLogContext, runWithLogContext } from "../../src/utils/log-context.ts";
-import { setViewerRole, viewerIsAdmin } from "../../src/pages/viewer.ts";
-import type {
-  AccountAction,
-  UserRole,
-} from "../../src/modules/users/types/user.types.ts";
+import {
+  setViewerIsInstanceOwner,
+  setViewerRole,
+  viewerIsAdmin,
+  viewerIsInstanceOwner,
+} from "../../src/pages/viewer.ts";
+import type { AccountAction } from "../../src/modules/users/types/user.types.ts";
 
 /**
- * Account management rules (#218): who may change the role of,
- * deactivate, reactivate, remove or hand ownership to whom. Pure, so the
- * whole matrix runs here; the integration test proves the service applies
- * it to the live rows.
+ * Account management rules (#218, #533): only the instance owner may
+ * deactivate, reactivate, remove, reset the password of or hand the
+ * instance to an account. Pure, so the whole matrix runs here; the
+ * integration test proves the service applies it to the live rows.
  */
 
-/** An active account of `role` with a distinct id. */
+/** An active account holding `defaultRole` in the default workspace. */
 function party(
-  role: UserRole,
-  opts: { disabled?: boolean; id?: string } = {},
+  id: string,
+  defaultRole: AccountParty["defaultRole"],
+  opts: { disabled?: boolean; isInstanceOwner?: boolean } = {},
 ): AccountParty {
-  return { id: opts.id ?? `usr_${role}`, role, disabled: opts.disabled ?? false };
+  return {
+    id,
+    defaultRole,
+    disabled: opts.disabled ?? false,
+    isInstanceOwner: opts.isInstanceOwner ?? false,
+  };
 }
 
-const owner = party("owner");
-const admin = party("admin");
-const member = party("member");
-const otherAdmin = party("admin", { id: "usr_admin2" });
-const otherMember = party("member", { id: "usr_member2" });
-const disabledAdmin = party("admin", { id: "usr_admin3", disabled: true });
-const disabledMember = party("member", { id: "usr_member3", disabled: true });
+const owner = party("usr_owner", "owner", { isInstanceOwner: true });
+const coOwner = party("usr_co_owner", "owner");
+const admin = party("usr_admin", "admin");
+const member = party("usr_member", "member");
+const elsewhere = party("usr_elsewhere", null);
+const disabledAdmin = party("usr_admin2", "admin", { disabled: true });
+const ACTIONS: AccountAction[] = [
+  "deactivate",
+  "reactivate",
+  "remove",
+  "transfer_ownership",
+  "reset_password",
+];
 
-describe("accountActionRefusal (#218)", () => {
-  const actions: AccountAction[] = [
-    "change_role",
-    "deactivate",
-    "reactivate",
-    "remove",
-    "transfer_ownership",
-    "reset_password",
-  ];
-
-  test("nobody acts on their own account", () => {
-    for (const actor of [owner, admin, member]) {
-      for (const action of actions) {
-        expect(accountActionRefusal(action, actor, actor)).toBe("self");
+describe("accountActionRefusal (#218, #533)", () => {
+  test("nobody but the instance owner acts on any account, whatever its role", () => {
+    for (const actor of [coOwner, admin, member, elsewhere]) {
+      for (const target of [owner, coOwner, admin, member, disabledAdmin]) {
+        for (const action of ACTIONS) {
+          expect(accountActionRefusal(action, actor, target)).toBe("role_not_allowed");
+        }
       }
     }
   });
 
-  test("nobody acts on the owner", () => {
-    for (const actor of [admin, member]) {
-      for (const action of actions) {
-        expect(accountActionRefusal(action, actor, owner)).toBe("target_is_owner");
+  test("the instance owner never acts on its own account", () => {
+    for (const action of ACTIONS) {
+      expect(accountActionRefusal(action, owner, owner)).toBe("self");
+    }
+  });
+
+  test("it manages every other account, workspace owners and strangers included", () => {
+    for (const target of [coOwner, admin, member, elsewhere]) {
+      for (const action of ["deactivate", "remove", "reset_password"] as const) {
+        expect(accountActionRefusal(action, owner, target)).toBeNull();
       }
     }
   });
 
-  test("only the owner changes roles", () => {
-    expect(accountActionRefusal("change_role", owner, admin)).toBeNull();
-    expect(accountActionRefusal("change_role", owner, member)).toBeNull();
-    expect(accountActionRefusal("change_role", admin, member)).toBe("role_not_allowed");
-    expect(accountActionRefusal("change_role", admin, otherAdmin)).toBe(
-      "role_not_allowed",
-    );
-    expect(accountActionRefusal("change_role", member, otherMember)).toBe(
-      "role_not_allowed",
-    );
-  });
-
-  test("deactivate and remove: the owner any non-owner, an admin members only, a member nobody", () => {
-    for (const action of ["deactivate", "remove"] as const) {
-      expect(accountActionRefusal(action, owner, admin)).toBeNull();
-      expect(accountActionRefusal(action, owner, member)).toBeNull();
-      expect(accountActionRefusal(action, admin, member)).toBeNull();
-      expect(accountActionRefusal(action, admin, otherAdmin)).toBe("role_not_allowed");
-      expect(accountActionRefusal(action, member, otherMember)).toBe("role_not_allowed");
-      expect(accountActionRefusal(action, member, admin)).toBe("role_not_allowed");
-    }
-  });
-
-  test("deactivate and reactivate depend on the current status", () => {
+  test("a deactivated account: reactivated or removed, no reset link, no second deactivation", () => {
     expect(accountActionRefusal("deactivate", owner, disabledAdmin)).toBe("unchanged");
     expect(accountActionRefusal("reactivate", owner, disabledAdmin)).toBeNull();
     expect(accountActionRefusal("reactivate", owner, admin)).toBe("unchanged");
-    expect(accountActionRefusal("reactivate", admin, disabledMember)).toBeNull();
-    expect(accountActionRefusal("reactivate", admin, disabledAdmin)).toBe(
-      "role_not_allowed",
-    );
-    /** A disabled account can still be removed. */
-    expect(accountActionRefusal("remove", admin, disabledMember)).toBeNull();
-  });
-
-  test("ownership goes from the owner to an active admin only", () => {
-    expect(accountActionRefusal("transfer_ownership", owner, admin)).toBeNull();
-    expect(accountActionRefusal("transfer_ownership", owner, member)).toBe(
-      "not_eligible",
-    );
-    expect(accountActionRefusal("transfer_ownership", owner, disabledAdmin)).toBe(
-      "not_eligible",
-    );
-    expect(accountActionRefusal("transfer_ownership", admin, otherAdmin)).toBe(
-      "role_not_allowed",
-    );
-    expect(accountActionRefusal("transfer_ownership", member, admin)).toBe(
-      "role_not_allowed",
-    );
-  });
-
-  test("password reset links (#277): the owner for admins and members, an admin for members, never a disabled account", () => {
-    expect(accountActionRefusal("reset_password", owner, admin)).toBeNull();
-    expect(accountActionRefusal("reset_password", owner, member)).toBeNull();
-    expect(accountActionRefusal("reset_password", admin, member)).toBeNull();
-    expect(accountActionRefusal("reset_password", admin, otherAdmin)).toBe(
-      "role_not_allowed",
-    );
-    expect(accountActionRefusal("reset_password", member, otherMember)).toBe(
-      "role_not_allowed",
-    );
+    expect(accountActionRefusal("remove", owner, disabledAdmin)).toBeNull();
     expect(accountActionRefusal("reset_password", owner, disabledAdmin)).toBe(
       "account_disabled",
     );
-    expect(accountActionRefusal("reset_password", admin, disabledMember)).toBe(
-      "account_disabled",
-    );
-    /** The role rule comes first: an admin learns nothing about a disabled admin. */
-    expect(accountActionRefusal("reset_password", admin, disabledAdmin)).toBe(
-      "role_not_allowed",
-    );
+  });
+
+  test("the instance goes to an active admin or owner of the default workspace only", () => {
+    expect(accountActionRefusal("transfer_ownership", owner, admin)).toBeNull();
+    expect(accountActionRefusal("transfer_ownership", owner, coOwner)).toBeNull();
+    for (const target of [member, elsewhere, disabledAdmin]) {
+      expect(accountActionRefusal("transfer_ownership", owner, target)).toBe(
+        "not_eligible",
+      );
+    }
   });
 });
 
 describe("allowedAccountActions (#218)", () => {
-  test("the owner on an active admin: everything but reactivate", () => {
+  test("the buttons of an active admin, a deactivated one, and one's own row", () => {
     expect(allowedAccountActions(owner, admin)).toEqual([
-      "change_role",
       "reset_password",
       "deactivate",
       "transfer_ownership",
       "remove",
     ]);
-  });
-
-  test("the owner on a disabled member: role change, reactivate, remove", () => {
-    expect(allowedAccountActions(owner, disabledMember)).toEqual([
-      "change_role",
-      "reactivate",
-      "remove",
-    ]);
-  });
-
-  test("an admin on a member: reset, deactivate and remove; on an admin or the owner: nothing", () => {
-    expect(allowedAccountActions(admin, member)).toEqual([
-      "reset_password",
-      "deactivate",
-      "remove",
-    ]);
-    expect(allowedAccountActions(admin, otherAdmin)).toEqual([]);
-    expect(allowedAccountActions(admin, owner)).toEqual([]);
-  });
-
-  test("a member and anyone on themselves: nothing", () => {
-    expect(allowedAccountActions(member, otherMember)).toEqual([]);
+    expect(allowedAccountActions(owner, disabledAdmin)).toEqual(["reactivate", "remove"]);
     expect(allowedAccountActions(owner, owner)).toEqual([]);
+    expect(allowedAccountActions(admin, member)).toEqual([]);
   });
 });
 
@@ -194,6 +133,17 @@ describe("viewer role holder (#218)", () => {
       expect(viewerIsAdmin()).toBe(false);
       setViewerRole("member");
       expect(viewerIsAdmin()).toBe(false);
+    });
+  });
+
+  test("the instance owner is told apart from an admin, per context (#533)", () => {
+    setViewerIsInstanceOwner(true);
+    expect(viewerIsInstanceOwner()).toBe(false);
+    runWithLogContext({ requestId: "req_d" }, () => {
+      setViewerRole("owner");
+      expect(viewerIsInstanceOwner()).toBe(false);
+      setViewerIsInstanceOwner(true);
+      expect(viewerIsInstanceOwner()).toBe(true);
     });
   });
 

@@ -114,14 +114,14 @@ describe("CSV export concurrency (#430 review)", () => {
 
     const warn = spyOn(logger, "warn");
     try {
-      const busy = await get("/dashboard/users/export.csv", token);
+      const busy = await get("/dashboard/members/export.csv", token);
       expect(busy.status).toBe(429);
       expect(busy.headers.get("retry-after")).toBe(String(EXPORT_BUSY_RETRY_AFTER_SEC));
       expect(await busy.text()).toContain("Too many exports");
       const line = warn.mock.calls.find(
         ([m]) => m === "CSV export refused: too many exports running",
       );
-      expect(line?.[1]).toMatchObject({ userId: ids.admin, table: "users" });
+      expect(line?.[1]).toMatchObject({ userId: ids.admin, table: "members" });
     } finally {
       warn.mockRestore();
     }
@@ -129,7 +129,7 @@ describe("CSV export concurrency (#430 review)", () => {
     const [refusal] = await exportEvents();
     expect(refusal?.outcome).toBe("failure");
     expect(refusal?.metadata).toEqual({
-      table: "users",
+      table: "members",
       filters: [],
       rows: 0,
       truncated: false,
@@ -141,7 +141,7 @@ describe("CSV export concurrency (#430 review)", () => {
     if (!first || !second) throw new Error("expected two held exports");
     expect(parseCsv(await bodyText(first)).rows).toHaveLength(3);
     expect(activeExportCount()).toBe(EXPORT_MAX_CONCURRENT - 1);
-    const next = await get("/dashboard/users/export.csv", token);
+    const next = await get("/dashboard/members/export.csv", token);
     expect(next.status).toBe(200);
     await bodyText(next);
 
@@ -170,7 +170,7 @@ describe("CSV export Sec-Fetch-Site (#430 review)", () => {
   test.each(["cross-site", "same-site"])(
     "%s is refused with 403 before the budget or the audit log",
     async (site) => {
-      const response = await get("/dashboard/users/export.csv", token, {
+      const response = await get("/dashboard/members/export.csv", token, {
         "sec-fetch-site": site,
       });
       expect(response.status).toBe(403);
@@ -183,7 +183,7 @@ describe("CSV export Sec-Fetch-Site (#430 review)", () => {
 
   test.each([["same-origin"], ["none"], [null]])("%p is let through", async (site) => {
     const headers: Record<string, string> = site ? { "sec-fetch-site": site } : {};
-    const response = await get("/dashboard/users/export.csv", token, headers);
+    const response = await get("/dashboard/members/export.csv", token, headers);
     expect(response.status).toBe(200);
     await bodyText(response);
   });

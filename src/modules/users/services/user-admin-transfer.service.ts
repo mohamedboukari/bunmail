@@ -3,23 +3,22 @@ import { db } from "../../../db/index.ts";
 import { withSanitizedErrors } from "../errors.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
 import { users } from "../models/user.schema.ts";
-import { userCredentials } from "../models/user-credential.schema.ts";
 import { userTokens } from "../models/user-token.schema.ts";
 import type {
   AccountAction,
   AccountActionResult,
+  AccountRefusal,
   AttemptLimiter,
   SessionClient,
 } from "../types/user.types.ts";
 import { revokeInvitesIssuedBy } from "./invite.service.ts";
 import { revokeResetLinks } from "./password-reset.service.ts";
-import { verifyPassword } from "./password.service.ts";
+import { ownPasswordRefusal } from "./password-check.service.ts";
 import { moveOwnerRecords } from "./record-ownership.service.ts";
 import { ssoLinkWithoutSecondFactor } from "./sso-owner-rule.service.ts";
 import { accountActionRefusal } from "./user-admin-policy.service.ts";
 import {
-  ACTOR_COLUMNS,
-  TARGET_COLUMNS,
+  ACCOUNT_COLUMNS,
   NO_CLIENT,
   logRefusal,
   runAccountAction,
@@ -27,6 +26,7 @@ import {
   type AccountRow,
 } from "./user-admin-action.service.ts";
 import { setDefaultWorkspaceRole } from "../../workspaces/services/membership.service.ts";
+import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
 
 /**
  * Ownership transfer (#218): the early checks, the throttled password
@@ -34,34 +34,17 @@ import { setDefaultWorkspaceRole } from "../../workspaces/services/membership.se
  * `user-admin.service.ts`.
  */
 
-/** The actor's `password` credential hash, or `null` when it has none. */
-async function passwordHashOf(userId: string): Promise<string | null> {
-  const [row] = await withSanitizedErrors(() =>
-    db
-      .select({ secretHash: userCredentials.secretHash })
-      .from(userCredentials)
-      .where(
-        and(eq(userCredentials.userId, userId), eq(userCredentials.type, "password")),
-      )
-      .limit(1),
-  );
-  return row?.secretHash ?? null;
-}
-
 /** Reads an account without locking it, for the checks before argon2id. */
-async function readAccount(
-  id: string,
-  columns: typeof ACTOR_COLUMNS | typeof TARGET_COLUMNS,
-): Promise<AccountRow | null> {
+async function readAccount(id: string): Promise<AccountRow | null> {
   const [row] = await withSanitizedErrors(() =>
-    db.select(columns).from(users).where(eq(users.id, id)).limit(1),
+    db.select(ACCOUNT_COLUMNS).from(users).where(eq(users.id, id)).limit(1),
   );
   return toAccountRow(row);
 }
 
 /**
- * Makes an active admin the owner (owner only), confirmed with the
- * owner's current password. In order:
+ * Hands the instance to an active admin or owner of the default
+ * workspace, confirmed with the instance owner's current password. In order:
  *
  * 1. The rules, on rows read without a lock: a request that would be
  *    refused anyway never reaches argon2id. Among them the owner rule of
@@ -78,10 +61,10 @@ async function readAccount(
  *    argon2id. Wrong (or no password credential): refused, nothing changes.
  * 4. Under the owner lock, the rules again on the locked live rows (a
  *    concurrent transfer or deactivation may have won), then: revoke the
- *    open password reset links the owner issued for admins and every open
+ *    open password reset links the owner issued and every open
  *    reset link of the target, whoever issued it (#277; they would
  *    otherwise come back to life if ownership returned), demote the
- *    owner to admin, promote the target to owner (in that order, so the
+ *    owner to admin of the default workspace, promote the target to owner (in that order, so the
  *    single-owner index holds at every statement), revoke the previous
  *    owner's open `admin` invitations, and revoke every open owner setup
  *    link (one minted for the previous owner by `reset-owner` would
@@ -101,48 +84,26 @@ export async function transferOwnership(
 ): Promise<AccountActionResult> {
   const action: AccountAction = "transfer_ownership";
   const [actor, target] = await Promise.all([
-    readAccount(actorId, ACTOR_COLUMNS),
-    readAccount(targetId, TARGET_COLUMNS),
+    readAccount(actorId),
+    readAccount(targetId),
   ]);
-  if (!actor || actor.disabled) {
-    logRefusal(action, actorId, targetId, { reason: "actor_inactive" });
-    return { ok: false, reason: "actor_inactive" };
-  }
-  if (!target) {
-    logRefusal(action, actorId, targetId, { reason: "not_found", actorRole: actor.role });
-    return { ok: false, reason: "not_found" };
-  }
+  /** Logs a refusal and answers it. */
+  const refuse = (reason: AccountRefusal): AccountActionResult => {
+    logRefusal(action, actorId, targetId, reason);
+    return { ok: false, reason };
+  };
+  if (!actor || actor.disabled) return refuse("actor_inactive");
+  if (!target) return refuse("not_found");
   const early =
     accountActionRefusal(action, actor, target) ??
     ((await withSanitizedErrors(() => ssoLinkWithoutSecondFactor(db, targetId)))
       ? "sso_link_without_second_factor"
       : null);
-  if (early) {
-    logRefusal(action, actorId, targetId, {
-      reason: early,
-      actorRole: actor.role,
-      targetRole: target.role,
-    });
-    return { ok: false, reason: early };
-  }
+  if (early) return refuse(early);
 
-  /** Checked and counted in one atomic step (see step 2 above). */
-  if (await limiter.take()) {
-    logRefusal(action, actorId, targetId, {
-      reason: "rate_limited",
-      actorRole: actor.role,
-      targetRole: target.role,
-    });
-    return { ok: false, reason: "rate_limited" };
-  }
-
-  const hash = await passwordHashOf(actorId);
-  if (hash === null || !(await verifyPassword(password, hash))) {
-    logRefusal(action, actorId, targetId, {
-      reason: "wrong_password",
-      actorRole: actor.role,
-      targetRole: target.role,
-    });
+  /** Counted and checked in one atomic step (steps 2 and 3 above). */
+  const wrong = await ownPasswordRefusal(actorId, password, limiter);
+  if (wrong === "wrong_password") {
     /** A failed password check on the owner's account (#221); bounded by `limiter`. */
     await recordAuditEvent({
       action: "user.ownership.transferred",
@@ -152,8 +113,8 @@ export async function transferOwnership(
       target: { type: "user", id: target.id, label: target.email },
       metadata: { reason: "wrong_password" },
     });
-    return { ok: false, reason: "wrong_password" };
   }
+  if (wrong) return refuse(wrong);
 
   const result = await runAccountAction(
     action,
@@ -165,11 +126,11 @@ export async function transferOwnership(
         return "sso_link_without_second_factor";
       }
       /**
-       * Before the role changes (#277): the previous owner's links for
-       * admins, and every open link of the new owner whoever issued it.
+       * Only the instance owner issues reset links (#533): the previous
+       * owner's die with its role, and so do the new owner's own.
        */
       const resetLinksRevoked =
-        (await revokeResetLinks(tx, { issuedBy: owner.id, targetRole: "admin" })) +
+        (await revokeResetLinks(tx, { issuedBy: owner.id })) +
         (await revokeResetLinks(tx, { userId: newOwner.id }));
       await tx
         .update(users)
@@ -181,7 +142,10 @@ export async function transferOwnership(
         .where(eq(users.id, newOwner.id));
       await setDefaultWorkspaceRole(tx, owner.id, "admin");
       await setDefaultWorkspaceRole(tx, newOwner.id, "owner");
-      const invitesRevoked = await revokeInvitesIssuedBy(tx, owner.id, "admin");
+      const invitesRevoked = await revokeInvitesIssuedBy(tx, owner.id, {
+        role: "admin",
+        workspaceId: DEFAULT_WORKSPACE_ID,
+      });
       const setupLinks = await tx
         .update(userTokens)
         .set({ revokedAt: sql`now()` })
@@ -195,7 +159,7 @@ export async function transferOwnership(
         .returning({ id: userTokens.id });
       const recordsMoved = await moveOwnerRecords(tx, owner.id, newOwner.id);
       return {
-        oldRole: newOwner.role,
+        oldRole: newOwner.defaultRole ?? undefined,
         newRole: "owner",
         previousOwnerRole: "admin",
         invitesRevoked,

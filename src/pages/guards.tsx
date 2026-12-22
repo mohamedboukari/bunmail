@@ -22,7 +22,7 @@ import type {
  * ```
  *
  * Every dashboard route registered after the session guard carries one of
- * `ownerGuard`, `adminGuard`, `accountsGuard` or `memberGuard`, and is
+ * `ownerGuard`, `adminGuard`, `invitationsGuard`, `instanceGuard` or `memberGuard`, and is
  * listed in the route table of `test/integration/dashboard-route-access.integration.test.ts`,
  * which fails on any route missing from it.
  *
@@ -143,8 +143,8 @@ export function requireAssurance(min: SessionAssurance): RouteGuard {
 
 /**
  * @public No route carries it yet: the owner-only rules of invitations
- * (#217) and account management (#218, role changes and ownership
- * transfer) are checked inside their services against the live role.
+ * (#217) and of members (#533, role changes) are checked inside their
+ * services against the live role.
  *
  * Owner only.
  */
@@ -154,26 +154,44 @@ export const ownerGuard: RouteGuard = requireRole("owner");
 export const adminGuard: RouteGuard = requireRole("admin");
 
 /**
- * Admins, in the default workspace only (#532): the Users and Invitations
- * pages manage the accounts of the whole instance from there until members
- * are managed per workspace (#533). Without it, an admin of another
- * workspace would see every account.
+ * The account that owns the BunMail instance, whatever its role in the
+ * workspace it works in (#533): the Users page reaches every account in
+ * every workspace.
  */
-export const accountsGuard: RouteGuard = (ctx) => {
-  const denied = adminGuard(ctx);
-  if (denied !== undefined) return denied;
-  const { auth, request, path, set } = ctx;
-  if (auth.workspaceId === DEFAULT_WORKSPACE_ID) return undefined;
-  logger.warn("Dashboard access denied: accounts are managed in the default workspace", {
+export const instanceGuard: RouteGuard = ({ auth, request, path, set }) => {
+  if (auth.user.isInstanceOwner) return undefined;
+  logger.warn("Dashboard access denied: instance owner only", {
     userId: auth.user.id,
-    workspaceId: auth.workspaceId,
+    role: auth.user.role,
     method: request.method,
     path,
   });
   set.status = 403;
-  return (
-    <ForbiddenPage message="Accounts and invitations are managed from the default workspace." />
+  return <ForbiddenPage message="This page is for the owner of this BunMail instance." />;
+};
+
+/**
+ * Admins, in the default workspace only (#532): the Invitations page
+ * invites into that workspace until invitations belong to the inviter's
+ * own (#533, part 2). Without it, an admin of another workspace would see
+ * and send invitations for this one.
+ */
+export const invitationsGuard: RouteGuard = (ctx) => {
+  const denied = adminGuard(ctx);
+  if (denied !== undefined) return denied;
+  const { auth, request, path, set } = ctx;
+  if (auth.workspaceId === DEFAULT_WORKSPACE_ID) return undefined;
+  logger.warn(
+    "Dashboard access denied: invitations are managed in the default workspace",
+    {
+      userId: auth.user.id,
+      workspaceId: auth.workspaceId,
+      method: request.method,
+      path,
+    },
   );
+  set.status = 403;
+  return <ForbiddenPage message="Invitations are managed from the default workspace." />;
 };
 
 /**

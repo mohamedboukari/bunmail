@@ -278,18 +278,18 @@ describe("CSV export budget (#430)", () => {
         expect(ok.status).toBe(200);
         await bodyText(ok);
       }
-      const refused = await get("/dashboard/users/export.csv", tokens.admin);
+      const refused = await get("/dashboard/members/export.csv", tokens.admin);
       expect(refused.status).toBe(429);
       expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
       expect(await refused.text()).toContain("Too many exports");
       const line = warn.mock.calls.find(
         ([m]) => m === "CSV export refused: rate limited",
       );
-      expect(line?.[1]).toMatchObject({ userId: ids.admin, table: "users" });
+      expect(line?.[1]).toMatchObject({ userId: ids.admin, table: "members" });
     } finally {
       warn.mockRestore();
     }
-    const owner = await get("/dashboard/users/export.csv", tokens.owner);
+    const owner = await get("/dashboard/members/export.csv", tokens.owner);
     expect(owner.status).toBe(200);
     await bodyText(owner);
     const recorded = await db
@@ -302,7 +302,13 @@ describe("CSV export budget (#430)", () => {
     );
     const refused = recorded.filter((r) => r.outcome === "failure");
     expect(refused.map((r) => r.metadata)).toEqual([
-      { table: "users", filters: [], rows: 0, truncated: false, reason: "rate_limited" },
+      {
+        table: "members",
+        filters: [],
+        rows: 0,
+        truncated: false,
+        reason: "rate_limited",
+      },
     ]);
   });
 });

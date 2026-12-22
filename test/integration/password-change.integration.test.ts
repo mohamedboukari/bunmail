@@ -49,7 +49,7 @@ const { maxAttempts } = config.dashboard.loginRateLimit;
 const originalProxyHops = config.dashboard.trustedProxyHops;
 
 /** The member changing its password, an admin (issues reset links) and a bystander. */
-const ids = { member: "", admin: "", other: "" };
+const ids = { member: "", other: "" };
 /** This browser's session (bound to the password, as a login opens it). */
 let browser = { id: "", token: "" };
 /** A second session of the member, on another device (bound to nothing). */
@@ -60,10 +60,10 @@ let otherToken = "";
 beforeEach(async () => {
   loginAttemptMap.clear();
   await truncateAll();
-  for (const name of ["member", "admin", "other"] as const) {
+  for (const name of ["member", "other"] as const) {
     const { id } = await seed.user({
       email: `${name}@example.com`,
-      role: name === "admin" ? "admin" : "member",
+      role: "member",
       password: OLD_PASSWORD,
     });
     ids[name] = id;
@@ -392,8 +392,9 @@ describe("a completed change (#279)", () => {
   });
 
   test("revokes the account's open reset link, and only the account's", async () => {
-    const mine = issuedToken(await issuePasswordReset(ids.admin, ids.member));
-    const theirs = issuedToken(await issuePasswordReset(ids.admin, ids.other));
+    const owner = await seed.owner({ email: "owner@example.com" });
+    const mine = issuedToken(await issuePasswordReset(owner.id, ids.member));
+    const theirs = issuedToken(await issuePasswordReset(owner.id, ids.other));
     expect(await findLivePasswordReset(mine)).not.toBeNull();
 
     expect((await postChange(OLD_PASSWORD)).status).toBe(302);
@@ -419,9 +420,10 @@ describe("races (#279)", () => {
     });
   }
 
-  test("an admin-issued reset completed after the verify wins: the change is refused", async () => {
+  test("a reset completed after the verify wins: the change is refused", async () => {
     const RESET_PASSWORD = "the password the reset set, ok";
-    const resetToken = issuedToken(await issuePasswordReset(ids.admin, ids.member));
+    const owner = await seed.owner({ email: "owner@example.com" });
+    const resetToken = issuedToken(await issuePasswordReset(owner.id, ids.member));
     const spy = afterVerify(async () => {
       const done = await completePasswordReset(resetToken, RESET_PASSWORD);
       expect(done.ok).toBe(true);

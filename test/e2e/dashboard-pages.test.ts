@@ -478,21 +478,22 @@ describe("Dashboard E2E: pages behind a session", () => {
       expect(html).toContain('href="/dashboard/emails"');
       /** A member's own keys (#219). */
       expect(html).toContain('href="/dashboard/api-keys"');
+      expect(html).not.toContain('href="/dashboard/members"');
       expect(html).not.toContain('href="/dashboard/users"');
-      expect(html).not.toContain('href="/dashboard/invitations"');
     });
 
-    test("an admin's and the owner's pages link to them", async () => {
+    test("an admin's and the owner's pages link to them; Users is the instance owner's (#533)", async () => {
       for (const role of ["admin", "owner"] as const) {
         const html = await home(seedSession({ userId: `usr_${role}`, role }));
         expect(html).toContain('href="/dashboard/api-keys"');
-        expect(html).toContain('href="/dashboard/users"');
-        expect(html).toContain('href="/dashboard/invitations"');
+        expect(html).toContain('href="/dashboard/members"');
+        expect(html.includes('href="/dashboard/users"')).toBe(role === "owner");
       }
     });
 
     test("without the per-request context the admin links are hidden (fail closed)", async () => {
       const html = await (await getWithSession("/dashboard", seedSession())).text();
+      expect(html).not.toContain('href="/dashboard/members"');
       expect(html).not.toContain('href="/dashboard/users"');
     });
   });

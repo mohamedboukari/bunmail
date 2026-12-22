@@ -29,6 +29,24 @@ export function setViewerRole(role: UserRole): void {
   if (store) viewerRoles.set(store, role);
 }
 
+/** Viewers known to own the instance (#533), by request context. */
+const instanceOwners = new WeakSet<object>();
+
+/**
+ * Records that the viewer owns the instance (#533), so the sidebar shows
+ * the Users page. Called by the session guard. No-op outside a context.
+ */
+export function setViewerIsInstanceOwner(isInstanceOwner: boolean): void {
+  const store = getLogContext();
+  if (store && isInstanceOwner) instanceOwners.add(store);
+}
+
+/** True when the viewer is known to own the instance (#533). */
+export function viewerIsInstanceOwner(): boolean {
+  const store = getLogContext();
+  return store !== undefined && instanceOwners.has(store);
+}
+
 /** Viewers known to hold an SSO link (#224), by request context. */
 const viewersWithSsoLink = new WeakSet<object>();
 
@@ -49,7 +67,7 @@ export function viewerHasSsoLink(): boolean {
   return store !== undefined && viewersWithSsoLink.has(store);
 }
 
-/** True when the viewer is known to be an admin or the owner. */
+/** True when the viewer is known to be an admin or owner of its current workspace. */
 export function viewerIsAdmin(): boolean {
   const store = getLogContext();
   const role = store ? viewerRoles.get(store) : undefined;

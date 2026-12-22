@@ -2,6 +2,8 @@ import { describe, test, expect, spyOn, beforeEach, afterEach } from "bun:test";
 import type { Context } from "elysia";
 import {
   adminGuard,
+  instanceGuard,
+  invitationsGuard,
   memberGuard,
   ownerGuard,
   requireAssurance,
@@ -102,6 +104,39 @@ describe("requireRole", () => {
     const c = ctx("admin");
     expect(ownerGuard(c)).toBeDefined();
     expect(c.set.status).toBe(403);
+  });
+});
+
+describe("instanceGuard (#533)", () => {
+  test("lets the instance owner through, whatever its role in the current workspace", () => {
+    const c = ctx("member");
+    c.auth.user.isInstanceOwner = true;
+    expect(instanceGuard(c)).toBeUndefined();
+    expect(c.set.status).toBe(200);
+  });
+
+  test("the owner of a workspace is denied, with a warn line", async () => {
+    const c = ctx("owner");
+    c.auth.user.isInstanceOwner = false;
+    expect(await instanceGuard(c)).toContain("the owner of this BunMail instance");
+    expect(c.set.status).toBe(403);
+    expect(warn).toHaveBeenCalledWith("Dashboard access denied: instance owner only", {
+      userId: "usr_1",
+      role: "owner",
+      method: "POST",
+      path: "/dashboard/api-keys",
+    });
+  });
+});
+
+describe("invitationsGuard (#532)", () => {
+  test("admins of the default workspace only", () => {
+    expect(invitationsGuard(ctx("admin"))).toBeUndefined();
+    expect(invitationsGuard(ctx("member"))).toBeDefined();
+    const elsewhere = ctx("owner");
+    elsewhere.auth.workspaceId = "ws_other";
+    expect(invitationsGuard(elsewhere)).toBeDefined();
+    expect(elsewhere.set.status).toBe(403);
   });
 });
 

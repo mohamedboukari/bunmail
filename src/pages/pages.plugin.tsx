@@ -11,6 +11,7 @@ import { ssoLoginPages } from "./plugins/sso-login.plugin.tsx";
 import { emailPages } from "./plugins/emails.plugin.tsx";
 import { apiKeyPages } from "./plugins/api-keys.plugin.tsx";
 import { invitationPages } from "./plugins/invitations.plugin.tsx";
+import { memberPages } from "./plugins/members.plugin.tsx";
 import { userPages } from "./plugins/users.plugin.tsx";
 import { auditLogPages } from "./plugins/audit-log.plugin.tsx";
 import { domainPages } from "./plugins/domains.plugin.tsx";
@@ -79,13 +80,18 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  * - POST /dashboard/invitations     → invite an address (admin, #217)
  * - POST /dashboard/invitations/:id/revoke → revoke an invitation (admin, #217)
  * - POST /dashboard/invitations/:id/resend → new link, sent again (admin, #217)
- * - GET  /dashboard/users           → every account + allowed actions (admin, #218)
- * - POST /dashboard/users/:id/role  → member <-> admin (owner, checked in the service)
- * - POST /dashboard/users/:id/deactivate → disable + sign out (admin, #218)
- * - POST /dashboard/users/:id/reactivate → enable again (admin, #218)
- * - POST /dashboard/users/:id/remove → delete, confirmed by email (admin, #218)
- * - POST /dashboard/users/:id/transfer → hand ownership to an admin (owner, checked in the service)
- * - POST /dashboard/users/:id/reset-password → one-time reset link, revealed once (admin, #277)
+ * - GET  /dashboard/members         → the current workspace's members + allowed actions (admin, #533)
+ * - POST /dashboard/members/:id/role → to admin or member (owner, checked in the service)
+ * - POST /dashboard/members/:id/owner → another owner, password needed (owner, checked in the service)
+ * - POST /dashboard/members/:id/remove → end that membership, disable its keys here (admin)
+ * - POST /dashboard/members/leave   → end one's own membership (any role)
+ * - GET  /dashboard/users           → every account + allowed actions (instance owner, #218, #533)
+ * - POST /dashboard/users/:id/deactivate → disable + sign out (instance owner)
+ * - POST /dashboard/users/:id/reactivate → enable again (instance owner)
+ * - POST /dashboard/users/:id/remove → delete, confirmed by email (instance owner)
+ * - POST /dashboard/users/:id/transfer → hand the instance over, password needed (instance owner)
+ * - POST /dashboard/users/:id/reset-password → one-time reset link, revealed once (instance owner, #277)
+ * - POST /dashboard/workspaces/:id/owner → name the owner of a workspace without an active one (instance owner)
  * - GET  /dashboard/audit-log       → security-relevant actions, filterable, read-only (admin, #221)
  * - GET  /dashboard/domains         → domains list + add form
  * - POST /dashboard/domains         → add domain (form action)
@@ -99,7 +105,8 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  *                                    filters: emails, emails/trash, emails/tombstones, inbound,
  *                                    inbound/trash, suppressions, audit-log, dmarc-reports,
  *                                    webhooks/:id/deliveries, api-keys, domains, templates,
- *                                    webhooks, users, invitations (admin, rate limited, audited, #430)
+ *                                    webhooks, members, invitations (admin), users (instance
+ *                                    owner), rate limited, audited (#430)
  *
  * Auth (#216): account login with email and password against
  * `user_credentials`, then a server-side session in the `sessions` table
@@ -114,7 +121,7 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  * Roles (#222): the session guard puts the signed-in account on `auth`,
  * and every protected route carries a role check from `guards.tsx` as its
  * own `beforeHandle`: `memberGuard` (any signed-in account), `adminGuard`,
- * `accountsGuard` or `ownerGuard`. A new route needs one of them and an entry in the
+ * `invitationsGuard`, `instanceGuard` or `ownerGuard`. A new route needs one of them and an entry in the
  * route table of `dashboard-route-access.integration.test.ts`.
  *
  * Layout (#291): the routes live in one functional plugin per area under
@@ -176,6 +183,7 @@ export const pagesPlugin = new Elysia({
   .use(emailPages)
   .use(apiKeyPages)
   .use(invitationPages)
+  .use(memberPages)
   .use(userPages)
   .use(auditLogPages)
   .use(domainPages)

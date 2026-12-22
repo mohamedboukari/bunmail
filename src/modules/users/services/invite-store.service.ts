@@ -67,7 +67,8 @@ export function openInvite(): SQL | undefined {
 
 /**
  * Revokes the open (unspent, unrevoked) invitations `inviterId` issued,
- * or only those granting `role` when it is given. Housekeeping for
+ * or only those granting `role` or for `workspaceId` when given (#533: a
+ * role lost in one workspace leaves the others alone). Housekeeping for
  * account management (#218) and a completed password reset (#277):
  * acceptance re-checks the inviter anyway (`inviterStillGrants`).
  *
@@ -76,7 +77,7 @@ export function openInvite(): SQL | undefined {
 export async function revokeInvitesIssuedBy(
   executor: DbExecutor,
   inviterId: string,
-  role?: InviteRole,
+  only: { role?: InviteRole; workspaceId?: string } = {},
 ): Promise<number> {
   const rows = await executor
     .update(userTokens)
@@ -85,7 +86,10 @@ export async function revokeInvitesIssuedBy(
       and(
         openInvite(),
         eq(userTokens.invitedBy, inviterId),
-        role === undefined ? undefined : eq(userTokens.role, role),
+        only.role === undefined ? undefined : eq(userTokens.role, only.role),
+        only.workspaceId === undefined
+          ? undefined
+          : eq(userTokens.workspaceId, only.workspaceId),
       ),
     )
     .returning({ id: userTokens.id });

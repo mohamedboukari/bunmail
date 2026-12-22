@@ -13,7 +13,6 @@ import { users } from "../../src/modules/users/models/user.schema.ts";
 import { bootstrapOwner } from "../../src/modules/users/services/owner.service.ts";
 import { createInvitation } from "../../src/modules/users/services/invite-issue.service.ts";
 import { acceptInvitation } from "../../src/modules/users/services/invite-accept.service.ts";
-import { changeAccountRole } from "../../src/modules/users/services/user-admin.service.ts";
 import { transferOwnership } from "../../src/modules/users/services/user-admin-transfer.service.ts";
 import { findActiveSession } from "../../src/modules/users/services/session.service.ts";
 import type { AttemptLimiter } from "../../src/modules/users/types/user.types.ts";
@@ -101,15 +100,6 @@ describe("an account and its membership are created together (#526)", () => {
 });
 
 describe("a role change reaches the membership (#526)", () => {
-  test("promoting and demoting", async () => {
-    const owner = await seed.owner({ email: "owner@example.com" });
-    const member = await seed.user({ email: "member@example.com" });
-    await changeAccountRole(owner.id, member.id, "admin");
-    expect((await memberships())[member.id]).toEqual(["ws_default:admin"]);
-    await changeAccountRole(owner.id, member.id, "member");
-    expect((await memberships())[member.id]).toEqual(["ws_default:member"]);
-  });
-
   test("transferring ownership changes both accounts", async () => {
     const owner = await seed.owner({ email: "owner@example.com", password: PASSWORD });
     const admin = await seed.user({

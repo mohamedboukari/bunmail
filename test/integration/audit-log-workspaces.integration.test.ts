@@ -21,10 +21,7 @@ import { exportBudgetMap, resetExportSlots } from "../../src/pages/lib/export-li
 import { apiPlugins } from "../../src/modules/api-plugins.ts";
 import { auditEvents } from "../../src/modules/audit/models/audit-event.schema.ts";
 import { recordAuditEvent } from "../../src/modules/audit/services/audit.service.ts";
-import {
-  AUDIT_ACTIONS,
-  isWorkspaceAuditAction,
-} from "../../src/modules/audit/types/audit.types.ts";
+import { AUDIT_ACTIONS } from "../../src/modules/audit/types/audit.types.ts";
 import { truncateAll, seed, db } from "./_helpers.ts";
 
 const dashboard = new Elysia().use(pagesPlugin);
@@ -237,9 +234,10 @@ describe("migration 0052: past events (#528)", () => {
     await runMigration();
 
     const expected: Record<string, string> = { aud_key_b: WS_B, aud_filed: WS_B };
-    const inWorkspace = new Set<string>(AUDIT_ACTIONS.filter(isWorkspaceAuditAction));
+    /** The areas of its day: membership events came later, with `0054` (#533). */
+    const area = /^(api_key|domain|webhook|suppression|export)\./;
     for (const row of before) {
-      row.workspaceId = inWorkspace.has(row.action) ? (expected[row.id] ?? WS_A) : null;
+      row.workspaceId = area.test(row.action) ? (expected[row.id] ?? WS_A) : null;
     }
     /** Everything but the workspace is exactly as recorded. */
     expect(await allRows()).toEqual(before);

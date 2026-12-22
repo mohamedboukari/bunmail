@@ -15,11 +15,14 @@ export type ApiKey = InferSelectModel<typeof apiKeys>;
  * - `revoked`: someone revoked the key (dashboard or REST).
  * - `creator_deactivated`: the user who created it was deactivated.
  * - `creator_removed`: the user who created it was removed.
+ * - `member_removed`: the user who created it left the key's workspace, or
+ *   was removed from it (#533).
  */
 export const API_KEY_DISABLED_REASONS = [
   "revoked",
   "creator_deactivated",
   "creator_removed",
+  "member_removed",
 ] as const;
 
 /** A value of `API_KEY_DISABLED_REASONS`. */

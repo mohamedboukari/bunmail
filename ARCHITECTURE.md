@@ -424,10 +424,11 @@ bunmail/
 │   │   │   │                               passkey-store.service.ts (the stored passkey row, an account's passkeys),
 │   │   │   │                               passkey-registration.service.ts (adding a passkey),
 │   │   │   │                               passkey-assertion.service.ts (assertion check, second login step, passwordless sign-in),
-│   │   │   │                               user-admin.service.ts (role change / deactivate / reactivate / remove / transfer / reset link, owner lock; re-exports the transfer, #387),
+│   │   │   │                               user-admin.service.ts (deactivate / reactivate / remove / transfer / reset link, instance owner only (#533), owner lock; re-exports the transfer, #387),
 │   │   │   │                               user-admin-action.service.ts (the owner-locked action runner: live rows, rules, audit row, log line),
 │   │   │   │                               user-admin-transfer.service.ts (ownership transfer: early checks, throttled password, locked transfer),
 │   │   │   │                               user-admin-policy.service.ts (pure: who may act on whom, which buttons),
+│   │   │   │                               password-check.service.ts (throttled re-check of your own password: transfer, new owners, #533),
 │   │   │   │                               password-reset.service.ts (mint / look up / complete reset links, owner lock, #277),
 │   │   │   │                               password-reset-policy.service.ts (pure: one-hour TTL, URL, #277),
 │   │   │   │                               password-change.service.ts (verify, then replace + sign out everywhere, owner lock, #279),
@@ -490,7 +491,8 @@ bunmail/
 │       │   ├── setup.tsx                 ← Owner setup form + invalid-link page (standalone, #215)
 │       │   ├── invite.tsx                ← Invitation accept form + invalid-link / account-exists pages (standalone, #217)
 │       │   ├── invitations.tsx           ← Invitations: invite form, pending list, one-time link (#217)
-│       │   ├── users.tsx                 ← Users: accounts, role change, deactivate, remove, transfer (#218), reset link (#277)
+│       │   ├── members.tsx               ← Members of the current workspace: roles, owners, removal, leaving (#533)
+│       │   ├── users.tsx                 ← Users (instance owner): accounts, deactivate, remove, transfer (#218), reset link (#277), workspaces without an owner (#533)
 │       │   ├── audit-log.tsx             ← Audit log: security-relevant actions, filters (#221)
 │       │   ├── reset.tsx                 ← Password reset form + invalid-link page (standalone, #277)
 │       │   ├── account-password.tsx      ← Change password form for the signed-in user (#279)
@@ -818,7 +820,7 @@ Indexes: `uq_email_attachments_email_position` unique `(email_id, position)` (al
 | last_used_at | timestamp      | nullable                        |
 | created_at   | timestamp      | NOT NULL, default `now()`       |
 | created_by_user_id | varchar(36) | nullable, FK → users.id `ON DELETE SET NULL`, indexed: the user it belongs to (#219); NULL = the owner |
-| disabled_reason | varchar(20) | nullable, CHECK `revoked` / `creator_deactivated` / `creator_removed`: why an inactive key is inactive (#219) |
+| disabled_reason | varchar(20) | nullable, CHECK `revoked` / `creator_deactivated` / `creator_removed` / `member_removed`: why an inactive key is inactive (#219) |
 
 ### `domains`
 
@@ -1317,14 +1319,19 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 | POST   | /dashboard/invitations             | Invite an address (owner: admin or member; admin: member) | Admin |
 | POST   | /dashboard/invitations/:id/revoke  | Revoke an invitation (roles the actor may grant) | Admin |
 | POST   | /dashboard/invitations/:id/resend  | New link for the same address and role, sent again | Admin |
-| GET    | /dashboard/users                   | Every account with role, status and allowed actions (#218) | Admin |
+| GET    | /dashboard/members                 | Members of the current workspace and allowed actions (#533) | Admin |
+| POST   | /dashboard/members/:id/role        | Make admin or member (owners only, in the service) | Admin |
+| POST   | /dashboard/members/:id/owner       | Make another owner, confirmed by password (owners only, in the service) | Admin |
+| POST   | /dashboard/members/:id/remove      | End the membership (owner: anyone else; admin: members) | Admin |
+| POST   | /dashboard/members/leave           | End your own membership, unless you are the last active owner | Member |
+| GET    | /dashboard/users                   | Every account with its workspaces, status and allowed actions (#218) | Instance owner |
 | GET    | /dashboard/audit-log               | Security-relevant actions, filter by action, actor and outcome; read-only (#221) | Admin |
-| POST   | /dashboard/users/:id/role          | Member to admin or back (owner only, in the service) | Admin |
-| POST   | /dashboard/users/:id/deactivate    | Disable, revoke sessions and open invitations (owner: any non-owner; admin: members) | Admin |
-| POST   | /dashboard/users/:id/reactivate    | Enable again (same rules) | Admin |
-| POST   | /dashboard/users/:id/remove        | Delete, confirmed by the account's email (same rules) | Admin |
-| POST   | /dashboard/users/:id/transfer      | Hand ownership to an active admin, confirmed by password (owner only, in the service) | Admin |
-| POST   | /dashboard/users/:id/reset-password | One-time reset link, shown once to the issuer (same rules as deactivate, active accounts only, #277) | Admin |
+| POST   | /dashboard/users/:id/deactivate    | Disable, revoke sessions and open invitations | Instance owner |
+| POST   | /dashboard/users/:id/reactivate    | Enable again | Instance owner |
+| POST   | /dashboard/users/:id/remove        | Delete, confirmed by the account's email; refused for a workspace's last active owner | Instance owner |
+| POST   | /dashboard/users/:id/transfer      | Hand the instance to an active admin or owner of the default workspace, confirmed by password | Instance owner |
+| POST   | /dashboard/users/:id/reset-password | One-time reset link, shown once to the issuer (active accounts only, #277) | Instance owner |
+| POST   | /dashboard/workspaces/:id/owner    | Name the owner of a workspace without an active one, confirmed by password (#533) | Instance owner |
 | GET    | /dashboard/domains                 | Domains management      | Member |
 | POST   | /dashboard/domains                 | Add domain              | Admin |
 | POST   | /dashboard/domains/:id/delete      | Delete domain           | Admin |
@@ -1368,7 +1375,7 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 
 Dashboard auth is account login (#216): email and password against `user_credentials`, then a server-side session in `sessions` whose opaque token rides in the `bm_session` cookie (only its SHA-256 is stored). Sessions expire after 24 h idle and 7 days at most; the token rotates after 60 s of use, and a replaced token presented after its 30 s grace revokes every session of the user. Logout deletes the row. `POST /dashboard/login` and `/dashboard/logout` require same-origin, and login is brute-force-throttled per client IP (5 failures / 15 min → `429`, #109), see [Rate Limiting](#rate-limiting). The owner account (#215) is claimed through the one-time `/dashboard/setup` link logged on first boot; completing it stores the owner password, deletes the owner's sessions and opens a new one. Every other account arrives by invitation (#217): an admin or the owner invites an address from `/dashboard/invitations`, the accept link is emailed from `SYSTEM_MAIL_FROM` (or shown to the inviter once), and `/dashboard/invite` creates the account and signs it in. A password login also sets the long-lived `bm_device` cookie (#282, 400 days, not a credential, only its SHA-256 stored in `user_devices`); a sign-in from a browser the account has not used in 30 days emails it a "New sign-in to your BunMail account" alert from `SYSTEM_MAIL_FROM` (no links), checked in the background so it never delays the login. Two-factor authentication (#220): an account with a TOTP second factor gets a `pending` session (10 minutes, admitted nowhere) after the password, and an `mfa` session with a new token after a valid code from its authenticator app or one of its ten recovery codes; codes are single-use (the last accepted time step is stored with a compare-and-swap) and every code check has a fixed budget (5 failures per 15 minutes, always on): the login step per account and per client IP, checks inside a session per session (a stolen session cannot lock the account's sign-in, and is revoked when its budget runs out). Turning 2FA on needs the current password; a `password`-level session stops working once its account has 2FA; the account is emailed (no links) when 2FA is turned on or off, recovery codes are replaced, a reset removes it, or its login code budget runs out. `REQUIRE_2FA` (`none` by default, `owner`, `admin`) holds an account it covers on its Two-factor page until it enrols. A completed reset link or `reset-owner` link removes the account's second factor (the lost-phone path). See [docs/dashboard.md](docs/dashboard.md#auth-flow) and [docs/users.md](docs/users.md#sessions-216).
 
-Roles (#222): the session guard (an Elysia `resolve`) exposes the signed-in account to every protected handler as `auth` (`workspaceId` (#526), `user: { id, email, role, highestRole, isInstanceOwner }`, `session: { id, assurance }`; `role` is the one held in that workspace, #532) from its single session lookup, and every protected route carries a role check as its own `beforeHandle` (`memberGuard`, `adminGuard`, `accountsGuard` or `ownerGuard`, `src/pages/guards.tsx`; owner > admin > member). The Auth column above is the minimum role. A role too low gets `403` with a small Forbidden page and a `warn` log line. Account management (#218) adds owner-only and members-only rules inside `user-admin.service.ts`, checked against the live roles under the `bunmail:owner` lock; the sidebar hides admin-only links from members. `test/integration/dashboard-route-access.integration.test.ts` fails on any route missing from its table or carrying the wrong guard. See [docs/dashboard.md](docs/dashboard.md#roles-222).
+Roles (#222): the session guard (an Elysia `resolve`) exposes the signed-in account to every protected handler as `auth` (`workspaceId` (#526), `user: { id, email, role, highestRole, isInstanceOwner }`, `session: { id, assurance }`; `role` is the one held in that workspace, #532) from its single session lookup, and every protected route carries a role check as its own `beforeHandle` (`memberGuard`, `adminGuard`, `invitationsGuard`, `instanceGuard` or `ownerGuard`, `src/pages/guards.tsx`; owner > admin > member). The Auth column above is the minimum role; "Instance owner" is the one account that owns the instance (#533). A role too low gets `403` with a small Forbidden page and a `warn` log line. Members (#533) and account management (#218) add their rules inside `member-admin.service.ts` and `user-admin.service.ts`, checked against the live roles under the `bunmail:owner` lock; the sidebar hides admin-only links from members. `test/integration/dashboard-route-access.integration.test.ts` fails on any route missing from its table or carrying the wrong guard. See [docs/dashboard.md](docs/dashboard.md#roles-222).
 
 ### Health
 

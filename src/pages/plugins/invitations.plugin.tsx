@@ -10,7 +10,7 @@ import type {
 } from "../../modules/users/types/user.types.ts";
 import { InvitationsPage } from "../routes/invitations.tsx";
 import { ForbiddenPage } from "../routes/forbidden.tsx";
-import { accountsGuard } from "../guards.tsx";
+import { invitationsGuard } from "../guards.tsx";
 import * as inviteService from "../../modules/users/services/invite.service.ts";
 import { grantableRoles } from "../../modules/users/services/invite-policy.service.ts";
 import { redirect, setNoStore } from "../lib/responses.ts";
@@ -138,7 +138,7 @@ export function invitationPages(app: GuardedDashboard) {
           );
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: invitationsGuard,
           query: t.Object({
             ...FLASH_QUERY,
             reveal: t.Optional(t.String()),
@@ -173,7 +173,7 @@ export function invitationPages(app: GuardedDashboard) {
           }
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: invitationsGuard,
           body: t.Object({
             email: t.String({ maxLength: 320 }),
             role: t.String({ maxLength: 20 }),
@@ -198,7 +198,7 @@ export function invitationPages(app: GuardedDashboard) {
           return invitationsRedirect(set, "invitation_revoked");
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: invitationsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )
@@ -228,7 +228,7 @@ export function invitationPages(app: GuardedDashboard) {
           }
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: invitationsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )

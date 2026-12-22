@@ -38,6 +38,8 @@ type AccountStatus = "active" | "disabled" | "removed";
 export interface AccountRow extends AccountParty {
   /** Stored (lower-cased) email. PII: log it redacted. */
   email: string;
+  /** The highest role it holds in any workspace (#532). */
+  highestRole: UserRole;
 }
 
 /** What an applied action changed, for its log line. */
@@ -60,8 +62,6 @@ interface AccountChange {
   resetId?: string;
   /** API keys of the target disabled (#219, deactivation and removal). */
   keysDisabled?: number;
-  /** Admin API keys of the target made restricted (#219, demotion to member). */
-  adminKeysDowngraded?: number;
   /** Templates, domains and webhooks moved to the new owner (#219, ownership transfer; keys never move). */
   recordsMoved?: ContentRecordCounts;
   /** When that link expires, ISO 8601. */
@@ -70,12 +70,10 @@ interface AccountChange {
 
 /** Outcome of the locked part of an action. */
 type LockedOutcome =
-  | { ok: true; actorRole: UserRole; change: AccountChange }
-  | { ok: false; reason: AccountRefusal; actorRole?: UserRole; targetRole?: UserRole };
+  { ok: true; change: AccountChange } | { ok: false; reason: AccountRefusal };
 
 /** The log message of each applied action. */
 const APPLIED_MESSAGE: Record<AccountAction, string> = {
-  change_role: "Account role changed",
   deactivate: "Account deactivated",
   reactivate: "Account reactivated",
   remove: "Account removed",
@@ -89,44 +87,46 @@ export function statusOf(account: AccountParty): AccountStatus {
 }
 
 /**
- * The columns the account acted ON is built from. The role is the highest
- * one it holds (#532): the Users page acts on whole accounts, so an admin
- * here never manages an account that is an owner elsewhere. Every role
+ * The columns an account is built from (#533): the instance owner flag
+ * and the role in the default workspace, which decide what may be done,
+ * and the highest role anywhere, for the record of a removal. Every role
  * change runs under the owner lock, taken before these are read.
  */
-export const TARGET_COLUMNS = {
+export const ACCOUNT_COLUMNS = {
   id: users.id,
   email: users.email,
-  role: highestRoleOf(users.id),
+  isInstanceOwner: users.isInstanceOwner,
+  defaultRole: defaultWorkspaceRoleOf(users.id),
+  highestRole: highestRoleOf(users.id),
   disabledAt: users.disabledAt,
 };
 
 /**
- * The columns the ACTING account is built from: its role in the default
- * workspace only (#532). Ranked by its highest role, the owner of another
- * workspace would manage accounts here.
- */
-export const ACTOR_COLUMNS = {
-  ...TARGET_COLUMNS,
-  role: defaultWorkspaceRoleOf(users.id),
-};
-
-/**
  * Builds an `AccountRow` from a selected row; `null` when there is no
- * row, when an actor is not a member of the default workspace, or when the
- * role is unknown (unreachable while `workspace_members_role_check` holds):
- * fail closed, never guess.
+ * row, or when a role is unknown (unreachable while
+ * `workspace_members_role_check` holds): fail closed, never guess.
  */
 export function toAccountRow(
   row:
-    | { id: string; email: string; role: string | null; disabledAt: Date | null }
+    | {
+        id: string;
+        email: string;
+        isInstanceOwner: boolean;
+        defaultRole: string | null;
+        highestRole: string;
+        disabledAt: Date | null;
+      }
     | undefined,
 ): AccountRow | null {
-  if (!row || row.role === null || !isUserRole(row.role)) return null;
+  if (!row || !isUserRole(row.highestRole)) return null;
+  const { defaultRole } = row;
+  if (defaultRole !== null && !isUserRole(defaultRole)) return null;
   return {
     id: row.id,
     email: row.email,
-    role: row.role,
+    isInstanceOwner: row.isInstanceOwner,
+    defaultRole,
+    highestRole: row.highestRole,
     disabled: row.disabledAt !== null,
   };
 }
@@ -135,13 +135,9 @@ export function toAccountRow(
  * Reads one account and locks its row (`FOR NO KEY UPDATE`: blocks other
  * writers of the row, not an invitation insert that references it).
  */
-async function lockAccount(
-  tx: Tx,
-  id: string,
-  columns: typeof ACTOR_COLUMNS | typeof TARGET_COLUMNS,
-): Promise<AccountRow | null> {
+async function lockAccount(tx: Tx, id: string): Promise<AccountRow | null> {
   const [row] = await tx
-    .select(columns)
+    .select(ACCOUNT_COLUMNS)
     .from(users)
     .where(eq(users.id, id))
     .limit(1)
@@ -168,16 +164,6 @@ async function recordAccountAction(
     target: { type: "user" as const, id: target.id, label: target.email },
   };
   switch (action) {
-    case "change_role":
-      await recordAuditEvent(
-        {
-          ...common,
-          action: "user.role.changed",
-          metadata: { from: target.role, to: change.newRole ?? target.role },
-        },
-        tx,
-      );
-      return;
     case "deactivate":
       await recordAuditEvent(
         {
@@ -199,7 +185,7 @@ async function recordAccountAction(
         {
           ...common,
           action: "user.removed",
-          metadata: { role: target.role, keysDisabled: change.keysDisabled ?? 0 },
+          metadata: { role: target.highestRole, keysDisabled: change.keysDisabled ?? 0 },
         },
         tx,
       );
@@ -226,14 +212,14 @@ async function recordAccountAction(
   }
 }
 
-/** Logs a refused action at `warn`: IDs, roles and the reason only. */
+/** Logs a refused action at `warn`: IDs and the reason only. */
 export function logRefusal(
   action: AccountAction,
   actorId: string,
   targetUserId: string,
-  details: { reason: AccountRefusal; actorRole?: UserRole; targetRole?: UserRole },
+  reason: AccountRefusal,
 ): void {
-  logger.warn("Account action refused", { action, actorId, targetUserId, ...details });
+  logger.warn("Account action refused", { action, actorId, targetUserId, reason });
 }
 
 /**
@@ -256,33 +242,27 @@ export async function runAccountAction(
   client: SessionClient,
 ): Promise<AccountActionResult> {
   const outcome = await withOwnerLock(async (tx): Promise<LockedOutcome> => {
-    const actor = await lockAccount(tx, actorId, ACTOR_COLUMNS);
+    const actor = await lockAccount(tx, actorId);
     if (!actor || actor.disabled) return { ok: false, reason: "actor_inactive" };
-    const target = await lockAccount(tx, targetId, TARGET_COLUMNS);
-    if (!target) return { ok: false, reason: "not_found", actorRole: actor.role };
-    const roles = { actorRole: actor.role, targetRole: target.role };
+    const target = await lockAccount(tx, targetId);
+    if (!target) return { ok: false, reason: "not_found" };
 
     const refusal = accountActionRefusal(action, actor, target);
-    if (refusal) return { ok: false, reason: refusal, ...roles };
+    if (refusal) return { ok: false, reason: refusal };
 
     const result = await mutate(tx, actor, target);
-    if (typeof result === "string") return { ok: false, reason: result, ...roles };
+    if (typeof result === "string") return { ok: false, reason: result };
     await recordAccountAction(tx, action, { actor, target, change: result }, client);
-    return { ok: true, actorRole: actor.role, change: result };
+    return { ok: true, change: result };
   });
 
   if (!outcome.ok) {
-    logRefusal(action, actorId, targetId, {
-      reason: outcome.reason,
-      actorRole: outcome.actorRole,
-      targetRole: outcome.targetRole,
-    });
+    logRefusal(action, actorId, targetId, outcome.reason);
     return { ok: false, reason: outcome.reason };
   }
   logger.info(APPLIED_MESSAGE[action], {
     action,
     actorId,
-    actorRole: outcome.actorRole,
     targetUserId: targetId,
     ...outcome.change,
   });

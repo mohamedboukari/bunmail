@@ -8,7 +8,7 @@
  *
  * - statically: a public route never runs the session guard; every other
  *   route runs it and carries exactly the role guard its level names
- *   (`memberGuard`, `adminGuard`, `accountsGuard`, `ownerGuard`), so a
+ *   (`memberGuard`, `adminGuard`, `invitationsGuard`, `instanceGuard`, `ownerGuard`), so a
  *   forgotten wrapper fails even where the behaviour would not show it;
  * - over HTTP, for every protected route: no cookie → 302 to the login
  *   page; a member, an admin and the owner → 403 when their role is too
@@ -40,7 +40,8 @@ import { faviconPlugin } from "../../src/pages/favicon.ts";
 import { withRequestContext } from "../../src/middleware/request-context.ts";
 import { getLogContext } from "../../src/utils/log-context.ts";
 import {
-  accountsGuard,
+  instanceGuard,
+  invitationsGuard,
   adminGuard,
   memberGuard,
   ownerGuard,
@@ -59,8 +60,11 @@ import {
 
 const app = new Elysia().use(pagesPlugin);
 
-/** `accounts`: an admin, in the default workspace only (#532). */
-type Access = "public" | "accounts" | UserRole;
+/**
+ * `invitations`: an admin, in the default workspace only (#532).
+ * `instance`: the instance owner, whatever its role in the workspace (#533).
+ */
+type Access = "public" | "invitations" | "instance" | UserRole;
 
 interface RouteSpec {
   /** `public`: no session. Otherwise the lowest role that may open it. */
@@ -73,6 +77,8 @@ interface RouteSpec {
 }
 
 const DUMMY_ID = "x_route_access";
+/** Ends the caller's membership (#533): the tests give it back afterwards. */
+const LEAVE_PATH = "/dashboard/members/leave";
 const HOOK_URL = "https://93.184.216.34/hook";
 
 /** Every dashboard route, keyed by `METHOD path` exactly as the plugin reports it. */
@@ -188,24 +194,35 @@ const ROUTES: Record<string, RouteSpec> = {
   },
   "POST /dashboard/api-keys/:id/revoke": { access: "member" },
 
-  "GET /dashboard/invitations": { access: "accounts" },
+  "GET /dashboard/invitations": { access: "invitations" },
   "POST /dashboard/invitations": {
-    access: "accounts",
+    access: "invitations",
     body: (caller) => ({ email: `${caller}.invitee@example.com`, role: "member" }),
   },
-  "POST /dashboard/invitations/:id/revoke": { access: "accounts" },
-  "POST /dashboard/invitations/:id/resend": { access: "accounts" },
+  "POST /dashboard/invitations/:id/revoke": { access: "invitations" },
+  "POST /dashboard/invitations/:id/resend": { access: "invitations" },
 
-  /** The role and owner rules are in the service (users-admin integration test). */
-  "GET /dashboard/users": { access: "accounts" },
+  /** Which members an admin or owner may act on is in the service (workspace-members integration test). */
+  "GET /dashboard/members": { access: "admin" },
+  "POST /dashboard/members/:id/role": { access: "admin", body: { role: "member" } },
+  "POST /dashboard/members/:id/owner": { access: "admin", body: { password: "x" } },
+  "POST /dashboard/members/:id/remove": { access: "admin" },
+  /** Any role may leave; the caller is put back after the call (`LEAVE_PATH`). */
+  "POST /dashboard/members/leave": { access: "member" },
+
+  /** The instance owner's (#533); its own rules are in the service (users-admin integration test). */
+  "GET /dashboard/users": { access: "instance" },
+  "POST /dashboard/workspaces/:id/owner": {
+    access: "instance",
+    body: { userId: "x", password: "x" },
+  },
   /** Read-only security history (#221): the owner and admins, never members. */
   "GET /dashboard/audit-log": { access: "admin" },
-  "POST /dashboard/users/:id/role": { access: "accounts", body: { role: "member" } },
-  "POST /dashboard/users/:id/deactivate": { access: "accounts" },
-  "POST /dashboard/users/:id/reactivate": { access: "accounts" },
-  "POST /dashboard/users/:id/remove": { access: "accounts", body: { confirm: "x" } },
-  "POST /dashboard/users/:id/transfer": { access: "accounts", body: { password: "x" } },
-  "POST /dashboard/users/:id/reset-password": { access: "accounts" },
+  "POST /dashboard/users/:id/deactivate": { access: "instance" },
+  "POST /dashboard/users/:id/reactivate": { access: "instance" },
+  "POST /dashboard/users/:id/remove": { access: "instance", body: { confirm: "x" } },
+  "POST /dashboard/users/:id/transfer": { access: "instance", body: { password: "x" } },
+  "POST /dashboard/users/:id/reset-password": { access: "instance" },
 
   "GET /dashboard/domains": { access: "member" },
   "GET /dashboard/domains/:id": { access: "member" },
@@ -294,15 +311,17 @@ const ROUTES: Record<string, RouteSpec> = {
   "GET /dashboard/domains/export.csv": { access: "admin" },
   "GET /dashboard/templates/export.csv": { access: "admin" },
   "GET /dashboard/webhooks/export.csv": { access: "admin" },
-  "GET /dashboard/users/export.csv": { access: "accounts" },
-  "GET /dashboard/invitations/export.csv": { access: "accounts" },
+  "GET /dashboard/members/export.csv": { access: "admin" },
+  "GET /dashboard/users/export.csv": { access: "instance" },
+  "GET /dashboard/invitations/export.csv": { access: "invitations" },
 };
 
 /** The role guard each access level must carry. */
 const GUARD_FOR: Record<Exclude<Access, "public">, unknown> = {
   member: memberGuard,
   admin: adminGuard,
-  accounts: accountsGuard,
+  invitations: invitationsGuard,
+  instance: instanceGuard,
   owner: ownerGuard,
 };
 
@@ -313,7 +332,8 @@ const RANK: Record<Access, number> = {
   public: 0,
   member: 1,
   admin: 2,
-  accounts: 2,
+  invitations: 2,
+  instance: 3,
   owner: 3,
 };
 const ROLES: UserRole[] = ["member", "admin", "owner"];
@@ -441,6 +461,7 @@ describe("Dashboard route table (#222)", () => {
 
       for (const role of ROLES) {
         const response = await call(method, path, tokens[role], bodyFor(role));
+        if (path === LEAVE_PATH) await seed.role(userIds[role], role);
         track(role, response);
         const outcome = `${role}: ${response.status} ${response.headers.get("location") ?? ""}`;
         if (RANK[role] >= RANK[spec.access]) {
@@ -482,9 +503,12 @@ describe("Roles per workspace (#532) over the route table", () => {
           /** A session each: some routes sign the other sessions out. */
           const { token } = await seed.session({ userId: id, workspaceId });
           const { status } = await call(method, path, token, body);
+          if (path === LEAVE_PATH) await seed.role(id, role, workspaceId);
           const allowed =
             RANK[role] >= RANK[spec.access] &&
-            (spec.access !== "accounts" || workspaceId === "ws_default");
+            /** Owning a workspace is not owning the instance (#533). */
+            spec.access !== "instance" &&
+            (spec.access !== "invitations" || workspaceId === "ws_default");
           if (status >= 500 || (status === 403) === allowed) {
             wrong.push(`${key}: ${status}`);
           }
@@ -557,7 +581,7 @@ describe("Role denial (#222)", () => {
   test("a member on an admin route gets the 403 page and a warn line with IDs only", async () => {
     const warn = spyOn(logger, "warn");
     try {
-      const response = await call("GET", "/dashboard/users", tokens.member);
+      const response = await call("GET", "/dashboard/members", tokens.member);
       track("member", response);
       expect(response.status).toBe(403);
       const page = await response.text();
@@ -568,7 +592,7 @@ describe("Role denial (#222)", () => {
         role: "member",
         required: "admin",
         method: "GET",
-        path: "/dashboard/users",
+        path: "/dashboard/members",
       });
     } finally {
       warn.mockRestore();
@@ -578,9 +602,32 @@ describe("Role denial (#222)", () => {
   test("a role change applies on the next request: the role is read with the session", async () => {
     const { id } = await seed.user({ email: "promoted@example.com", role: "member" });
     const { token } = await seed.session({ userId: id });
-    expect((await call("GET", "/dashboard/users", token)).status).toBe(403);
+    expect((await call("GET", "/dashboard/members", token)).status).toBe(403);
     await seed.role(id, "admin");
-    expect((await call("GET", "/dashboard/users", token)).status).toBe(200);
+    expect((await call("GET", "/dashboard/members", token)).status).toBe(200);
+  });
+
+  test("a workspace owner on an instance route gets the 403 page and a warn line (#533)", async () => {
+    const { id } = await seed.user({
+      email: "co-owner@example.com",
+      role: "owner",
+      isInstanceOwner: false,
+    });
+    const { token } = await seed.session({ userId: id });
+    const warn = spyOn(logger, "warn");
+    try {
+      const response = await call("GET", "/dashboard/users", token);
+      expect(response.status).toBe(403);
+      expect(await response.text()).toContain("the owner of this BunMail instance");
+      expect(warn).toHaveBeenCalledWith("Dashboard access denied: instance owner only", {
+        userId: id,
+        role: "owner",
+        method: "GET",
+        path: "/dashboard/users",
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
