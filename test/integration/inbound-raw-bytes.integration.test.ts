@@ -130,6 +130,7 @@ describe("raw message storage (#493)", () => {
 
   test("a row from before the column still reads from its text", async () => {
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id: "inb_legacy",
       fromAddress: "alice@sender.example.net",
       toAddress: `inbox@${DOMAIN}`,
@@ -184,6 +185,7 @@ describe("GET /api/v1/inbound/:id/raw (#513)", () => {
   test("a row from before #493 returns its text as UTF-8 bytes", async () => {
     const text = "From: a@example.org\r\nSubject: legacy\r\n\r\nhello\r\n";
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id: "inb_legacy_raw",
       fromAddress: "a@example.org",
       toAddress: `inbox@${DOMAIN}`,
@@ -199,6 +201,7 @@ describe("GET /api/v1/inbound/:id/raw (#513)", () => {
 
   test("unknown and trashed mail is 404, a restricted key 403", async () => {
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id: "inb_trashed_raw",
       fromAddress: "a@example.org",
       toAddress: `inbox@${DOMAIN}`,

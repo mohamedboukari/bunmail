@@ -151,6 +151,8 @@ export async function startDkimRotation(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.dkim_rotation_started",
         target: { type: "domain", id, label: row.name },
         metadata: { selector },
@@ -285,6 +287,8 @@ export async function completeDkimRotation(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.dkim_rotation_completed",
         target: { type: "domain", id, label: row.name },
         metadata: { selector },
@@ -338,6 +342,8 @@ export async function cancelDkimRotation(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.dkim_rotation_cancelled",
         target: { type: "domain", id, label: row.name },
         metadata: { selector },

@@ -11,7 +11,7 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: parts 1, 2A, 2B and most of 2C.** The tables exist and every existing row is in the default workspace. Part 2 is split in three (#520, #521, #522):
+**Status: parts 1 and 2.** Every query, page, export and audit event is limited to one workspace, and no row can be written without naming its own. Nothing creates a second workspace yet: that comes with part 3. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
 - **2B (#521), done:** the API and background work.
@@ -20,12 +20,12 @@ The epic ships in four parts:
   - **Admin-only events** (`email.received`, `domain.verified`, `domain.verification_failed`) reach only that workspace's admin webhooks.
   - **DMARC reports** go to the reported domain's workspace, else to the one whose address received them, else to the default one.
   - **Rows a key causes** (emails, templates, webhooks, suppressions, tombstones) carry the key's workspace explicitly. A key never changes workspace, so inserts read it from the key (`keyWorkspace(apiKeyId)`).
-- **2C (#522):** the dashboard, in three parts:
+- **2C (#522), done:** the dashboard, in three parts:
   - **#526, done:** every account has a membership, and the session guard puts the account's workspace on `auth.workspaceId`.
   - **#527, done:** every dashboard read, write and export is limited to that workspace. `workspaceId` is a required parameter of the services the dashboard and the REST API share, applied in the query itself. The Users page and invitations stay instance-wide until #516.
-  - **#528:** the audit log by workspace, then the migration that drops the column defaults.
+  - **#528, done:** the audit log by workspace (an admin sees its workspace's events, the owner also the instance's; see [audit-log.md](audit-log.md#who-sees-what-528)), and migration `0051`, which drops the column defaults.
 
-With only the default workspace, an instance behaves exactly as before.
+With only the default workspace, an instance behaves as before, with one difference (#528): admins no longer see sign-ins and account changes in the audit log. Only the owner does.
 
 ## Module layout
 
@@ -66,7 +66,7 @@ Index on `user_id` (the switcher's "which workspaces am I in", #516). A workspac
 
 | Table | Column |
 |---|---|
-| `api_keys`, `domains`, `emails`, `templates`, `suppressions`, `webhooks`, `inbound_emails`, `dmarc_reports`, `email_tombstones` | NOT NULL, FK `workspaces` RESTRICT, default `ws_default` (`workspaceIdColumn()`) |
+| `api_keys`, `domains`, `emails`, `templates`, `suppressions`, `webhooks`, `inbound_emails`, `dmarc_reports`, `email_tombstones` | NOT NULL, FK `workspaces` RESTRICT, no default (`workspaceIdColumn()`) |
 | `audit_events` | nullable (`optionalWorkspaceIdColumn()`): a workspace action has one, an instance action (a sign-in, an account change) none |
 | `user_tokens` | nullable: invitations invite into a workspace; setup and password-reset tokens have none |
 
@@ -89,7 +89,17 @@ Child rows (attachments, events, idempotency keys, webhook deliveries, DMARC rec
 - Makes every existing account a member of the default workspace with the role it has today; `users.role` itself is unchanged until part 3 decides what it becomes.
 - Files every invitation (used and expired ones included) under the default workspace; other tokens and every existing audit event stay null.
 
-The column defaults are deliberate and temporary: no insert path had to change in part 1. Part 2 (#515) drops them, which makes `workspace_id` required on every insert in TypeScript, so each insert site is fixed when it gets scoped and nothing can silently fall into the default workspace.
+The column defaults were temporary: no insert path had to change in part 1.
+
+## Migration `0051` (#528)
+
+- Drops the nine column defaults. `workspace_id` is now required on every insert, in TypeScript and in PostgreSQL, so nothing can silently fall into the default workspace.
+- Adds the index `(workspace_id, occurred_at DESC, id DESC)` on `audit_events`.
+- **Rolling back to 0.14.0 or earlier needs the defaults restored first:** the inserts of those versions name no workspace, so PostgreSQL would refuse them.
+
+## Migration `0052` (#528)
+
+Files the workspace events recorded before #528 under the workspace of the API key that acted, else under the default one, so admins keep their history. The audit log's append-only trigger is off for that one update only, in one transaction. Running it twice changes nothing.
 
 ## Decisions (#508)
 
@@ -101,7 +111,8 @@ The column defaults are deliberate and temporary: no insert path had to change i
 
 ## Tests
 
-- `test/integration/workspaces-schema.integration.test.ts`: the default workspace exists; every owning table's column is NOT NULL with the default and a RESTRICT foreign key; the mixed tables' columns are nullable; the TLS tables have none; a row inserted without a workspace lands in the default one.
+- `test/integration/workspaces-schema.integration.test.ts`: the default workspace exists; every owning table's column is NOT NULL without a default and with a RESTRICT foreign key; the mixed tables' columns are nullable; the TLS tables have none; a row that names no workspace is refused.
 - `test/integration/workspace-memberships.integration.test.ts` (#526): the membership of every created account and changed role, the `403` without one, and migration `0050` on an account that has none.
 - `test/integration/dashboard-workspace-isolation.integration.test.ts` (#527): every dashboard route with an id answers for another workspace's resource exactly as for a missing one; no list, page or export shows it; a new route that is not covered fails.
+- `test/integration/audit-log-workspaces.integration.test.ts` (#528): who sees which audit events, and the workspace stored with each.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

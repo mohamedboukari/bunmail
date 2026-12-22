@@ -42,6 +42,8 @@ import { config } from "../../src/config.ts";
 const app = new Elysia().wrap(withRequestContext).use(html()).use(pagesPlugin);
 
 const PASSWORD = "the account password, long enough";
+/** What the instance owner sees: the default workspace plus instance events. */
+const OWNER_VIEW = { workspaceId: "ws_default", includeInstance: true };
 const originalProxyHops = config.dashboard.trustedProxyHops;
 const originalRetention = config.auditLog.retentionDays;
 
@@ -142,6 +144,7 @@ describe("recordAuditEvent", () => {
     const key = await seed.apiKey({ name: "billing key" });
     const domain = await seed.domain({ name: "mail.example.org" });
     await recordAuditEvent({
+      workspaceId: "ws_default",
       action: "api_key.revoked",
       actor: { type: "user", id: ids.admin },
       ip: "203.0.113.9",
@@ -149,6 +152,7 @@ describe("recordAuditEvent", () => {
       target: { type: "api_key", id: key.id },
     });
     await recordAuditEvent({
+      workspaceId: "ws_default",
       action: "domain.deleted",
       actor: { type: "api_key", id: key.id },
       target: { type: "domain", id: domain.id },
@@ -182,6 +186,7 @@ describe("recordAuditEvent", () => {
     try {
       const metadata = { isAdmin: true, allowedSenders: 0, password: "hunter2" };
       await recordAuditEvent({
+        workspaceId: "ws_default",
         action: "api_key.created",
         actor: { type: "system", label: "test" },
         ip: "unknown",
@@ -411,17 +416,17 @@ describe("a login flood", () => {
 describe("GET /dashboard/audit-log", () => {
   test("the owner and admins see it; a member gets the 403 page and no rows", async () => {
     await recordAuditEvent({
-      action: "auth.login.succeeded",
+      workspaceId: "ws_default",
+      action: "domain.created",
       actor: { type: "user", id: ids.admin },
       ip: "203.0.113.5",
-      metadata: { method: "password" },
     });
     for (const role of ["owner", "admin"] as const) {
       const response = await getPage("/dashboard/audit-log", tokens[role]);
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("no-store");
       const page = await response.text();
-      expect(page).toContain("Signed in");
+      expect(page).toContain("domain.created");
       expect(page).toContain("admin@example.com");
       expect(page).toContain("203.0.113.5");
     }
@@ -453,6 +458,7 @@ describe("GET /dashboard/audit-log", () => {
       metadata: { step: "password", reason: "wrong_password" },
     });
     await recordAuditEvent({
+      workspaceId: "ws_default",
       action: "domain.created",
       actor: { type: "api_key", id: key.id },
       ip: "192.0.2.3",
@@ -487,6 +493,7 @@ describe("GET /dashboard/audit-log", () => {
     const hostile = '<script>alert("x")</script>';
     const agent = '"><img src=x onerror=alert(1)>';
     await recordAuditEvent({
+      workspaceId: "ws_default",
       action: "api_key.created",
       actor: { type: "api_key", id: "key_000000000000000000000001", label: hostile },
       userAgent: agent,
@@ -508,9 +515,9 @@ describe("GET /dashboard/audit-log", () => {
         ip: `192.0.2.${10 + n}`,
       });
     }
-    const first = await listAuditEvents({ page: 1, limit: 2 });
-    const second = await listAuditEvents({ page: 2, limit: 2 });
-    const third = await listAuditEvents({ page: 3, limit: 2 });
+    const first = await listAuditEvents(OWNER_VIEW, { page: 1, limit: 2 });
+    const second = await listAuditEvents(OWNER_VIEW, { page: 2, limit: 2 });
+    const third = await listAuditEvents(OWNER_VIEW, { page: 3, limit: 2 });
     expect(first.total).toBe(5);
     const seen = [...first.data, ...second.data, ...third.data].map((event) => event.id);
     expect(new Set(seen).size).toBe(5);

@@ -84,15 +84,18 @@ beforeEach(async () => {
 
 describe("registering a domain", () => {
   test("stores the name lowercase", async () => {
-    const domain = await createDomain({ name: "  Example.COM " });
+    const domain = await createDomain({
+      workspaceId: "ws_default",
+      name: "  Example.COM ",
+    });
     expect(domain.name).toBe("example.com");
   }, 30_000);
 
   test("refuses the same name in another case with a typed error", async () => {
-    await createDomain({ name: "example.com" });
+    await createDomain({ workspaceId: "ws_default", name: "example.com" });
     let caught: unknown;
     try {
-      await createDomain({ name: "EXAMPLE.com" });
+      await createDomain({ workspaceId: "ws_default", name: "EXAMPLE.com" });
     } catch (error: unknown) {
       caught = error;
     }
@@ -123,17 +126,19 @@ describe("looking a domain up", () => {
 
 describe("normalising and checking a name on create (#406)", () => {
   test("stores the normalised form: no final dot, an IDN as its A-label", async () => {
-    expect((await createDomain({ name: "Example.COM." })).name).toBe("example.com");
-    expect((await createDomain({ name: "bücher.example" })).name).toBe(
-      "xn--bcher-kva.example",
-    );
+    expect(
+      (await createDomain({ workspaceId: "ws_default", name: "Example.COM." })).name,
+    ).toBe("example.com");
+    expect(
+      (await createDomain({ workspaceId: "ws_default", name: "bücher.example" })).name,
+    ).toBe("xn--bcher-kva.example");
   }, 30_000);
 
   test("Example.COM. and example.com are the same domain", async () => {
-    await createDomain({ name: "example.com" });
+    await createDomain({ workspaceId: "ws_default", name: "example.com" });
     let caught: unknown;
     try {
-      await createDomain({ name: "Example.COM." });
+      await createDomain({ workspaceId: "ws_default", name: "Example.COM." });
     } catch (error: unknown) {
       caught = error;
     }
@@ -150,7 +155,7 @@ describe("normalising and checking a name on create (#406)", () => {
     ]) {
       let caught: unknown;
       try {
-        await createDomain({ name });
+        await createDomain({ workspaceId: "ws_default", name });
       } catch (error: unknown) {
         caught = error;
       }

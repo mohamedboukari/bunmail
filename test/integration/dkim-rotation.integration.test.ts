@@ -302,7 +302,11 @@ describe("DKIM selector on create (#250)", () => {
   test("the service refuses a bad selector too (the dashboard path)", async () => {
     let caught: unknown;
     try {
-      await createDomain({ name: "acme.io", dkimSelector: "Not Valid" });
+      await createDomain({
+        workspaceId: "ws_default",
+        name: "acme.io",
+        dkimSelector: "Not Valid",
+      });
     } catch (error) {
       caught = error;
     }

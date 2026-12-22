@@ -1,17 +1,17 @@
 /**
  * Workspaces part 1 (#514) on a real Postgres after migration `0049`: the
  * default workspace exists; every table that owns data has a NOT NULL
- * `workspace_id` that defaults to it and points at `workspaces` with
- * `RESTRICT`; audit events and one-time tokens have a nullable one; the
- * TLS report tables (instance-level) have none; a row inserted without a
- * workspace lands in the default one.
+ * `workspace_id` pointing at `workspaces` with `RESTRICT`; audit events and
+ * one-time tokens have a nullable one; the TLS report tables
+ * (instance-level) have none. Since `0051` (#528) no column has a default,
+ * so a row that names no workspace is refused.
  */
 import { describe, test, expect, beforeEach } from "bun:test";
 import { sql } from "drizzle-orm";
 import { workspaces } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { DEFAULT_WORKSPACE_ID } from "../../src/modules/workspaces/types/workspace.types.ts";
 import { domains } from "../../src/modules/domains/models/domain.schema.ts";
-import { truncateAll, seed, db } from "./_helpers.ts";
+import { truncateAll, db } from "./_helpers.ts";
 
 /** Tables whose every row belongs to exactly one workspace. */
 const OWNING_TABLES = [
@@ -81,15 +81,15 @@ describe("workspaces schema (#514)", () => {
     });
   });
 
-  test("every owning table has a NOT NULL workspace_id defaulting to it, RESTRICT", async () => {
+  test("every owning table has a NOT NULL workspace_id without a default, RESTRICT", async () => {
     const columns = await workspaceColumns();
     const keys = await workspaceForeignKeys();
     for (const table of OWNING_TABLES) {
-      expect({ table, nullable: columns.get(table)?.isNullable }).toEqual({
+      expect({ table, ...columns.get(table) }).toEqual({
         table,
-        nullable: "NO",
+        isNullable: "NO",
+        columnDefault: null,
       });
-      expect(columns.get(table)?.columnDefault).toContain(`'${DEFAULT_WORKSPACE_ID}'`);
       expect({ table, rule: keys.get(table) }).toEqual({
         table,
         rule: "RESTRICT",
@@ -108,9 +108,17 @@ describe("workspaces schema (#514)", () => {
     );
   });
 
-  test("a row inserted without a workspace lands in the default one", async () => {
-    await seed.domain({ name: "workspace-check.example.com" });
-    const [row] = await db.select({ workspaceId: domains.workspaceId }).from(domains);
-    expect(row?.workspaceId).toBe(DEFAULT_WORKSPACE_ID);
+  test("a row that names no workspace is refused (#528)", async () => {
+    /** Raw SQL: the typed insert does not compile without a workspace. */
+    const insert = db.execute(
+      sql`insert into domains (id, name) values ('dom_nows', 'nows.example.com')`,
+    );
+    /** 23502: not_null_violation. */
+    const error: unknown = await insert.then(
+      () => undefined,
+      (e: unknown) => (e instanceof Error ? (e.cause ?? e) : e),
+    );
+    expect(error).toMatchObject({ errno: "23502" });
+    expect(await db.select().from(domains)).toEqual([]);
   });
 });

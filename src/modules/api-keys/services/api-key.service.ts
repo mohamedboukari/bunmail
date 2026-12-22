@@ -14,7 +14,6 @@ import type {
   SetApiKeyAdminResult,
   UpdateApiKeyInput,
 } from "../types/api-key.types.ts";
-import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
 
 /** Roles whose keys may be admin keys (#219). */
 const ADMIN_ROLES = ["admin", "owner"];
@@ -69,7 +68,7 @@ function normaliseAllowedSenders(list: string[] | undefined): string[] {
  * with SHA-256, and stores only the hash. The raw key is returned once
  * in the response: it cannot be retrieved again.
  *
- * Ownership (#219): with an `actor` (the dashboard), the key belongs to
+ * Ownership (#219): with an account as `scope` (the dashboard), the key belongs to
  * that user; without one (REST, seed script), `input.createdByUserId` is
  * recorded (REST: the calling key's creator; null = the owner).
  *
@@ -83,13 +82,14 @@ function normaliseAllowedSenders(list: string[] | undefined): string[] {
  * whatever the form or the session said).
  *
  * @param input - Contains the human-readable name for the key
- * @param actor - The signed-in dashboard account creating the key, if any
+ * @param scope - The dashboard account creating the key, or the workspace it
+ *   is created in (REST, scripts)
  * @returns The created API key row AND the raw key (shown once)
  * @throws ApiKeyCreatorInactiveError when the creator is gone or deactivated
  */
 export async function createApiKey(
   input: CreateApiKeyInput,
-  actor?: KeyActor,
+  scope: KeyScope,
 ): Promise<{ apiKey: ApiKey; rawKey: string }> {
   /** Generate a unique prefixed ID for this key */
   const id = generateId("key");
@@ -97,7 +97,7 @@ export async function createApiKey(
   /** Generate the raw key, its SHA-256 hash, and the display prefix */
   const { raw, hash, prefix } = generateApiKey();
 
-  const createdByUserId = actor ? actor.id : (input.createdByUserId ?? null);
+  const createdByUserId = "id" in scope ? scope.id : (input.createdByUserId ?? null);
   /** Default restricted; only the dashboard (admins, owner) and seed ask for `true` (#130). */
   const requestedAdmin = input.isAdmin ?? false;
 
@@ -111,7 +111,7 @@ export async function createApiKey(
     allowedSenders: normaliseAllowedSenders(input.allowedSenders),
     createdByUserId,
     /** The account's current workspace, or the calling key's over REST (#521). */
-    workspaceId: actor?.workspaceId ?? input.workspaceId ?? DEFAULT_WORKSPACE_ID,
+    workspaceId: scope.workspaceId,
   };
 
   let apiKey: ApiKey | undefined;

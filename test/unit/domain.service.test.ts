@@ -124,7 +124,7 @@ function boundNames(name: string): unknown[] {
 /** The error `createDomain` rejects with, or undefined when it resolves. */
 async function createError(name: string): Promise<unknown> {
   try {
-    await createDomain({ name });
+    await createDomain({ name, workspaceId: "ws_default" });
     return undefined;
   } catch (error: unknown) {
     return error;

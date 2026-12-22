@@ -251,6 +251,7 @@ describe("queue and mailer", () => {
     const { id: apiKeyId } = await seed.apiKey();
     const id = generateId("msg");
     await db.insert(emails).values({
+      workspaceId: "ws_default",
       id,
       apiKeyId,
       fromAddress: "hello@unregistered.test",

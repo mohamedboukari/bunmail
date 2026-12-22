@@ -358,6 +358,20 @@
       "when": 1797950390412,
       "tag": "0050_workspace_memberships_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797952301376,
+      "tag": "0051_workspace_required_audit_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797954184370,
+      "tag": "0052_audit_workspace_backfill",
+      "breakpoints": true
     }
   ]
 }

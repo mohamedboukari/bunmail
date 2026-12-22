@@ -79,6 +79,7 @@ beforeEach(async () => {
   trashedId = "inb_att_trash";
   await db.insert(inboundEmails).values([
     {
+      workspaceId: "ws_default",
       id: liveId,
       fromAddress: "alice@example.org",
       toAddress: "inbox@sandbox.test",
@@ -87,6 +88,7 @@ beforeEach(async () => {
       rawMessage: RAW,
     },
     {
+      workspaceId: "ws_default",
       id: trashedId,
       fromAddress: "alice@example.org",
       toAddress: "inbox@sandbox.test",

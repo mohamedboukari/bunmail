@@ -226,6 +226,7 @@ describe("dashboard reply headers", () => {
   test("a row from before the migration recovers its ids from raw_message, once", async () => {
     const id = `inb_legacy_${crypto.randomUUID().slice(0, 8)}`;
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id,
       fromAddress: "customer@example.org",
       toAddress: "support@acme.test",

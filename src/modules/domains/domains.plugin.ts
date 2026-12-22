@@ -90,7 +90,7 @@ export const domainsPlugin = new Elysia({
         trackClicks: body.trackClicks,
       });
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "domain.created",
         target: { type: "domain", id: domain.id, label: domain.name },
       });
@@ -212,7 +212,13 @@ export const domainsPlugin = new Elysia({
       const fields = Object.keys(body);
       if (fields.length > 0) {
         await recordAuditEvent({
-          ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+          ...restAuditContext({
+            apiKeyId,
+            apiKeyName,
+            apiKeyWorkspaceId,
+            request,
+            server,
+          }),
           action: "domain.updated",
           target: { type: "domain", id: domain.id, label: domain.name },
           metadata: { fields },
@@ -246,7 +252,7 @@ export const domainsPlugin = new Elysia({
         return { success: false, error: "Domain not found" };
       }
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "domain.deleted",
         target: { type: "domain", id: domain.id, label: domain.name },
       });
@@ -285,7 +291,7 @@ export const domainsPlugin = new Elysia({
         apiKeyWorkspaceId,
       );
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "domain.verified",
         target: { type: "domain", id: domain.id, label: domain.name },
         metadata: { spf: result.spf, dkim: result.dkim, dmarc: result.dmarc },
@@ -323,7 +329,7 @@ export const domainsPlugin = new Elysia({
       const domain = await startDkimRotation(
         params.id,
         apiKeyWorkspaceId,
-        restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
       );
       if (!domain) {
         set.status = 404;
@@ -365,7 +371,7 @@ export const domainsPlugin = new Elysia({
       const domain = await completeDkimRotation(
         params.id,
         apiKeyWorkspaceId,
-        restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
       );
       if (!domain) {
         set.status = 404;
@@ -399,7 +405,7 @@ export const domainsPlugin = new Elysia({
       const domain = await cancelDkimRotation(
         params.id,
         apiKeyWorkspaceId,
-        restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
       );
       if (!domain) {
         set.status = 404;
@@ -437,7 +443,7 @@ export const domainsPlugin = new Elysia({
       const domain = await revokeTrackingLinks(
         params.id,
         apiKeyWorkspaceId,
-        restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
       );
       if (!domain) {
         set.status = 404;

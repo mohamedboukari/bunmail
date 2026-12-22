@@ -3,7 +3,7 @@ import { logger } from "../../utils/logger.ts";
 import { adminGuard } from "../guards.tsx";
 import { redirect } from "../lib/responses.ts";
 import { flashUrl } from "../lib/flash.ts";
-import { parseAuditActor } from "../lib/audit.ts";
+import { auditViewerOf, parseAuditActor } from "../lib/audit.ts";
 import { csvExportResponse } from "../lib/csv-export.tsx";
 import {
   isEmailStatus,
@@ -218,7 +218,7 @@ export function exportPages(app: GuardedDashboard) {
           const outcome = isAuditOutcome(query.outcome) ? query.outcome : undefined;
           const actor = parseAuditActor(query.actor);
           return csvExportResponse({
-            source: auditLogExport({ action, actor, outcome }),
+            source: auditLogExport(auditViewerOf(auth), { action, actor, outcome }),
             filters: setFilters({ action, actor, outcome }),
             auth,
             request,

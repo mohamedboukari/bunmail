@@ -96,7 +96,10 @@ describe("POST /dashboard/domains/:id/bimi (#415)", () => {
     txt["default._bimi.acme.io"] =
       "v=BIMI1; l=https://acme.io/logo.svg; a=https://acme.io/vmc.pem";
     txt["_dmarc.acme.io"] = "v=DMARC1; p=reject";
-    const domain = await domainService.createDomain({ name: "acme.io" });
+    const domain = await domainService.createDomain({
+      workspaceId: "ws_default",
+      name: "acme.io",
+    });
     const admin = await signIn("admin");
 
     /** Page load checks nothing. */
@@ -121,7 +124,10 @@ describe("POST /dashboard/domains/:id/bimi (#415)", () => {
 
   test("a member is refused and nothing is checked; a member still sees the result", async () => {
     txt["default._bimi.acme.io"] = "v=BIMI1; l=https://acme.io/logo.svg";
-    const domain = await domainService.createDomain({ name: "acme.io" });
+    const domain = await domainService.createDomain({
+      workspaceId: "ws_default",
+      name: "acme.io",
+    });
     const member = await signIn("member");
     expect((await checkBimi(domain.id, member)).status).toBe(403);
     expect(fetches).toBe(0);
@@ -140,13 +146,19 @@ describe("POST /dashboard/domains/:id/bimi (#415)", () => {
   });
 
   test("a cross-origin POST is refused", async () => {
-    const domain = await domainService.createDomain({ name: "acme.io" });
+    const domain = await domainService.createDomain({
+      workspaceId: "ws_default",
+      name: "acme.io",
+    });
     const admin = await signIn("admin");
     expect((await checkBimi(domain.id, admin, "https://evil.example")).status).toBe(403);
   });
 
   test("no record, an unknown domain, and the throttle", async () => {
-    const domain = await domainService.createDomain({ name: "acme.io" });
+    const domain = await domainService.createDomain({
+      workspaceId: "ws_default",
+      name: "acme.io",
+    });
     const admin = await signIn("admin");
     const missing = await checkBimi(domain.id, admin);
     expect(missing.headers.get("location")).toBe(

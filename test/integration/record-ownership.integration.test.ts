@@ -1037,7 +1037,12 @@ describe("Key creation against the creator's live state (#219)", () => {
         ),
       ).toBeInstanceOf(ApiKeyCreatorInactiveError);
       expect(
-        await errorOf(createApiKey({ name: "late-rest", createdByUserId: ids.member })),
+        await errorOf(
+          createApiKey(
+            { name: "late-rest", createdByUserId: ids.member },
+            { workspaceId: "ws_default" },
+          ),
+        ),
       ).toBeInstanceOf(ApiKeyCreatorInactiveError);
       expect(
         warn.mock.calls.filter(
@@ -1099,6 +1104,7 @@ describe("Member-facing key lists are scoped (#219)", () => {
       .id;
     await db.delete(inboundEmails).where(eq(inboundEmails.id, inboundId));
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id: inboundId,
       fromAddress: "someone@example.org",
       toAddress: "hello@example.com",
