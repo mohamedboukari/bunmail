@@ -1,13 +1,10 @@
 /**
  * Every account belongs to a workspace (#526), on a real Postgres: creating
  * an account or changing its role writes its membership in the same
- * transaction, migration `0050` repairs the accounts and invitations made
- * since `0049`, and an account that belongs to no workspace cannot open
- * the dashboard.
+ * transaction, and an account that belongs to no workspace cannot open the
+ * dashboard.
  */
 import { describe, test, expect, beforeEach } from "bun:test";
-import { join } from "path";
-import { eq, sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
 import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.schema.ts";
@@ -71,7 +68,8 @@ describe("an account and its membership are created together (#526)", () => {
       .from(userTokens);
     expect(invite?.workspaceId).toBe("ws_default");
 
-    /** Moved to another workspace, to prove the invitation decides. */
+    /** Moved to another workspace its inviter owns too, to prove the invitation decides. */
+    await seed.role(owner.id, "owner", WS_B);
     await db.update(userTokens).set({ workspaceId: WS_B });
     const accepted = await acceptInvitation(issued.invitation.token, {
       name: "New",
@@ -156,68 +154,5 @@ describe("the dashboard needs a workspace (#526)", () => {
     const { id } = await seed.user({ email: "ok@example.com", role: "admin" });
     const { token } = await seed.session({ userId: id });
     expect((await get("/dashboard", token)).status).toBe(200);
-  });
-});
-
-describe("migration 0050 (#526)", () => {
-  /** Runs the migration file the way the runner does: split at breakpoints. */
-  async function runMigration(): Promise<void> {
-    const file = join(
-      import.meta.dir,
-      "../../drizzle/0050_workspace_memberships_backfill.sql",
-    );
-    for (const statement of (await Bun.file(file).text()).split(
-      "--> statement-breakpoint",
-    )) {
-      if (statement.trim()) await db.execute(sql.raw(statement));
-    }
-  }
-
-  test("adds missing memberships, fixes stale roles, files invitations; twice is once", async () => {
-    const missing = await seed.user({
-      email: "missing@example.com",
-      role: "admin",
-      workspaceId: null,
-    });
-    const stale = await seed.user({ email: "stale@example.com", role: "member" });
-    await db.update(users).set({ role: "admin" }).where(eq(users.id, stale.id));
-    const elsewhere = await seed.user({ email: "b@example.com", workspaceId: WS_B });
-    const token = {
-      tokenHash: "x",
-      expiresAt: new Date(Date.now() + 86_400_000),
-    };
-    await db.insert(userTokens).values([
-      {
-        ...token,
-        id: "utk_invite",
-        purpose: "invite",
-        email: "i@example.org",
-        role: "member",
-      },
-      {
-        ...token,
-        tokenHash: "y",
-        id: "utk_reset",
-        purpose: "password_reset",
-        userId: stale.id,
-      },
-    ]);
-
-    await runMigration();
-    await runMigration();
-
-    expect(await memberships()).toEqual({
-      [missing.id]: ["ws_default:admin"],
-      [stale.id]: ["ws_default:admin"],
-      [elsewhere.id]: [`${WS_B}:member`],
-    });
-    const tokens = await db
-      .select({ id: userTokens.id, workspaceId: userTokens.workspaceId })
-      .from(userTokens)
-      .orderBy(userTokens.id);
-    expect(tokens).toEqual([
-      { id: "utk_invite", workspaceId: "ws_default" },
-      { id: "utk_reset", workspaceId: null },
-    ]);
   });
 });

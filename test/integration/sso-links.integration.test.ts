@@ -48,9 +48,9 @@ import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
 import { withRequestContext } from "../../src/middleware/request-context.ts";
 import { readSsoFlowCookie } from "../../src/pages/session.ts";
 import { loginAttemptMap } from "../../src/middleware/login-rate-limit.ts";
+import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { userCredentials } from "../../src/modules/users/models/user-credential.schema.ts";
 import { auditEvents } from "../../src/modules/audit/models/audit-event.schema.ts";
-import { users } from "../../src/modules/users/models/user.schema.ts";
 import * as twoFactorAlert from "../../src/modules/users/services/two-factor-alert.service.ts";
 import { clearSsoDiscoveryCache } from "../../src/modules/users/services/sso-discovery.service.ts";
 import { startSsoFlow } from "../../src/modules/users/services/sso.service.ts";
@@ -693,9 +693,9 @@ describe("the owner rule stays true (#224)", () => {
       "must set up a second factor before becoming the owner",
     );
     const [stillAdmin] = await db
-      .select({ role: users.role })
-      .from(users)
-      .where(eq(users.id, admin));
+      .select({ role: workspaceMembers.role })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, admin));
     expect(stillAdmin?.role).toBe("admin");
 
     await addTotp(admin);
@@ -705,9 +705,9 @@ describe("the owner rule stays true (#224)", () => {
     });
     expect(done.status).toBe(302);
     const [owner] = await db
-      .select({ role: users.role })
-      .from(users)
-      .where(eq(users.id, admin));
+      .select({ role: workspaceMembers.role })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, admin));
     expect(owner?.role).toBe("owner");
   });
 

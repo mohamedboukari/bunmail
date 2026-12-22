@@ -101,7 +101,7 @@ export function passkeyAccountPages(app: GuardedDashboard) {
                 required={
                   !factors.totp &&
                   factors.passkeys === 0 &&
-                  twoFactorRequired(config.dashboard.require2fa, auth.user.role)
+                  twoFactorRequired(config.dashboard.require2fa, auth.user.highestRole)
                 }
                 flash={toFlash(query.flash, query.flashN)}
               />

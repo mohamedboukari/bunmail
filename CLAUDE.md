@@ -146,7 +146,7 @@ When adding an endpoint:
 
 When adding a dashboard route (in its area plugin, `src/pages/plugins/<area>.plugin.tsx`):
 1. Put it in the area's functional plugin. A protected area takes `GuardedDashboard` and is mounted in `src/pages/pages.plugin.tsx` after `withSessionGuard`; a new area plugin goes in that list, never before the guard. Shared helpers go in `src/pages/lib/`.
-2. Give it a role guard as its own `beforeHandle` (`memberGuard`, `adminGuard` or `ownerGuard` from `src/pages/guards.tsx`); anything not plainly read-only or everyday sending is `adminGuard`.
+2. Give it a role guard as its own `beforeHandle` (`memberGuard`, `adminGuard`, `accountsGuard` or `ownerGuard` from `src/pages/guards.tsx`); anything not plainly read-only or everyday sending is `adminGuard`.
 3. Add it to the `ROUTES` table in `test/integration/dashboard-route-access.integration.test.ts` (access level, minimal valid body). The test fails on any route missing from the table or carrying a different guard.
 
 When adding a data model:

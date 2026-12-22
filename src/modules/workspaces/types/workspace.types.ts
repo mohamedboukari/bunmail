@@ -9,5 +9,5 @@ export const DEFAULT_WORKSPACE_ID = "ws_default";
 /** `active` workspaces work normally; `suspended` ones are refused sending (#517). */
 export const WORKSPACE_STATUSES = ["active", "suspended"] as const;
 
-/** A member's role inside one workspace (#508); same names as the instance roles. */
+/** A member's role inside one workspace (#508), the only place roles live (#532). */
 export const WORKSPACE_ROLES = ["owner", "admin", "member"] as const;

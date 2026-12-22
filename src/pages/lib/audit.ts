@@ -44,7 +44,7 @@ export function dashboardAudit(
 export function auditViewerOf(auth: DashboardAuth): AuditViewer {
   return {
     workspaceId: auth.workspaceId,
-    includeInstance: auth.user.role === "owner",
+    includeInstance: auth.user.isInstanceOwner,
   };
 }
 

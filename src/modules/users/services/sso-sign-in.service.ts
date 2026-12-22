@@ -12,6 +12,7 @@ import type {
   SsoSignInRefusal,
 } from "../types/sso.types.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
+import { highestRoleOf } from "../../workspaces/services/membership.service.ts";
 import type { AuditActor, AuditTarget } from "../../audit/types/audit.types.ts";
 import { firstFactorAssurance } from "./login.service.ts";
 import { createSession } from "./session.service.ts";
@@ -77,7 +78,7 @@ async function linkedAccount(
       linkId: userCredentials.id,
       userId: users.id,
       email: users.email,
-      role: users.role,
+      role: highestRoleOf(users.id),
       disabledAt: users.disabledAt,
       hasSecondFactor: hasSecondFactor(users.id),
     })

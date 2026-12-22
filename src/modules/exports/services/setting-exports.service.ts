@@ -5,6 +5,7 @@ import { domains } from "../../domains/models/domain.schema.ts";
 import { templates } from "../../templates/models/template.schema.ts";
 import { webhooks } from "../../webhooks/models/webhook.schema.ts";
 import { users } from "../../users/models/user.schema.ts";
+import { highestRoleOf } from "../../workspaces/services/membership.service.ts";
 import { userTokens } from "../../users/models/user-token.schema.ts";
 import { liveInvite } from "../../users/services/invite-store.service.ts";
 import { redactUrl } from "../../../utils/redact.ts";
@@ -312,7 +313,7 @@ export function usersExport(): ExportSource {
           createdAt: users.createdAt,
           email: users.email,
           name: users.name,
-          role: users.role,
+          role: highestRoleOf(users.id),
           disabledAt: users.disabledAt,
           emailVerifiedAt: users.emailVerifiedAt,
           cursorAt: page.cursorAt,

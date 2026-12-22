@@ -13,7 +13,7 @@ import { resolveClientIp, rateLimitBucket } from "../../middleware/login-rate-li
 import { loginBudgetLimiter } from "../lib/password-limiter.ts";
 import { UsersPage } from "../routes/users.tsx";
 import { ForbiddenPage } from "../routes/forbidden.tsx";
-import { adminGuard } from "../guards.tsx";
+import { accountsGuard } from "../guards.tsx";
 import * as userAdminService from "../../modules/users/services/user-admin.service.ts";
 import { redirect, setNoStore } from "../lib/responses.ts";
 import { errorMessage } from "../lib/error-message.ts";
@@ -157,7 +157,7 @@ export function userPages(app: GuardedDashboard) {
           );
         },
         {
-          beforeHandle: adminGuard,
+          beforeHandle: accountsGuard,
           query: t.Object({
             ...FLASH_QUERY,
             reveal: t.Optional(t.String()),
@@ -188,7 +188,7 @@ export function userPages(app: GuardedDashboard) {
           );
         },
         {
-          beforeHandle: adminGuard,
+          beforeHandle: accountsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
           body: t.Object({ role: t.String({ maxLength: 20 }) }),
         },
@@ -211,7 +211,7 @@ export function userPages(app: GuardedDashboard) {
           return answerAccountAction(set, result, "account_deactivated");
         },
         {
-          beforeHandle: adminGuard,
+          beforeHandle: accountsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )
@@ -232,7 +232,7 @@ export function userPages(app: GuardedDashboard) {
           return answerAccountAction(set, result, "account_reactivated");
         },
         {
-          beforeHandle: adminGuard,
+          beforeHandle: accountsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )
@@ -254,7 +254,7 @@ export function userPages(app: GuardedDashboard) {
           return answerAccountAction(set, result, "account_removed");
         },
         {
-          beforeHandle: adminGuard,
+          beforeHandle: accountsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
           body: t.Object({ confirm: t.String({ maxLength: 320 }) }),
         },
@@ -285,7 +285,7 @@ export function userPages(app: GuardedDashboard) {
           return answerAccountAction(set, result, "ownership_transferred");
         },
         {
-          beforeHandle: adminGuard,
+          beforeHandle: accountsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
           body: t.Object({ password: t.String({ maxLength: 1024 }) }),
         },
@@ -319,7 +319,7 @@ export function userPages(app: GuardedDashboard) {
           }
         },
         {
-          beforeHandle: adminGuard,
+          beforeHandle: accountsGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )

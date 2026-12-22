@@ -267,7 +267,7 @@ describe("Boot backfill (#219)", () => {
     const [owner] = await db
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.role, "owner"));
+      .where(eq(users.isInstanceOwner, true));
     const after = await creators();
     for (const id of legacy) expect(after[id]).toBe(owner?.id ?? "missing");
   });

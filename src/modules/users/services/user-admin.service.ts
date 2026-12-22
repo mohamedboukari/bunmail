@@ -30,7 +30,10 @@ import {
   runAccountAction,
   statusOf,
 } from "./user-admin-action.service.ts";
-import { setInstanceRoleMembership } from "../../workspaces/services/membership.service.ts";
+import {
+  highestRoleOf,
+  setDefaultWorkspaceRole,
+} from "../../workspaces/services/membership.service.ts";
 
 /**
  * Account management for the Users page (#218): change a role, deactivate,
@@ -44,7 +47,7 @@ import { setInstanceRoleMembership } from "../../workspaces/services/membership.
  * the other, each against what the previous one committed. Inside it, the
  * actor's and the target's rows are read with `FOR NO KEY UPDATE` and the
  * rules are checked against those LIVE values, never against the role the
- * request's session carried. The single-owner index (`users_single_owner`)
+ * request's session carried. The single-owner index (`users_single_instance_owner`)
  * holds at every statement: a transfer demotes the owner before it
  * promotes the new one.
  *
@@ -103,7 +106,7 @@ export { transferOwnership } from "./user-admin-transfer.service.ts";
 
 /**
  * Every account, oldest first, for the Users page. An unknown stored role
- * (unreachable while `users_role_check` holds) is skipped, never guessed.
+ * (unreachable while `workspace_members_role_check` holds) is skipped, never guessed.
  */
 export async function listAccounts(): Promise<AccountSummary[]> {
   const rows = await withSanitizedErrors(() =>
@@ -112,7 +115,7 @@ export async function listAccounts(): Promise<AccountSummary[]> {
         id: users.id,
         email: users.email,
         name: users.name,
-        role: users.role,
+        role: highestRoleOf(users.id),
         disabledAt: users.disabledAt,
         createdAt: users.createdAt,
       })
@@ -165,9 +168,9 @@ export async function changeAccountRole(
       if (target.role === newRole) return "unchanged";
       await tx
         .update(users)
-        .set({ role: newRole, updatedAt: sql`now()` })
+        .set({ updatedAt: sql`now()` })
         .where(eq(users.id, target.id));
-      await setInstanceRoleMembership(tx, target.id, newRole);
+      await setDefaultWorkspaceRole(tx, target.id, newRole);
       if (newRole !== "member") {
         /**
          * Promotion: the account's open reset links are revoked (#277). One

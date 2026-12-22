@@ -20,6 +20,7 @@ import type {
   UnlinkSsoIdentityResult,
 } from "../types/sso.types.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
+import { highestRoleOf } from "../../workspaces/services/membership.service.ts";
 import { verifyPassword } from "./password.service.ts";
 import { lockLiveSession } from "./session.service.ts";
 import { SSO_CREDENTIAL, ownerNeedsSecondFactor } from "./sso-link-policy.service.ts";
@@ -149,7 +150,10 @@ export async function authorizeSsoLink(
   const [[account], [existing]] = await withSanitizedErrors(() =>
     Promise.all([
       db
-        .select({ role: users.role, hasSecondFactor: hasSecondFactor(users.id) })
+        .select({
+          role: highestRoleOf(users.id),
+          hasSecondFactor: hasSecondFactor(users.id),
+        })
         .from(users)
         .where(eq(users.id, userId)),
       db
@@ -265,11 +269,19 @@ export async function linkSsoIdentity(
   try {
     outcome = await withSanitizedErrors(() =>
       db.transaction(async (tx): Promise<typeof outcome> => {
+        /**
+         * Locked in a statement of its own (#532): the role and the second
+         * factor are subqueries, and a statement that waited for the lock
+         * would still read them as they were before it.
+         */
+        await lockAccountRow(tx, userId);
         const [account] = await tx
-          .select({ role: users.role, hasSecondFactor: hasSecondFactor(users.id) })
+          .select({
+            role: highestRoleOf(users.id),
+            hasSecondFactor: hasSecondFactor(users.id),
+          })
           .from(users)
-          .where(eq(users.id, userId))
-          .for("update");
+          .where(eq(users.id, userId));
         if (!account) return { ok: false, reason: "session_changed" };
         if (!(await lockLiveSession(tx, session.sessionId, userId))) {
           return { ok: false, reason: "session_changed" };

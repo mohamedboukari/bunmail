@@ -62,7 +62,7 @@ export function accountTwoFactorPages(app: ReturnType<typeof accountSessionPages
                 pending={pending}
                 required={
                   !status.enabled &&
-                  twoFactorRequired(config.dashboard.require2fa, auth.user.role)
+                  twoFactorRequired(config.dashboard.require2fa, auth.user.highestRole)
                 }
                 recoveryCodes={recoveryCodes}
                 flash={toFlash(query.flash, query.flashN)}

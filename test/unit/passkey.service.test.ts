@@ -778,11 +778,11 @@ describe("managing", () => {
   });
 
   test("deletePasskey (#224): the owner's last second factor stays while it has an SSO link", async () => {
-    queues.select.push(
-      [{ id: "crd_1" }],
-      [{ secretHash: HASH }],
-      [{ role: "owner", linked: true, othersRemain: false }],
-    );
+    /** The account row is locked in a statement of its own (#532). */
+    const LOCKED = [{ id: USER.userId }];
+    queues.select.push([{ id: "crd_1" }], [{ secretHash: HASH }], LOCKED, [
+      { role: "owner", linked: true, othersRemain: false },
+    ]);
     queues.delete.push([{ name: "Laptop" }]);
     expect(
       await passkeys.deletePasskey(USER.userId, "crd_1", PASSWORD, limiter()),
@@ -806,7 +806,7 @@ describe("managing", () => {
       { role: "owner", linked: false, othersRemain: false },
       { role: "admin", linked: true, othersRemain: false },
     ]) {
-      queues.select.push([{ id: "crd_1" }], [{ secretHash: HASH }], [rule]);
+      queues.select.push([{ id: "crd_1" }], [{ secretHash: HASH }], LOCKED, [rule]);
       queues.delete = [[{ name: "Laptop" }]];
       expect(
         await passkeys.deletePasskey(USER.userId, "crd_1", PASSWORD, limiter()),

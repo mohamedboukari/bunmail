@@ -26,7 +26,11 @@ import {
 } from "./session-policy.service.ts";
 import { hashToken, mintToken } from "./token.service.ts";
 import { liveSession, seconds, slidingExpiry } from "./session-predicates.service.ts";
-import { currentWorkspaceOf } from "../../workspaces/services/membership.service.ts";
+import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
+import {
+  currentWorkspaceOf,
+  highestRoleOf,
+} from "../../workspaces/services/membership.service.ts";
 
 /**
  * Server-side dashboard sessions (#216): the only code outside
@@ -128,7 +132,8 @@ export async function createSession(
  * hash (both indexed), joined to the user. A row only counts when the
  * session has not expired, the user is not disabled, and the assurance is
  * `password` or `mfa`, so a `pending` session (#220) can never open a
- * protected page. The same row carries the account's email and role, the
+ * protected page. The same row carries the account's email, its role in the
+ * workspace the session works in (#532), the
  * session's assurance (#222) and whether the account has a second factor
  * (#220, #223, for the `REQUIRE_2FA` policy) and whether it has an SSO link
  * (#224, for the sidebar), and the workspace the account works in (#526):
@@ -142,9 +147,11 @@ export async function findActiveSession(token: string): Promise<ActiveSession | 
         sessionId: sessions.id,
         userId: sessions.userId,
         email: users.email,
-        role: users.role,
+        role: workspaceMembers.role,
+        highestRole: highestRoleOf(sessions.userId),
+        isInstanceOwner: users.isInstanceOwner,
         assurance: sessions.assurance,
-        workspaceId: currentWorkspaceOf(sessions.userId),
+        workspaceId: workspaceMembers.workspaceId,
         hasSecondFactor: hasSecondFactor(sessions.userId),
         hasSsoLink: hasSsoLink(sessions.userId),
         isCurrent: sql<boolean>`${sessions.tokenHash} = ${tokenHash}`,
@@ -153,6 +160,17 @@ export async function findActiveSession(token: string): Promise<ActiveSession | 
       })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
+      /** Left: an account without a workspace has a session, and the guard's 403 (#526). */
+      .leftJoin(
+        workspaceMembers,
+        and(
+          eq(workspaceMembers.userId, sessions.userId),
+          eq(
+            workspaceMembers.workspaceId,
+            currentWorkspaceOf(sessions.userId, sessions.workspaceId),
+          ),
+        ),
+      )
       .where(
         and(
           or(
@@ -170,12 +188,15 @@ export async function findActiveSession(token: string): Promise<ActiveSession | 
    * Unreachable while the CHECK constraints hold; an unknown role or
    * assurance is treated as no session (fail closed), never as a guess.
    */
-  if (!isUserRole(row.role) || !isSessionAssurance(row.assurance)) return null;
+  if (row.role !== null && !isUserRole(row.role)) return null;
+  if (!isUserRole(row.highestRole) || !isSessionAssurance(row.assurance)) return null;
   return {
     sessionId: row.sessionId,
     userId: row.userId,
     email: row.email,
     role: row.role,
+    highestRole: row.highestRole,
+    isInstanceOwner: row.isInstanceOwner,
     assurance: row.assurance,
     workspaceId: row.workspaceId,
     hasSecondFactor: row.hasSecondFactor,

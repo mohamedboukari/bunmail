@@ -25,6 +25,12 @@ import { hashPassword } from "./password.service.ts";
 import { createSession, revokeAllUserSessions } from "./session.service.ts";
 import { removeSecondFactors, removedAny } from "./two-factor.service.ts";
 import { lockAccountRow, removeSsoLinks } from "./sso-link.service.ts";
+import {
+  highestRoleOf,
+  highestRoleOfId,
+} from "../../workspaces/services/membership.service.ts";
+import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
+import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
 import { locateSession } from "./session-location.service.ts";
 import { sessionIp } from "./session-policy.service.ts";
 import { hashToken, mintToken } from "./token.service.ts";
@@ -79,7 +85,9 @@ function openReset(): SQL | undefined {
  * exists and is enabled, and the issuer's current role manages the
  * target's current role (`grantableRoles`, the same table as the Users
  * page's `canManage`: the owner manages admins and members, an admin
- * members; nobody manages the owner). Literal value lists (code
+ * members; nobody manages the owner). The issuer counts by its role in the
+ * default workspace, the target by its highest role anywhere (#532), as on
+ * the Users page. Literal value lists (code
  * constants). A link whose issuer was deleted (`invited_by` set to NULL),
  * disabled or demoted, or whose account was disabled or promoted beyond
  * the issuer's reach, can no longer be used.
@@ -87,9 +95,9 @@ function openReset(): SQL | undefined {
 function issuerStillManages(): SQL {
   const clauses = USER_ROLES.filter((role) => grantableRoles(role).length > 0).map(
     (role) =>
-      sql`(issuer.role = ${sql.raw(`'${role}'`)} AND target.role IN (${literals(grantableRoles(role))}))`,
+      sql`(issuer_role.role = ${sql.raw(`'${role}'`)} AND target_role.role IN (${literals(grantableRoles(role))}))`,
   );
-  return sql`EXISTS (SELECT 1 FROM ${users} AS issuer, ${users} AS target WHERE issuer.id = ${userTokens.invitedBy} AND target.id = ${userTokens.userId} AND issuer.id <> target.id AND issuer.disabled_at IS NULL AND target.disabled_at IS NULL AND (${sql.join(clauses, sql` OR `)}))`;
+  return sql`EXISTS (SELECT 1 FROM ${users} AS issuer JOIN ${workspaceMembers} AS issuer_role ON issuer_role.user_id = issuer.id AND issuer_role.workspace_id = ${DEFAULT_WORKSPACE_ID}, ${users} AS target, LATERAL (SELECT ${highestRoleOfId(sql`target.id`)} AS role) AS target_role WHERE issuer.id = ${userTokens.invitedBy} AND target.id = ${userTokens.userId} AND issuer.id <> target.id AND issuer.disabled_at IS NULL AND target.disabled_at IS NULL AND (${sql.join(clauses, sql` OR `)}))`;
 }
 
 /**
@@ -120,7 +128,10 @@ function resetLinkMatch(match: ResetLinkMatch): SQL | undefined {
       ? undefined
       : inArray(
           userTokens.userId,
-          db.select({ id: users.id }).from(users).where(eq(users.role, targetRole)),
+          db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(highestRoleOf(users.id), targetRole)),
         ),
   );
 }

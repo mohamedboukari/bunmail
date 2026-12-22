@@ -15,6 +15,7 @@ import { db, seed, sessions, truncateAll } from "./_helpers.ts";
 import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
 import { withRequestContext } from "../../src/middleware/request-context.ts";
 import { users } from "../../src/modules/users/models/user.schema.ts";
+import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { userCredentials } from "../../src/modules/users/models/user-credential.schema.ts";
 import { userTokens } from "../../src/modules/users/models/user-token.schema.ts";
 import {
@@ -125,18 +126,19 @@ function call(
 /** The stored role and status of an account, or `null` when it is gone. */
 async function account(id: string): Promise<{ role: string; disabled: boolean } | null> {
   const [row] = await db
-    .select({ role: users.role, disabledAt: users.disabledAt })
+    .select({ role: workspaceMembers.role, disabledAt: users.disabledAt })
     .from(users)
+    .innerJoin(workspaceMembers, eq(workspaceMembers.userId, users.id))
     .where(eq(users.id, id));
   return row ? { role: row.role, disabled: row.disabledAt !== null } : null;
 }
 
-/** Ids of every account holding the owner role. */
+/** Ids of every account that owns the instance. */
 async function owners(): Promise<string[]> {
   const rows = await db
     .select({ id: users.id })
     .from(users)
-    .where(eq(users.role, "owner"));
+    .where(eq(users.isInstanceOwner, true));
   return rows.map((row) => row.id);
 }
 
@@ -158,6 +160,7 @@ async function insertInvite(
     email: `${id.toLowerCase()}@example.org`,
     purpose: "invite",
     role,
+    workspaceId: "ws_default",
     invitedBy,
     tokenHash: mintToken().hash,
     expiresAt: new Date(Date.now() + 86_400_000),
@@ -182,8 +185,14 @@ function expectRefused(result: AccountActionResult, reason: AccountRefusal): voi
 /** A snapshot of every account's role and status, to prove a refusal changed nothing. */
 async function snapshot(): Promise<string> {
   const rows = await db
-    .select({ id: users.id, role: users.role, disabledAt: users.disabledAt })
+    .select({
+      id: users.id,
+      role: workspaceMembers.role,
+      isInstanceOwner: users.isInstanceOwner,
+      disabledAt: users.disabledAt,
+    })
     .from(users)
+    .innerJoin(workspaceMembers, eq(workspaceMembers.userId, users.id))
     .orderBy(users.id);
   const sessionRows = await db.select({ id: sessions.id }).from(sessions);
   return JSON.stringify({ rows, sessions: sessionRows.length });

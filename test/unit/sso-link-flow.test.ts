@@ -65,6 +65,8 @@ const SESSION: ActiveSession = {
   userId: "usr_1",
   email: "member@example.com",
   role: "member",
+  highestRole: "member",
+  isInstanceOwner: false,
   assurance: "password",
   workspaceId: "ws_default",
   hasSecondFactor: false,
