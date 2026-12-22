@@ -33,6 +33,8 @@ export interface TemplateActor {
   id: string;
   /** The account's role, read with the session on every request. */
   role: UserRole;
+  /** The workspace it works in (#527): it never reaches another one's records. */
+  workspaceId: string;
 }
 
 /**

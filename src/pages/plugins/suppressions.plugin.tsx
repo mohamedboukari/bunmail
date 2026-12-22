@@ -3,7 +3,7 @@ import { SuppressionsPage } from "../routes/suppressions.tsx";
 import { adminGuard, memberGuard } from "../guards.tsx";
 import { parsePagination } from "../pagination.ts";
 import * as apiKeyService from "../../modules/api-keys/services/api-key.service.ts";
-import * as suppressionService from "../../modules/suppressions/services/suppression-unscoped.service.ts";
+import * as suppressionService from "../../modules/suppressions/services/suppression-workspace.service.ts";
 import { recordActorOf } from "../lib/record-ownership.ts";
 import type { GuardedDashboard } from "../lib/session-guard.ts";
 import { dashboardAudit } from "../lib/audit.ts";
@@ -31,7 +31,8 @@ export function suppressionPages(app: GuardedDashboard) {
           const { page, limit } = parsePagination(query, 25);
 
           const [{ data, total }, allKeys] = await Promise.all([
-            suppressionService.listAllSuppressions({
+            suppressionService.listWorkspaceSuppressions({
+              workspaceId: auth.workspaceId,
               page,
               limit,
               email: query.email || undefined,
@@ -88,8 +89,9 @@ export function suppressionPages(app: GuardedDashboard) {
       .post(
         "/suppressions/:id/delete",
         async ({ params, set, auth, request, server }) => {
-          const removed = await suppressionService.deleteSuppressionByIdUnscoped(
+          const removed = await suppressionService.deleteWorkspaceSuppression(
             params.id,
+            auth.workspaceId,
           );
           if (removed) {
             await recordAuditEvent({

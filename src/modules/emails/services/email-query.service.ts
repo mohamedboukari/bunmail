@@ -32,7 +32,14 @@ export async function attachmentsFor(
 export async function findAttachmentForDownload(
   emailId: string,
   position: number,
+  workspaceId: string,
 ): Promise<LoadedAttachment | undefined> {
+  /** Only an email of this workspace (#527): its attachments are asked for by id alone. */
+  const [email] = await db
+    .select({ id: emails.id })
+    .from(emails)
+    .where(and(eq(emails.id, emailId), eq(emails.workspaceId, workspaceId)));
+  if (!email) return undefined;
   const [found] = await attachmentStorage.loadAttachments(db, emailId, position);
   return found;
 }
@@ -162,15 +169,16 @@ export async function listEmails(
 }
 
 /**
- * The WHERE clause of the dashboard's unscoped email list: exclude
- * trashed; optionally filter by status, source, (dashboard-only) the
- * sending API key (#137) and tags (#189). Shared by `listAllEmails` and
+ * The WHERE clause of the dashboard's email list (#527): one workspace's
+ * emails, whichever of its keys sent them; exclude trashed; optionally filter by status, source, (dashboard-only) the
+ * sending API key (#137) and tags (#189). Shared by `listWorkspaceEmails` and
  * the CSV export (#430), so the export follows the page's filters exactly.
  */
-export function allEmailsWhere(
+export function workspaceEmailsWhere(
+  workspaceId: string,
   filters: Omit<ListEmailsFilters, "page" | "limit">,
 ): SQL | undefined {
-  const clauses = [isNull(emails.deletedAt)];
+  const clauses = [eq(emails.workspaceId, workspaceId), isNull(emails.deletedAt)];
   if (filters.status) clauses.push(eq(emails.status, filters.status));
   if (filters.source) clauses.push(eq(emails.source, filters.source));
   if (filters.apiKeyId) clauses.push(eq(emails.apiKeyId, filters.apiKeyId));
@@ -179,22 +187,27 @@ export function allEmailsWhere(
 }
 
 /**
- * Lists all emails without API key scoping: used by the dashboard.
+ * Lists a workspace's emails, across all its API keys: used by the
+ * dashboard (#527). Same as `listEmails` with the workspace as the scope
+ * instead of one key.
  *
- * Same as `listEmails` but doesn't filter by apiKeyId, giving a global
- * view of all emails across all API keys.
- *
+ * @param workspaceId - Only emails of this workspace
  * @param filters - Pagination (page, limit) and optional status filter
  * @returns Object with `data` (email rows) and `total` (count for pagination)
  */
-export async function listAllEmails(
+export async function listWorkspaceEmails(
+  workspaceId: string,
   filters: ListEmailsFilters,
 ): Promise<{ data: Email[]; total: number }> {
   const offset = (filters.page - 1) * filters.limit;
 
-  logger.debug("Listing all emails (unscoped)", { ...loggableFilters(filters), offset });
+  logger.debug("Listing workspace emails", {
+    workspaceId,
+    ...loggableFilters(filters),
+    offset,
+  });
 
-  const conditions = allEmailsWhere(filters);
+  const conditions = workspaceEmailsWhere(workspaceId, filters);
 
   const [data, [countRow]] = await Promise.all([
     db
@@ -213,31 +226,39 @@ export async function listAllEmails(
 
   const total = countRow?.count ?? 0;
 
-  logger.debug("All emails listed", { returned: data.length, total });
+  logger.debug("Workspace emails listed", { returned: data.length, total });
 
   return { data, total };
 }
 
 /**
- * Retrieves a single email by its ID without API key scoping: used by the dashboard.
- *
- * Unlike `getEmailById`, this doesn't check ownership, giving dashboard
- * admins access to any email regardless of which API key sent it.
+ * Retrieves a single email of a workspace, whichever of its API keys sent
+ * it: used by the dashboard (#527). Another workspace's email reads as
+ * missing.
  *
  * @param id - The email ID (e.g. "msg_a1b2c3...")
  * @returns The email row, or undefined if not found
  */
-export async function getEmailByIdUnscoped(id: string): Promise<Email | undefined> {
-  logger.debug("Fetching email by ID (unscoped)", { id });
+export async function getWorkspaceEmail(
+  id: string,
+  workspaceId: string,
+): Promise<Email | undefined> {
+  logger.debug("Fetching workspace email by ID", { id, workspaceId });
 
   /** Excludes trashed rows: dashboard hits separate trash endpoints */
   const [email] = await db
     .select()
     .from(emails)
-    .where(and(eq(emails.id, id), isNull(emails.deletedAt)));
+    .where(
+      and(
+        eq(emails.id, id),
+        eq(emails.workspaceId, workspaceId),
+        isNull(emails.deletedAt),
+      ),
+    );
 
   if (!email) {
-    logger.debug("Email not found (unscoped)", { id });
+    logger.debug("Workspace email not found", { id, workspaceId });
   }
 
   return email;

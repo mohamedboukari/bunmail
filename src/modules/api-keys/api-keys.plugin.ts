@@ -98,7 +98,7 @@ export const apiKeysPlugin = new Elysia({
       logger.info("GET /api/v1/api-keys");
 
       /** An admin key is admin of its own workspace only (#521). */
-      const keys = await apiKeyService.listApiKeys(undefined, apiKeyWorkspaceId);
+      const keys = await apiKeyService.listApiKeys({ workspaceId: apiKeyWorkspaceId });
 
       return {
         success: true,
@@ -136,8 +136,7 @@ export const apiKeysPlugin = new Elysia({
       const apiKey = await apiKeyService.updateApiKey(
         params.id,
         { name: body.name, allowedSenders: body.allowedSenders },
-        undefined,
-        apiKeyWorkspaceId,
+        { workspaceId: apiKeyWorkspaceId },
       );
 
       if (!apiKey) {
@@ -184,11 +183,9 @@ export const apiKeysPlugin = new Elysia({
     async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("DELETE /api/v1/api-keys/:id", { apiKeyId: params.id });
 
-      const apiKey = await apiKeyService.revokeApiKey(
-        params.id,
-        undefined,
-        apiKeyWorkspaceId,
-      );
+      const apiKey = await apiKeyService.revokeApiKey(params.id, {
+        workspaceId: apiKeyWorkspaceId,
+      });
 
       if (!apiKey) {
         set.status = 404;

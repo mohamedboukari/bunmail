@@ -33,8 +33,8 @@ void mock.module("../../src/db/index.ts", () => ({
 }));
 
 const {
-  listDomains,
-  getDomainById,
+  listDomainsInWorkspace,
+  getDomainInWorkspace,
   domainExistsByName,
   deleteDomain,
   getDkimDnsRecord,
@@ -72,16 +72,16 @@ beforeEach(() => {
   deleteResult = [];
 });
 
-describe("listDomains / getDomainById / domainExistsByName / deleteDomain", () => {
-  test("listDomains returns the rows the chain resolves to", async () => {
+describe("listDomainsInWorkspace / getDomainInWorkspace / domainExistsByName / deleteDomain", () => {
+  test("listDomainsInWorkspace returns the rows the chain resolves to", async () => {
     selectResult = [baseDomain, { ...baseDomain, id: "dom_2" }];
-    const list = await listDomains();
+    const list = await listDomainsInWorkspace("ws_default");
     expect(list).toHaveLength(2);
   });
 
-  test("getDomainById returns undefined when no row matches", async () => {
+  test("getDomainInWorkspace returns undefined when no row matches", async () => {
     selectResult = [];
-    expect(await getDomainById("dom_missing")).toBeUndefined();
+    expect(await getDomainInWorkspace("dom_missing", "ws_default")).toBeUndefined();
   });
 
   test("domainExistsByName returns true when a match exists", async () => {
@@ -96,12 +96,12 @@ describe("listDomains / getDomainById / domainExistsByName / deleteDomain", () =
 
   test("deleteDomain returns the deleted row when present", async () => {
     deleteResult = [baseDomain];
-    expect((await deleteDomain("dom_x"))?.id).toBe("dom_x");
+    expect((await deleteDomain("dom_x", "ws_default"))?.id).toBe("dom_x");
   });
 
   test("deleteDomain returns undefined when no row matched", async () => {
     deleteResult = [];
-    expect(await deleteDomain("dom_missing")).toBeUndefined();
+    expect(await deleteDomain("dom_missing", "ws_default")).toBeUndefined();
   });
 });
 

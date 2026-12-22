@@ -18,11 +18,12 @@ import type { Suppression } from "../types/suppression.types.ts";
  * anything with gmail.com" expectation) and the exact `apiKeyId`. Shared
  * with the CSV export (#430), so the export follows the page's filters.
  */
-export function allSuppressionsWhere(filters: {
+export function workspaceSuppressionsWhere(filters: {
+  workspaceId: string;
   email?: string;
   apiKeyId?: string;
 }): SQL | undefined {
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eq(suppressions.workspaceId, filters.workspaceId)];
   if (filters.email) {
     conditions.push(
       sql`${suppressions.email} ILIKE ${"%" + filters.email.toLowerCase() + "%"}`,
@@ -31,16 +32,16 @@ export function allSuppressionsWhere(filters: {
   if (filters.apiKeyId) {
     conditions.push(eq(suppressions.apiKeyId, filters.apiKeyId));
   }
-  return conditions.length > 0 ? and(...conditions) : undefined;
+  return and(...conditions);
 }
 
 /**
- * Paginated list across **all** API keys: admin-scoped view used by
+ * Paginated list across all API keys **of one workspace** (#527), used by
  * `/dashboard/suppressions`. The scoped `listSuppressions` (`suppression.service.ts`) is
  * useless to the dashboard operator: auto-suppressions get filed
  * under whichever key the failing send happened to use, and the
  * operator's Bearer token usually isn't that key. Without this
- * unscoped read, recovering from a bad bounce means SSHing into the
+ * workspace-wide read, recovering from a bad bounce means SSHing into the
  * DB. (#89)
  *
  * Filters:
@@ -50,7 +51,8 @@ export function allSuppressionsWhere(filters: {
  *   - `apiKeyId`: exact match. Lets the operator drill into a single
  *     key's suppressions after spotting them in the global view.
  */
-export async function listAllSuppressions(filters: {
+export async function listWorkspaceSuppressions(filters: {
+  workspaceId: string;
   page: number;
   limit: number;
   email?: string;
@@ -58,9 +60,9 @@ export async function listAllSuppressions(filters: {
 }): Promise<{ data: Suppression[]; total: number }> {
   const offset = (filters.page - 1) * filters.limit;
 
-  logger.debug("Listing all suppressions (unscoped)", { ...filters, offset });
+  logger.debug("Listing workspace suppressions", { ...filters, offset });
 
-  const where = allSuppressionsWhere(filters);
+  const where = workspaceSuppressionsWhere(filters);
 
   const [data, [countRow]] = await Promise.all([
     db
@@ -80,15 +82,18 @@ export async function listAllSuppressions(filters: {
 }
 
 /**
- * Hard delete by ID, no api-key check. The dashboard caller already
- * authenticated against the dashboard session: we trust the operator
- * to delete any suppression they can see. Returns the deleted row
+ * Hard delete by ID, whichever API key of the workspace it belongs to
+ * (#527); another workspace's suppression reads as missing. Returns the deleted row
  * (for logging / serialisation) or `undefined` when nothing matched.
  */
-export async function deleteSuppressionByIdUnscoped(
+export async function deleteWorkspaceSuppression(
   id: string,
+  workspaceId: string,
 ): Promise<Suppression | undefined> {
-  logger.info("Deleting suppression (unscoped)", { id });
-  const [row] = await db.delete(suppressions).where(eq(suppressions.id, id)).returning();
+  logger.info("Deleting suppression", { id, workspaceId });
+  const [row] = await db
+    .delete(suppressions)
+    .where(and(eq(suppressions.id, id), eq(suppressions.workspaceId, workspaceId)))
+    .returning();
   return row;
 }

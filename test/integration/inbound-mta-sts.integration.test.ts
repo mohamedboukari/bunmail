@@ -30,7 +30,7 @@ import type { DomainMtaStsMode } from "../../src/modules/domains/types/domain.ty
 import type { UserRole } from "../../src/modules/users/types/user.types.ts";
 import { checkSenderDomain } from "../../src/modules/emails/services/sender-domain.service.ts";
 import { verifyDomain } from "../../src/modules/domains/services/dns-verification.service.ts";
-import { getDomainById } from "../../src/modules/domains/services/domain.service.ts";
+import { getDomainInWorkspace } from "../../src/modules/domains/services/domain.service.ts";
 import { config } from "../../src/config.ts";
 import { truncateAll, seed, db, domains } from "./_helpers.ts";
 import { installHermeticMtaSts } from "./_dns-stub.ts";
@@ -306,7 +306,7 @@ describe("the inline check of a send", () => {
     expect(row?.checked).not.toBeNull();
     expect(policyHostLookups).toBe(0);
 
-    const domain = await getDomainById(id);
+    const domain = await getDomainInWorkspace(id, "ws_default");
     if (domain === undefined) throw new Error("domain missing");
     const result = await verifyDomain(domain);
     expect(policyHostLookups).toBe(1);

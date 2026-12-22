@@ -162,7 +162,7 @@ describe("stats: bounce rate (#250)", () => {
 
   test("counts bounced rows and computes both rates", async () => {
     await seedTerminal();
-    const stats = await getDashboardStats();
+    const stats = await getDashboardStats("ws_default");
     expect(stats.sentCount).toBe(45);
     expect(stats.failedCount).toBe(3);
     expect(stats.bouncedCount).toBe(2);
@@ -182,7 +182,7 @@ describe("stats: bounce rate (#250)", () => {
   });
 
   test("no bounces: rate 0.0%, no warning", async () => {
-    const stats = await getDashboardStats();
+    const stats = await getDashboardStats("ws_default");
     expect(stats.bouncedCount).toBe(0);
     expect(stats.bounceRate).toBe(0);
     const html = await (await dashboardGet("/dashboard")).text();

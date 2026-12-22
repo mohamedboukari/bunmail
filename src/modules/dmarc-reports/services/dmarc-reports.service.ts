@@ -14,15 +14,13 @@ export async function listDmarcReports(filters: {
   page: number;
   limit: number;
   domain?: string;
-  /** Only this workspace's reports (#521); the REST API always passes it. */
-  workspaceId?: string;
+  /** Only this workspace's reports (#521). */
+  workspaceId: string;
 }): Promise<{ data: DmarcReport[]; total: number }> {
   const offset = (filters.page - 1) * filters.limit;
   const condition = and(
     filters.domain ? eq(dmarcReports.domain, filters.domain) : undefined,
-    filters.workspaceId === undefined
-      ? undefined
-      : eq(dmarcReports.workspaceId, filters.workspaceId),
+    eq(dmarcReports.workspaceId, filters.workspaceId),
   );
 
   const [data, totalRows] = await Promise.all([
@@ -46,32 +44,28 @@ export async function listDmarcReports(filters: {
  * Distinct list of domains that have at least one stored report:
  * drives the dashboard's filter dropdown.
  */
-export async function listReportDomains(): Promise<string[]> {
+export async function listReportDomains(workspaceId: string): Promise<string[]> {
   const rows = await db
     .select({ domain: dmarcReports.domain })
     .from(dmarcReports)
+    .where(eq(dmarcReports.workspaceId, workspaceId))
     .groupBy(dmarcReports.domain)
     .orderBy(dmarcReports.domain);
   return rows.map((r) => r.domain);
 }
 
 /**
- * One report with its records, limited to `workspaceId` when given (#521):
+ * One report of the workspace with its records (#521):
  * another workspace's report reads as missing.
  */
 export async function getDmarcReportById(
   id: string,
-  workspaceId?: string,
+  workspaceId: string,
 ): Promise<{ report: DmarcReport; records: DmarcRecord[] } | undefined> {
   const [report] = await db
     .select()
     .from(dmarcReports)
-    .where(
-      and(
-        eq(dmarcReports.id, id),
-        workspaceId === undefined ? undefined : eq(dmarcReports.workspaceId, workspaceId),
-      ),
-    )
+    .where(and(eq(dmarcReports.id, id), eq(dmarcReports.workspaceId, workspaceId)))
     .limit(1);
   if (!report) return undefined;
 

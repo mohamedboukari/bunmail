@@ -11,7 +11,7 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: part 1 and part 2A.** The tables exist and every existing row is in the default workspace. Part 2 is split in three (#520, #521, #522):
+**Status: parts 1, 2A, 2B and most of 2C.** The tables exist and every existing row is in the default workspace. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
 - **2B (#521), done:** the API and background work.
@@ -21,8 +21,8 @@ The epic ships in four parts:
   - **DMARC reports** go to the reported domain's workspace, else to the one whose address received them, else to the default one.
   - **Rows a key causes** (emails, templates, webhooks, suppressions, tombstones) carry the key's workspace explicitly. A key never changes workspace, so inserts read it from the key (`keyWorkspace(apiKeyId)`).
 - **2C (#522):** the dashboard, in three parts:
-  - **#526, done:** every account has a membership, and the session guard puts the account's workspace on `auth.workspaceId`. Nothing is filtered by it yet.
-  - **#527:** every dashboard read, write and export limited to that workspace.
+  - **#526, done:** every account has a membership, and the session guard puts the account's workspace on `auth.workspaceId`.
+  - **#527, done:** every dashboard read, write and export is limited to that workspace. `workspaceId` is a required parameter of the services the dashboard and the REST API share, applied in the query itself. The Users page and invitations stay instance-wide until #516.
   - **#528:** the audit log by workspace, then the migration that drops the column defaults.
 
 With only the default workspace, an instance behaves exactly as before.
@@ -103,4 +103,5 @@ The column defaults are deliberate and temporary: no insert path had to change i
 
 - `test/integration/workspaces-schema.integration.test.ts`: the default workspace exists; every owning table's column is NOT NULL with the default and a RESTRICT foreign key; the mixed tables' columns are nullable; the TLS tables have none; a row inserted without a workspace lands in the default one.
 - `test/integration/workspace-memberships.integration.test.ts` (#526): the membership of every created account and changed role, the `403` without one, and migration `0050` on an account that has none.
+- `test/integration/dashboard-workspace-isolation.integration.test.ts` (#527): every dashboard route with an id answers for another workspace's resource exactly as for a missing one; no list, page or export shows it; a new route that is not covered fails.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

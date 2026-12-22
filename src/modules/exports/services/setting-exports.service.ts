@@ -54,7 +54,10 @@ const API_KEY_COLUMNS: readonly ExportColumn<ApiKeyExportRow>[] = [
  * manage all keys): `active` the keys in use, `revoked` the revoked keys
  * and the keys disabled with their creator.
  */
-export function apiKeysExport(tab: "active" | "revoked"): ExportSource {
+export function apiKeysExport(
+  workspaceId: string,
+  tab: "active" | "revoked",
+): ExportSource {
   return defineExportSource({
     table: "api-keys",
     order: { at: apiKeys.createdAt, id: apiKeys.id, direction: "desc" },
@@ -75,7 +78,13 @@ export function apiKeysExport(tab: "active" | "revoked"): ExportSource {
           cursorAt: page.cursorAt,
         })
         .from(apiKeys)
-        .where(and(eq(apiKeys.isActive, tab === "active"), page.after))
+        .where(
+          and(
+            eq(apiKeys.workspaceId, workspaceId),
+            eq(apiKeys.isActive, tab === "active"),
+            page.after,
+          ),
+        )
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
@@ -125,7 +134,7 @@ const DOMAIN_COLUMNS: readonly ExportColumn<DomainExportRow>[] = [
 ];
 
 /** Every domain, newest first. */
-export function domainsExport(): ExportSource {
+export function domainsExport(workspaceId: string): ExportSource {
   return defineExportSource({
     table: "domains",
     order: { at: domains.createdAt, id: domains.id, direction: "desc" },
@@ -153,7 +162,7 @@ export function domainsExport(): ExportSource {
           cursorAt: page.cursorAt,
         })
         .from(domains)
-        .where(page.after)
+        .where(and(eq(domains.workspaceId, workspaceId), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
@@ -185,7 +194,7 @@ const TEMPLATE_COLUMNS: readonly ExportColumn<TemplateExportRow>[] = [
 ];
 
 /** Every template, across every API key, newest first. */
-export function templatesExport(): ExportSource {
+export function templatesExport(workspaceId: string): ExportSource {
   return defineExportSource({
     table: "templates",
     order: { at: templates.createdAt, id: templates.id, direction: "desc" },
@@ -204,7 +213,7 @@ export function templatesExport(): ExportSource {
           cursorAt: page.cursorAt,
         })
         .from(templates)
-        .where(page.after)
+        .where(and(eq(templates.workspaceId, workspaceId), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
@@ -241,7 +250,7 @@ const WEBHOOK_COLUMNS: readonly ExportColumn<WebhookExportRow>[] = [
 ];
 
 /** Every webhook, across every API key, newest first. */
-export function webhooksExport(): ExportSource {
+export function webhooksExport(workspaceId: string): ExportSource {
   return defineExportSource({
     table: "webhooks",
     order: { at: webhooks.createdAt, id: webhooks.id, direction: "desc" },
@@ -260,7 +269,7 @@ export function webhooksExport(): ExportSource {
           cursorAt: page.cursorAt,
         })
         .from(webhooks)
-        .where(page.after)
+        .where(and(eq(webhooks.workspaceId, workspaceId), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });

@@ -17,17 +17,18 @@ export function dmarcPages(app: GuardedDashboard) {
        */
       .get(
         "/dmarc-reports",
-        async ({ query }) => {
+        async ({ query, auth }) => {
           const { page, limit } = parsePagination(query);
           const domain = query.domain || undefined;
 
           const { data, total } = await dmarcReportsService.listDmarcReports({
+            workspaceId: auth.workspaceId,
             page,
             limit,
             domain,
           });
 
-          const domains = await dmarcReportsService.listReportDomains();
+          const domains = await dmarcReportsService.listReportDomains(auth.workspaceId);
 
           return (
             <DmarcReportsPage
@@ -53,8 +54,11 @@ export function dmarcPages(app: GuardedDashboard) {
       /** GET /dashboard/dmarc-reports/:id, detail with per-source-IP records. */
       .get(
         "/dmarc-reports/:id",
-        async ({ params, set }) => {
-          const result = await dmarcReportsService.getDmarcReportById(params.id);
+        async ({ params, set, auth }) => {
+          const result = await dmarcReportsService.getDmarcReportById(
+            params.id,
+            auth.workspaceId,
+          );
           if (!result) {
             set.status = 404;
             return "DMARC report not found";

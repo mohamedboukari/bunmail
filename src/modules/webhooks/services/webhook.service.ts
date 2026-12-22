@@ -141,10 +141,12 @@ export async function listWebhooks(
 }
 
 /**
- * Lists all webhooks (unscoped): used by the dashboard.
+ * Lists a workspace's webhooks, across its API keys: used by the dashboard
+ * (#527), which also finds a webhook or a delivery through this list, so
+ * another workspace's is never found.
  */
-export async function listAllWebhooks(): Promise<Webhook[]> {
-  return db.select().from(webhooks);
+export async function listWorkspaceWebhooks(workspaceId: string): Promise<Webhook[]> {
+  return db.select().from(webhooks).where(eq(webhooks.workspaceId, workspaceId));
 }
 
 /**

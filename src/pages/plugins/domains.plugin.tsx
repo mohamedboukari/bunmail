@@ -93,7 +93,7 @@ export function domainPages(app: GuardedDashboard) {
         "/domains",
         async ({ query, auth }) => {
           const [domainList, creators] = await Promise.all([
-            domainService.listDomains(),
+            domainService.listDomainsInWorkspace(auth.workspaceId),
             creatorNames(auth),
           ]);
 
@@ -121,6 +121,8 @@ export function domainPages(app: GuardedDashboard) {
             /** Empty means the default selector (#250). */
             const selector = (body.dkimSelector ?? "").trim();
             const domain = await domainService.createDomain({
+              /** The current workspace owns it (#527). */
+              workspaceId: auth.workspaceId,
               name: body.name,
               createdByUserId: auth.user.id,
               dkimSelector: selector === "" ? undefined : selector,
@@ -176,7 +178,7 @@ export function domainPages(app: GuardedDashboard) {
       .post(
         "/domains/:id/delete",
         async ({ params, set, auth, request, server }) => {
-          const domain = await domainService.deleteDomain(params.id);
+          const domain = await domainService.deleteDomain(params.id, auth.workspaceId);
 
           if (!domain) {
             set.status = 302;
@@ -209,7 +211,10 @@ export function domainPages(app: GuardedDashboard) {
       .post(
         "/domains/:id/verify",
         async ({ params, set, auth, request, server }) => {
-          const domain = await domainService.getDomainById(params.id);
+          const domain = await domainService.getDomainInWorkspace(
+            params.id,
+            auth.workspaceId,
+          );
 
           if (!domain) {
             set.status = 302;
@@ -272,7 +277,12 @@ export function domainPages(app: GuardedDashboard) {
           set.status = 302;
           set.headers["location"] = await dkimRotationStep(
             params.id,
-            () => startDkimRotation(params.id, dashboardAudit(auth, request, server)),
+            () =>
+              startDkimRotation(
+                params.id,
+                auth.workspaceId,
+                dashboardAudit(auth, request, server),
+              ),
             "dkim_rotation_started",
             "dkim_rotation_start_failed",
           );
@@ -300,7 +310,12 @@ export function domainPages(app: GuardedDashboard) {
           }
           set.headers["location"] = await dkimRotationStep(
             params.id,
-            () => completeDkimRotation(params.id, dashboardAudit(auth, request, server)),
+            () =>
+              completeDkimRotation(
+                params.id,
+                auth.workspaceId,
+                dashboardAudit(auth, request, server),
+              ),
             "dkim_rotation_completed",
             "dkim_rotation_complete_failed",
           );
@@ -323,7 +338,12 @@ export function domainPages(app: GuardedDashboard) {
           set.status = 302;
           set.headers["location"] = await dkimRotationStep(
             params.id,
-            () => cancelDkimRotation(params.id, dashboardAudit(auth, request, server)),
+            () =>
+              cancelDkimRotation(
+                params.id,
+                auth.workspaceId,
+                dashboardAudit(auth, request, server),
+              ),
             "dkim_rotation_cancelled",
             "dkim_rotation_cancel_failed",
           );
@@ -352,7 +372,11 @@ export function domainPages(app: GuardedDashboard) {
             return "";
           }
 
-          const updated = await domainService.updateDomainNotifyEmail(params.id, value);
+          const updated = await domainService.updateDomainNotifyEmail(
+            params.id,
+            auth.workspaceId,
+            value,
+          );
 
           if (!updated) {
             set.status = 302;
@@ -401,10 +425,14 @@ export function domainPages(app: GuardedDashboard) {
             return back("domain_unsubscribe_url_invalid");
           }
 
-          const updated = await domainService.updateDomainSettings(params.id, {
-            unsubscribeEmail: email,
-            unsubscribeUrl: url,
-          });
+          const updated = await domainService.updateDomainSettings(
+            params.id,
+            auth.workspaceId,
+            {
+              unsubscribeEmail: email,
+              unsubscribeUrl: url,
+            },
+          );
           if (!updated) {
             set.status = 302;
             set.headers["location"] = flashUrl("/dashboard/domains", "domain_not_found");
@@ -440,10 +468,14 @@ export function domainPages(app: GuardedDashboard) {
         async ({ params, body, set, auth, request, server }) => {
           const trackOpens = body.trackOpens === "true";
           const trackClicks = body.trackClicks === "true";
-          const updated = await domainService.updateDomainSettings(params.id, {
-            trackOpens,
-            trackClicks,
-          });
+          const updated = await domainService.updateDomainSettings(
+            params.id,
+            auth.workspaceId,
+            {
+              trackOpens,
+              trackClicks,
+            },
+          );
           set.status = 302;
           if (!updated) {
             set.headers["location"] = flashUrl("/dashboard/domains", "domain_not_found");
@@ -485,6 +517,7 @@ export function domainPages(app: GuardedDashboard) {
           try {
             const domain = await revokeTrackingLinks(
               params.id,
+              auth.workspaceId,
               dashboardAudit(auth, request, server),
             );
             set.headers["location"] =
@@ -528,7 +561,10 @@ export function domainPages(app: GuardedDashboard) {
       .get(
         "/domains/:id",
         async ({ params, set, query, auth }) => {
-          const domain = await domainService.getDomainById(params.id);
+          const domain = await domainService.getDomainInWorkspace(
+            params.id,
+            auth.workspaceId,
+          );
 
           if (!domain) {
             set.status = 404;

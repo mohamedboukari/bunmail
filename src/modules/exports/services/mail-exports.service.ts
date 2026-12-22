@@ -1,10 +1,10 @@
-import { and, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { emails, type EmailTags } from "../../emails/models/email.schema.ts";
 import { emailTombstones } from "../../emails/models/email-tombstone.schema.ts";
 import { inboundEmails } from "../../inbound/models/inbound-email.schema.ts";
-import { allEmailsWhere } from "../../emails/services/email-query.service.ts";
-import { allTombstonesWhere } from "../../emails/services/tombstone.service.ts";
+import { workspaceEmailsWhere } from "../../emails/services/email-query.service.ts";
+import { workspaceTombstonesWhere } from "../../emails/services/tombstone.service.ts";
 import type { ListEmailsFilters } from "../../emails/types/email.types.ts";
 import { defineExportSource, type KeysetOrder } from "./keyset.ts";
 import type { ExportColumn, ExportSource, KeysetRow } from "../types/export.types.ts";
@@ -127,10 +127,11 @@ const EMAILS_TRASH_ORDER: KeysetOrder = {
 };
 
 /**
- * The emails export: every API key's emails (admins see all), not
+ * The emails export: the workspace's emails, every API key's, not
  * trashed, with the email list's filters (status, source, API key, tags).
  */
 export function emailsExport(
+  workspaceId: string,
   filters: Omit<ListEmailsFilters, "page" | "limit">,
 ): ExportSource {
   return defineExportSource({
@@ -141,14 +142,14 @@ export function emailsExport(
       db
         .select({ ...EMAIL_FIELDS, cursorAt: page.cursorAt })
         .from(emails)
-        .where(and(allEmailsWhere(filters), page.after))
+        .where(and(workspaceEmailsWhere(workspaceId, filters), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
 }
 
 /** The emails trash export: every trashed email, the trash page has no filter. */
-export function emailsTrashExport(): ExportSource {
+export function emailsTrashExport(workspaceId: string): ExportSource {
   return defineExportSource({
     table: "emails-trash",
     order: EMAILS_TRASH_ORDER,
@@ -157,7 +158,13 @@ export function emailsTrashExport(): ExportSource {
       db
         .select({ ...EMAIL_FIELDS, cursorAt: page.cursorAt })
         .from(emails)
-        .where(and(isNotNull(emails.deletedAt), page.after))
+        .where(
+          and(
+            eq(emails.workspaceId, workspaceId),
+            isNotNull(emails.deletedAt),
+            page.after,
+          ),
+        )
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
@@ -193,7 +200,10 @@ const TOMBSTONE_COLUMNS: readonly ExportColumn<TombstoneExportRow>[] = [
 ];
 
 /** The tombstones export, with the page's optional Message-ID filter. */
-export function tombstonesExport(messageId: string | undefined): ExportSource {
+export function tombstonesExport(
+  workspaceId: string,
+  messageId: string | undefined,
+): ExportSource {
   return defineExportSource({
     table: "tombstones",
     order: { at: emailTombstones.purgedAt, id: emailTombstones.id, direction: "desc" },
@@ -214,7 +224,7 @@ export function tombstonesExport(messageId: string | undefined): ExportSource {
           cursorAt: page.cursorAt,
         })
         .from(emailTombstones)
-        .where(and(allTombstonesWhere(messageId), page.after))
+        .where(and(workspaceTombstonesWhere(workspaceId, messageId), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
@@ -270,7 +280,7 @@ const TRASHED_INBOUND_COLUMNS: readonly ExportColumn<InboundExportRow>[] = [
 ];
 
 /** The inbound export: every received email not trashed, newest first (no filter on the page). */
-export function inboundExport(): ExportSource {
+export function inboundExport(workspaceId: string): ExportSource {
   return defineExportSource({
     table: "inbound",
     order: { at: inboundEmails.receivedAt, id: inboundEmails.id, direction: "desc" },
@@ -279,14 +289,20 @@ export function inboundExport(): ExportSource {
       db
         .select({ ...INBOUND_FIELDS, cursorAt: page.cursorAt })
         .from(inboundEmails)
-        .where(and(isNull(inboundEmails.deletedAt), page.after))
+        .where(
+          and(
+            eq(inboundEmails.workspaceId, workspaceId),
+            isNull(inboundEmails.deletedAt),
+            page.after,
+          ),
+        )
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
 }
 
 /** The inbound trash export: every trashed inbound email, most recently trashed first. */
-export function inboundTrashExport(): ExportSource {
+export function inboundTrashExport(workspaceId: string): ExportSource {
   return defineExportSource({
     table: "inbound-trash",
     order: { at: inboundEmails.deletedAt, id: inboundEmails.id, direction: "desc" },
@@ -295,7 +311,13 @@ export function inboundTrashExport(): ExportSource {
       db
         .select({ ...INBOUND_FIELDS, cursorAt: page.cursorAt })
         .from(inboundEmails)
-        .where(and(isNotNull(inboundEmails.deletedAt), page.after))
+        .where(
+          and(
+            eq(inboundEmails.workspaceId, workspaceId),
+            isNotNull(inboundEmails.deletedAt),
+            page.after,
+          ),
+        )
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });

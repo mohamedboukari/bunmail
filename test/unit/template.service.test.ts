@@ -54,9 +54,9 @@ void mock.module("../../src/db/index.ts", () => ({
 const {
   createTemplate,
   listTemplates,
-  listAllTemplates,
+  listWorkspaceTemplates,
   getTemplateById,
-  getTemplateByIdUnscoped,
+  getWorkspaceTemplate,
   updateTemplate,
   deleteTemplate,
 } = await import("../../src/modules/templates/services/template.service.ts");
@@ -99,21 +99,21 @@ describe("createTemplate", () => {
   });
 });
 
-describe("listTemplates / listAllTemplates", () => {
+describe("listTemplates / listWorkspaceTemplates", () => {
   test("listTemplates returns the rows the chain resolves to", async () => {
     fixture.selectResult = [tplFixture, { ...tplFixture, id: "tpl_2" }];
     const list = await listTemplates("key_owner", { page: 1, limit: 100 });
     expect(list.data).toHaveLength(2);
   });
 
-  test("listAllTemplates returns the rows (unscoped)", async () => {
+  test("listWorkspaceTemplates returns the rows (unscoped)", async () => {
     fixture.selectResult = [tplFixture];
-    const list = await listAllTemplates();
+    const list = await listWorkspaceTemplates("ws_default");
     expect(list).toHaveLength(1);
   });
 });
 
-describe("getTemplateById / getTemplateByIdUnscoped", () => {
+describe("getTemplateById / getWorkspaceTemplate", () => {
   test("returns the row when present", async () => {
     fixture.selectResult = [tplFixture];
     const t = await getTemplateById("tpl_test", "key_owner");
@@ -126,9 +126,9 @@ describe("getTemplateById / getTemplateByIdUnscoped", () => {
     expect(t).toBeUndefined();
   });
 
-  test("getTemplateByIdUnscoped behaves the same shape", async () => {
+  test("getWorkspaceTemplate behaves the same shape", async () => {
     fixture.selectResult = [tplFixture];
-    const t = await getTemplateByIdUnscoped("tpl_test");
+    const t = await getWorkspaceTemplate("tpl_test", "ws_default");
     expect(t?.id).toBe("tpl_test");
   });
 });

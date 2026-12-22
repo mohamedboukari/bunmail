@@ -128,9 +128,13 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
     ).rejects.toBeInstanceOf(UnauthorizedSenderError);
 
     /** Add ceo@ → now allowed. */
-    await updateApiKey(apiKey.id, {
-      allowedSenders: ["noreply@example.com", "ceo@example.com"],
-    });
+    await updateApiKey(
+      apiKey.id,
+      {
+        allowedSenders: ["noreply@example.com", "ceo@example.com"],
+      },
+      { workspaceId: "ws_default" },
+    );
     const { email: ok } = await createEmail(
       { from: "ceo@example.com", to: "user@example.org", subject: "2", text: "hello" },
       apiKey.id,
@@ -138,7 +142,11 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
     expect(ok.status).toBe("queued");
 
     /** Remove ceo@ → blocked again. */
-    await updateApiKey(apiKey.id, { allowedSenders: ["noreply@example.com"] });
+    await updateApiKey(
+      apiKey.id,
+      { allowedSenders: ["noreply@example.com"] },
+      { workspaceId: "ws_default" },
+    );
     expect(
       createEmail(
         { from: "ceo@example.com", to: "user@example.org", subject: "3", text: "hello" },

@@ -98,7 +98,7 @@ export function exportPages(app: GuardedDashboard) {
           }
           const filters = { status, source, apiKeyId, tags };
           return csvExportResponse({
-            source: emailsExport(filters),
+            source: emailsExport(auth.workspaceId, filters),
             filters: setFilters({ status, source, apiKeyId, tag }),
             auth,
             request,
@@ -122,7 +122,7 @@ export function exportPages(app: GuardedDashboard) {
         "/emails/trash/export.csv",
         ({ auth, request, server, set }) =>
           csvExportResponse({
-            source: emailsTrashExport(),
+            source: emailsTrashExport(auth.workspaceId),
             filters: [],
             auth,
             request,
@@ -138,7 +138,7 @@ export function exportPages(app: GuardedDashboard) {
         ({ query, auth, request, server, set }) => {
           const messageId = present(query.messageId);
           return csvExportResponse({
-            source: tombstonesExport(messageId),
+            source: tombstonesExport(auth.workspaceId, messageId),
             filters: setFilters({ messageId }),
             auth,
             request,
@@ -157,7 +157,7 @@ export function exportPages(app: GuardedDashboard) {
         "/inbound/export.csv",
         ({ auth, request, server, set }) =>
           csvExportResponse({
-            source: inboundExport(),
+            source: inboundExport(auth.workspaceId),
             filters: [],
             auth,
             request,
@@ -172,7 +172,7 @@ export function exportPages(app: GuardedDashboard) {
         "/inbound/trash/export.csv",
         ({ auth, request, server, set }) =>
           csvExportResponse({
-            source: inboundTrashExport(),
+            source: inboundTrashExport(auth.workspaceId),
             filters: [],
             auth,
             request,
@@ -189,7 +189,11 @@ export function exportPages(app: GuardedDashboard) {
           const email = present(query.email);
           const apiKeyId = present(query.apiKeyId);
           return csvExportResponse({
-            source: suppressionsExport({ email, apiKeyId }),
+            source: suppressionsExport({
+              workspaceId: auth.workspaceId,
+              email,
+              apiKeyId,
+            }),
             filters: setFilters({ email, apiKeyId }),
             auth,
             request,
@@ -238,7 +242,7 @@ export function exportPages(app: GuardedDashboard) {
         ({ query, auth, request, server, set }) => {
           const domain = present(query.domain);
           return csvExportResponse({
-            source: dmarcReportsExport(domain),
+            source: dmarcReportsExport(auth.workspaceId, domain),
             filters: setFilters({ domain }),
             auth,
             request,
@@ -260,7 +264,7 @@ export function exportPages(app: GuardedDashboard) {
       .get(
         "/webhooks/:id/deliveries/export.csv",
         async ({ params, query, auth, request, server, set }) => {
-          const hooks = await webhookService.listAllWebhooks();
+          const hooks = await webhookService.listWorkspaceWebhooks(auth.workspaceId);
           const webhook = hooks.find((h) => h.id === params.id);
           if (!webhook) {
             return redirect(set, flashUrl("/dashboard/webhooks", "webhook_not_found"));
@@ -296,7 +300,7 @@ export function exportPages(app: GuardedDashboard) {
         ({ query, auth, request, server, set }) => {
           const tab = apiKeysTabOf(query.tab);
           return csvExportResponse({
-            source: apiKeysExport(tab),
+            source: apiKeysExport(auth.workspaceId, tab),
             filters: ["tab"],
             auth,
             request,
@@ -312,7 +316,7 @@ export function exportPages(app: GuardedDashboard) {
         "/domains/export.csv",
         ({ auth, request, server, set }) =>
           csvExportResponse({
-            source: domainsExport(),
+            source: domainsExport(auth.workspaceId),
             filters: [],
             auth,
             request,
@@ -327,7 +331,7 @@ export function exportPages(app: GuardedDashboard) {
         "/templates/export.csv",
         ({ auth, request, server, set }) =>
           csvExportResponse({
-            source: templatesExport(),
+            source: templatesExport(auth.workspaceId),
             filters: [],
             auth,
             request,
@@ -342,7 +346,7 @@ export function exportPages(app: GuardedDashboard) {
         "/webhooks/export.csv",
         ({ auth, request, server, set }) =>
           csvExportResponse({
-            source: webhooksExport(),
+            source: webhooksExport(auth.workspaceId),
             filters: [],
             auth,
             request,

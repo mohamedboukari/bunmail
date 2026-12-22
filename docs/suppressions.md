@@ -33,7 +33,7 @@ src/modules/suppressions/
 ├── errors.ts                       ← SuppressedRecipientError (422 RECIPIENT_SUPPRESSED)
 ├── services/
 │   ├── suppression.service.ts      ← Send gate (isSuppressed), CRUD, addFromBounce / addFromUnsubscribe / addFromComplaint
-│   ├── suppression-unscoped.service.ts ← Dashboard-only reads and deletes across every key (#89)
+│   ├── suppression-workspace.service.ts ← Dashboard-only reads and deletes across the workspace's keys (#89, #527)
 │   ├── unsubscribe-token.ts        ← Per-recipient unsubscribe token: HMAC mint, parse, verify (#249)
 │   └── unsubscribe.service.ts      ← Verify a token against its email, suppress, fire email.unsubscribed (#249)
 ├── dtos/
@@ -112,16 +112,16 @@ The API surface is per-key, but auto-suppressions are filed under whichever key 
 
 The page renders the owning key's name + truncated id beside each row so the operator can see which key trapped the recipient. The `/dashboard/send` page now has an explicit "Sending as" key picker so future auto-suppressions get filed under a key the operator chose, not whichever happened to be first in the list.
 
-Underneath these are two new service methods that mirror the unscoped pattern used elsewhere in the codebase:
+Underneath these are two new service methods that mirror the workspace-wide pattern used elsewhere in the codebase:
 
 ```ts
 import {
-  listAllSuppressions,
-  deleteSuppressionByIdUnscoped,
-} from "src/modules/suppressions/services/suppression-unscoped.service.ts";
+  listWorkspaceSuppressions,
+  deleteWorkspaceSuppression,
+} from "src/modules/suppressions/services/suppression-workspace.service.ts";
 ```
 
-Both ignore `apiKeyId` and trust the dashboard session for authorisation, the same way the unscoped emails/domains/etc. variants do.
+Both reach every API key **of one workspace**: `workspaceId` is required (#527), the dashboard passes the session's (`auth.workspaceId`), and another workspace's suppression reads as missing.
 
 ## Behaviour at `POST /api/v1/emails/send`
 

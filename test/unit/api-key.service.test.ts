@@ -60,7 +60,7 @@ describe("createApiKey", () => {
 describe("listApiKeys", () => {
   test("returns the rows the chain resolves to", async () => {
     selectResult = [baseKey, { ...baseKey, id: "key_2" }];
-    const list = await listApiKeys();
+    const list = await listApiKeys({ workspaceId: "ws_default" });
     expect(list).toHaveLength(2);
   });
 });
@@ -68,13 +68,15 @@ describe("listApiKeys", () => {
 describe("revokeApiKey", () => {
   test("returns the row with isActive=false on success", async () => {
     updateResult = [{ ...baseKey, isActive: false }];
-    const result = await revokeApiKey("key_x");
+    const result = await revokeApiKey("key_x", { workspaceId: "ws_default" });
     expect(result?.isActive).toBe(false);
   });
 
   test("returns undefined when the key doesn't exist", async () => {
     updateResult = [];
-    expect(await revokeApiKey("key_missing")).toBeUndefined();
+    expect(
+      await revokeApiKey("key_missing", { workspaceId: "ws_default" }),
+    ).toBeUndefined();
   });
 });
 
