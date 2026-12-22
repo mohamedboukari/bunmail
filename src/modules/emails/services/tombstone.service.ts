@@ -183,23 +183,32 @@ export async function getTombstoneById(opts: {
 }
 
 /**
- * The WHERE clause of the dashboard's tombstone list: the optional
+ * The WHERE clause of the dashboard's tombstone list: one workspace's
+ * (#527), and the optional
  * Message-ID filter, matched with and without its angle brackets. Shared
  * with the CSV export (#430).
  */
-export function allTombstonesWhere(messageId: string | undefined): SQL | undefined {
-  if (!messageId) return undefined;
+export function workspaceTombstonesWhere(
+  workspaceId: string,
+  messageId: string | undefined,
+): SQL | undefined {
+  const owned = eq(emailTombstones.workspaceId, workspaceId);
+  if (!messageId) return owned;
   const unwrapped = messageId.replace(/^<|>$/g, "");
-  return sql`(${emailTombstones.messageId} = ${`<${unwrapped}>`} OR ${emailTombstones.messageId} = ${unwrapped})`;
+  return and(
+    owned,
+    sql`(${emailTombstones.messageId} = ${`<${unwrapped}>`} OR ${emailTombstones.messageId} = ${unwrapped})`,
+  );
 }
 
-/** Dashboard read: unscoped (admin sees all api keys). */
-export async function listAllTombstones(opts: {
+/** Dashboard read: the workspace's tombstones, across its API keys (#527). */
+export async function listWorkspaceTombstones(opts: {
+  workspaceId: string;
   messageId?: string;
   page: number;
   limit: number;
 }): Promise<{ data: EmailTombstone[]; total: number }> {
-  const condition = allTombstonesWhere(opts.messageId);
+  const condition = workspaceTombstonesWhere(opts.workspaceId, opts.messageId);
   const offset = (opts.page - 1) * opts.limit;
 
   const [data, totalRows] = await Promise.all([

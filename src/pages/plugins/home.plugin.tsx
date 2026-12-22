@@ -17,7 +17,7 @@ export function homePages(app: GuardedDashboard) {
       .get(
         "/",
         async ({ auth }) => {
-          const stats = await statsService.getDashboardStats();
+          const stats = await statsService.getDashboardStats(auth.workspaceId);
           const isAdmin = roleAtLeast(auth.user.role, "admin");
           return (
             <HomePage

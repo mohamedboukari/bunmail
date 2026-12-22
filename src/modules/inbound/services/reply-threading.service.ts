@@ -185,15 +185,17 @@ async function recoverThreading(inbound: InboundEmail): Promise<StoredThreading>
  * The `In-Reply-To` and `References` headers of a dashboard reply to the
  * inbound email `inboundId` (live or trashed), computed from its stored
  * ids, or recovered once from its raw message when the columns are empty.
- * `undefined` when the email is gone or has no valid Message-ID: the reply
+ * `undefined` when the email is gone, belongs to another workspace (#527:
+ * the id comes from the submitted form) or has no valid Message-ID: the reply
  * is then sent without threading headers.
  */
 export async function replyHeadersForInbound(
   inboundId: string,
+  workspaceId: string,
 ): Promise<ReplyThreadingHeaders | undefined> {
   const inbound =
-    (await getInboundEmailById(inboundId)) ??
-    (await getTrashedInboundEmailById(inboundId));
+    (await getInboundEmailById(inboundId, workspaceId)) ??
+    (await getTrashedInboundEmailById(inboundId, workspaceId));
   if (!inbound) {
     logger.warn("Reply threading skipped: inbound email not found", { inboundId });
     return undefined;

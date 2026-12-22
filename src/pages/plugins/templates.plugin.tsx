@@ -23,7 +23,7 @@ export function templatePages(app: GuardedDashboard) {
         "/templates",
         async ({ query, auth }) => {
           const [list, creators] = await Promise.all([
-            templateService.listAllTemplates(),
+            templateService.listWorkspaceTemplates(auth.workspaceId),
             creatorNames(auth),
           ]);
           const flash = toFlash(query.flash, query.flashN);
@@ -112,7 +112,10 @@ export function templatePages(app: GuardedDashboard) {
       .get(
         "/templates/:id",
         async ({ params, set, query, auth }) => {
-          const template = await templateService.getTemplateByIdUnscoped(params.id);
+          const template = await templateService.getWorkspaceTemplate(
+            params.id,
+            auth.workspaceId,
+          );
           if (!template) {
             set.status = 404;
             return "Template not found";

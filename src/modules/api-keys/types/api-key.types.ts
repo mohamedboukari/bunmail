@@ -36,7 +36,17 @@ export interface KeyActor {
   id: string;
   /** The account's role, read with the session on every request. */
   role: UserRole;
+  /** The workspace it works in (#527): it never reaches another one's records. */
+  workspaceId: string;
 }
+
+/**
+ * Whose keys a call may see and change (#527): a dashboard account (its
+ * workspace's keys, a member only its own), or a whole workspace (the REST
+ * management plane, admin keys only). Always one of the two, so no caller
+ * can reach every workspace by leaving it out.
+ */
+export type KeyScope = KeyActor | { workspaceId: string };
 
 /**
  * Input required to create a new API key.
@@ -71,7 +81,8 @@ export interface CreateApiKeyInput {
 
   /**
    * The workspace the key belongs to (#521): the calling key's over REST.
-   * Omitted means the default workspace, until the dashboard is scoped (#522).
+   * Ignored with an actor, whose workspace is used (#527); omitted without
+   * one means the default workspace.
    */
   workspaceId?: string;
 }

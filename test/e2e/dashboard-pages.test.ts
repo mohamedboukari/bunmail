@@ -381,6 +381,7 @@ describe("Dashboard E2E: pages behind a session", () => {
       expect(listApiKeys.mock.calls[0]?.[0]).toEqual({
         id: "usr_member",
         role: "member",
+        workspaceId: "ws_default",
       });
       const html = await response.text();
       expect(html).toContain("The keys you created");
@@ -402,8 +403,8 @@ describe("Dashboard E2E: pages behind a session", () => {
       );
       const actors = listApiKeys.mock.calls.map((call) => call[0]);
       expect(actors).toEqual([
-        { id: "usr_member", role: "member" },
-        { id: "usr_member", role: "member" },
+        { id: "usr_member", role: "member", workspaceId: "ws_default" },
+        { id: "usr_member", role: "member", workspaceId: "ws_default" },
       ]);
     });
 
@@ -411,7 +412,7 @@ describe("Dashboard E2E: pages behind a session", () => {
       const admin = seedSession({ userId: "usr_admin", role: "admin" });
       const html = await (await getWithSession("/dashboard/api-keys", admin)).text();
       expect(html).toContain('name="isAdmin"');
-      expect(html).toContain("Every key on this server");
+      expect(html).toContain("Every key in this workspace");
     });
 
     test("a member's create passes the member as actor; the service drops isAdmin", async () => {
@@ -425,6 +426,7 @@ describe("Dashboard E2E: pages behind a session", () => {
       expect(createApiKey.mock.calls[0]?.[1]).toEqual({
         id: "usr_member",
         role: "member",
+        workspaceId: "ws_default",
       });
     });
 

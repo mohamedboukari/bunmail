@@ -39,18 +39,16 @@ export interface ListInboundFilters {
   page: number;
   limit: number;
   /** Only this workspace's mail (#521); see {@link inWorkspace}. */
-  workspaceId?: string;
+  workspaceId: string;
 }
 
 /**
- * Limits a query to one workspace's received mail (#521). The REST API
- * always passes the calling key's workspace, so another workspace's email
- * reads as missing. The dashboard passes none until it is scoped (#522).
+ * Limits a query to one workspace's received mail (#521): another
+ * workspace's email reads as missing. Required by every function here
+ * (#527), so a caller that forgets it does not compile.
  */
-function inWorkspace(workspaceId: string | undefined): SQL | undefined {
-  return workspaceId === undefined
-    ? undefined
-    : eq(inboundEmails.workspaceId, workspaceId);
+function inWorkspace(workspaceId: string): SQL {
+  return eq(inboundEmails.workspaceId, workspaceId);
 }
 
 /* ─── Reads (exclude trashed by default) ─── */
@@ -97,7 +95,7 @@ export interface ListInboundAfterFilters {
   /** Only mail received after this instant. */
   since?: Date;
   /** Only this workspace's mail (#521); a cursor of another one does not exist. */
-  workspaceId?: string;
+  workspaceId: string;
 }
 
 /**
@@ -159,7 +157,7 @@ export async function listInboundAfter(
  */
 export async function getInboundEmailById(
   id: string,
-  workspaceId?: string,
+  workspaceId: string,
 ): Promise<InboundEmail | undefined> {
   const [email] = await db
     .select()
@@ -181,7 +179,7 @@ export async function getInboundEmailById(
  */
 export async function trashInboundEmail(
   id: string,
-  workspaceId?: string,
+  workspaceId: string,
 ): Promise<InboundEmailSummary | undefined> {
   logger.info("Trashing inbound email", { id });
   const [email] = await db
@@ -203,7 +201,7 @@ export async function trashInboundEmail(
  */
 export async function trashInboundEmails(
   ids: string[],
-  workspaceId?: string,
+  workspaceId: string,
 ): Promise<number> {
   if (ids.length === 0) return 0;
   logger.info("Bulk-trashing inbound emails", { count: ids.length });
@@ -255,7 +253,7 @@ export async function listTrashedInboundEmails(
  */
 export async function getTrashedInboundEmailById(
   id: string,
-  workspaceId?: string,
+  workspaceId: string,
 ): Promise<InboundEmail | undefined> {
   const [email] = await db
     .select()
@@ -275,7 +273,7 @@ export async function getTrashedInboundEmailById(
  */
 export async function restoreInboundEmail(
   id: string,
-  workspaceId?: string,
+  workspaceId: string,
 ): Promise<InboundEmailSummary | undefined> {
   logger.info("Restoring inbound email", { id });
   const [email] = await db
@@ -298,7 +296,7 @@ export async function restoreInboundEmail(
  */
 export async function permanentDeleteInboundEmail(
   id: string,
-  workspaceId?: string,
+  workspaceId: string,
 ): Promise<InboundEmailSummary | undefined> {
   logger.info("Permanently deleting inbound email", { id });
   const [email] = await db
@@ -316,10 +314,10 @@ export async function permanentDeleteInboundEmail(
 
 /**
  * Empties the inbound trash: permanently deletes all trashed inbound rows
- * (of `workspaceId` only, when given, #521).
+ * of the workspace (#521).
  * Returns count purged.
  */
-export async function emptyInboundTrash(workspaceId?: string): Promise<number> {
+export async function emptyInboundTrash(workspaceId: string): Promise<number> {
   logger.info("Emptying inbound trash");
   const rows = await db
     .delete(inboundEmails)

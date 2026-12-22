@@ -64,6 +64,10 @@ The guard is an Elysia `resolve`, so its result is typed on every handler regist
 
 The CSV export (#430) is a `GET` and checks `Sec-Fetch-Site` instead (see [CSV exports](#csv-exports-430)).
 
+### One workspace per request (#527)
+
+Every page, action and CSV export is limited to `auth.workspaceId`, the account's current workspace. The services require it, so a query that forgets it does not compile. A resource of another workspace answers exactly like an id that does not exist: same status, same redirect, same page. The Users page, the invitations and, until #528, the audit log are instance-wide.
+
 ### Roles (#222)
 
 Every protected handler gets `auth` on its context, built from the guard's single `findActiveSession` query (the account's email and role and the session's assurance come back with the session row, so there is no second lookup):

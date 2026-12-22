@@ -140,7 +140,7 @@ Token helpers; see Tokens. `mintClickToken` only mints v2 tokens; `verifyClickTo
 #### `checkClickLink(token, deps?): ClickLinkCheck` / `forgetTrackingEpoch(domainId)` / `createTtlCache(load, options?)`
 The epoch check of a verified click token (`{ ok: true, domainId }` or `{ ok: false, reason, domainId }`, throws when the database does), dropping a domain's cached epoch after a bump or a delete, and the cache behind the epochs and the v1 email domains (TTL, one load per key at a time, a load that raced a `forget` is not stored, a failed load is not cached).
 
-#### `revokeTrackingLinks(id, audit): Domain | undefined` (domains module)
+#### `revokeTrackingLinks(id, workspaceId, audit): Domain | undefined` (domains module)
 Bumps the domain's tracking epoch and records `domain.tracking_links_revoked` (`{ epoch }`) in one transaction, then clears the cached epoch; `undefined` for an unknown domain; throws `TrackingEpochExhaustedError` (`409`) at the highest epoch.
 
 #### `createTrackingRecorder(options?): (hit) => Promise<result | null>`

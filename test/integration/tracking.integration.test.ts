@@ -368,7 +368,7 @@ describe("per-domain revocation of click links (#424)", () => {
     expect((await request(v1)).status).toBe(302);
     expect((await request(v2)).status).toBe(302);
 
-    const domain = await revokeTrackingLinks(domainId, audit());
+    const domain = await revokeTrackingLinks(domainId, "ws_default", audit());
     expect(domain?.trackingEpoch).toBe(1);
     expect(await epoch()).toBe(1);
 
@@ -393,7 +393,7 @@ describe("per-domain revocation of click links (#424)", () => {
     const info = spyOn(logger, "info");
     try {
       const v2 = clickPath(emailId, 0);
-      await revokeTrackingLinks(domainId, audit());
+      await revokeTrackingLinks(domainId, "ws_default", audit());
       expect((await request(v2)).status).toBe(404);
       const refused = info.mock.calls.find(
         ([msg]) => msg === "Tracking click link refused",
@@ -446,7 +446,7 @@ describe("per-domain revocation of click links (#424)", () => {
   test("deleting the domain stops its v2 links at once in this process, cached or not", async () => {
     /** Cached: the first click stored the domain's epoch. */
     expect((await request(clickPath(emailId, 0))).status).toBe(302);
-    expect(await deleteDomain(domainId)).toBeDefined();
+    expect(await deleteDomain(domainId, "ws_default")).toBeDefined();
     expect((await request(clickPath(emailId, 1))).status).toBe(404);
   });
 
@@ -470,7 +470,7 @@ describe("per-domain revocation of click links (#424)", () => {
   test("refused links count against the invalid-token rate limit", async () => {
     const limited = buildApp({ limit: { max: 1, windowMs: 60_000 } });
     const path = clickPath(emailId, 0);
-    await revokeTrackingLinks(domainId, audit());
+    await revokeTrackingLinks(domainId, "ws_default", audit());
     const statuses = [
       (await request(path, { target: limited })).status,
       (await request(path, { target: limited })).status,
@@ -518,7 +518,7 @@ describe("per-domain revocation of click links (#424)", () => {
 
   test("an unknown domain id: revokeTrackingLinks returns undefined and audits nothing", async () => {
     expect(
-      await revokeTrackingLinks("dom_000000000000000000000000", audit()),
+      await revokeTrackingLinks("dom_000000000000000000000000", "ws_default", audit()),
     ).toBeUndefined();
     const rows = await db
       .select()

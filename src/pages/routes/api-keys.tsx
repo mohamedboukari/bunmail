@@ -160,7 +160,7 @@ export function ApiKeysPage({
       <h1 class="text-xl font-semibold mb-2">API Keys</h1>
       <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">
         {canManageAll
-          ? "Every key on this server. Keys belong to the account that created them; deactivating or removing an account disables its keys."
+          ? "Every key in this workspace. Keys belong to the account that created them; deactivating or removing an account disables its keys."
           : "The keys you created. Your keys are restricted (send-only); ask an admin for an admin key."}
       </p>
 

@@ -97,7 +97,7 @@ void mock.module("../../src/modules/webhooks/services/webhook.service.ts", () =>
     Promise.resolve({ webhook: mockWebhook, secret: "supersecret123" }),
   ),
   listWebhooks: mock(() => Promise.resolve({ data: [mockWebhook], total: 1 })),
-  listAllWebhooks: mock(() => Promise.resolve([mockWebhook])),
+  listWorkspaceWebhooks: mock(() => Promise.resolve([mockWebhook])),
   deleteWebhook: mock((id: string) =>
     Promise.resolve(id === "whk_test123" ? mockWebhook : undefined),
   ),

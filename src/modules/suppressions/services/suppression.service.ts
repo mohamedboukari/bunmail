@@ -541,4 +541,4 @@ export async function deleteSuppression(
   return row;
 }
 
-/* The unscoped dashboard variants (#89) are in `suppression-unscoped.service.ts`. */
+/* The dashboard's workspace-wide variants (#89, #527) are in `suppression-workspace.service.ts`. */

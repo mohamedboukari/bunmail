@@ -75,21 +75,21 @@ src/modules/api-keys/
 
 ## Service Methods
 
-`KeyActor` (`{ id, role }`, #219) is the signed-in dashboard account. The dashboard passes it to every call below; the REST management plane (admin keys) passes none, and `workspaceId` instead (#521): an admin key is admin of its own workspace only, so another workspace's key is "not found".
+`KeyScope` says whose keys a call may reach, and is always required (#527): a `KeyActor` (`{ id, role, workspaceId }`, #219), the signed-in dashboard account in its current workspace, or `{ workspaceId }`, the REST management plane (admin keys, #521): an admin key is admin of its own workspace only, so another workspace's key is "not found".
 
 ### `createApiKey(input: CreateApiKeyInput, actor?: KeyActor): Promise<{ apiKey: ApiKey; rawKey: string }>`
 
-Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). With an `actor`, the key belongs to that user and a member's key is always restricted (`input.isAdmin` is ignored). Without one, `input.createdByUserId` is recorded (REST: the calling key's creator). `input.workspaceId` (#521) is the key's workspace: the calling key's over REST, the default one when omitted (the dashboard, until #522).
+Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). With an `actor`, the key belongs to that user and a member's key is always restricted (`input.isAdmin` is ignored). Without one, `input.createdByUserId` is recorded (REST: the calling key's creator). `input.workspaceId` (#521) is the key's workspace: the calling key's over REST, the actor's current one from the dashboard (#527).
 
-### `updateApiKey(id, input: UpdateApiKeyInput, actor?: KeyActor, workspaceId?: string): Promise<ApiKey | undefined>`
+### `updateApiKey(id, input: UpdateApiKeyInput, scope: KeyScope): Promise<ApiKey | undefined>`
 
 Updates a key's `name` and/or `allowedSenders` (#126). `allowedSenders` uses **replace** semantics: the caller sends the full desired list (add = include an address, remove = omit it). Returns the updated row, or `undefined` if the key doesn't exist, or (member `actor`) is not the member's own.
 
-### `listApiKeys(actor?: KeyActor, workspaceId?: string): Promise<ApiKey[]>`
+### `listApiKeys(scope: KeyScope): Promise<ApiKey[]>`
 
 Returns all API keys (active and revoked), or a member `actor`'s own keys. The serializer strips `keyHash` before sending to the client.
 
-### `revokeApiKey(id: string, actor?: KeyActor, workspaceId?: string): Promise<ApiKey | undefined>`
+### `revokeApiKey(id: string, scope: KeyScope): Promise<ApiKey | undefined>`
 
 Sets `is_active` to false for the given key ID and records `disabled_reason = 'revoked'` (an earlier reason is kept). Returns the updated row, or undefined if not found (or, member `actor`, not its own).
 
@@ -103,7 +103,7 @@ Looks up an API key by its SHA-256 hash (SMTP submission AUTH). A key whose crea
 
 The key a dashboard template or webhook create attaches to (#219): the actor's own oldest active key; for admins and the owner, otherwise the oldest active key of anyone.
 
-### `setApiKeyAdmin(id, isAdmin): Promise<SetApiKeyAdminResult>`
+### `setApiKeyAdmin(id, isAdmin, workspaceId): Promise<SetApiKeyAdminResult>`
 
 Dashboard-only admin toggle. Returns `{ ok: true, apiKey }`, or `{ ok: false, reason: "not_found" | "creator_not_admin" }` when a promotion is refused (see above).
 

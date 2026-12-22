@@ -396,7 +396,7 @@ The first `Message-ID`, `In-Reply-To` and `References` of a message from its raw
 #### `threadingColumnsFor(headerLines, recipients, workspaceId)`
 The receiver's threading columns, with the link to our email scoped to the recipients' domains and to the emails of the row's workspace (#521).
 
-#### `replyHeadersForInbound(inboundId)`
+#### `replyHeadersForInbound(inboundId, workspaceId)`
 The reply headers for a dashboard reply, recovering the ids from the stored raw message once for older rows.
 
 #### `getRepliedEmail(inbound)`
@@ -418,7 +418,7 @@ Resolves the query name; any A record means listed. Fails open on NOTFOUND or ti
 
 All read methods exclude trashed rows by default; trash methods explicitly target trashed rows.
 
-**Workspaces (#521).** Every method takes an optional `workspaceId` (a filter on the lists, the last parameter elsewhere). The REST API always passes the calling key's, so another workspace's email, cursor or trash reads as missing. The dashboard passes none until it is scoped (#522).
+**Workspaces (#521).** Every method requires a `workspaceId` (a filter on the lists, the last parameter elsewhere, #527): the calling key's over REST, the session's on the dashboard. Another workspace's email, cursor or trash reads as missing.
 
 #### `listInboundEmails(filters)` / `getInboundEmailById(id)`
 Live (non-trashed) reads, used by the API and dashboard.

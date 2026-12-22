@@ -24,13 +24,16 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .get(
         "/emails/trash",
-        async ({ query }) => {
+        async ({ query, auth }) => {
           const { page, limit } = parsePagination(query);
 
-          const { data, total } = await emailService.listTrashedEmailsUnscoped({
-            page,
-            limit,
-          });
+          const { data, total } = await emailService.listWorkspaceTrashedEmails(
+            auth.workspaceId,
+            {
+              page,
+              limit,
+            },
+          );
 
           const flash = toFlash(query.flash, query.flashN);
 
@@ -61,9 +64,9 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .post(
         "/emails/bulk-trash",
-        async ({ body, set }) => {
+        async ({ body, set, auth }) => {
           const ids = toIdArray(body.ids);
-          const count = await emailService.trashEmailsUnscoped(ids);
+          const count = await emailService.trashWorkspaceEmails(ids, auth.workspaceId);
           logger.info("Bulk-trashed emails via dashboard", { count });
 
           set.status = 302;
@@ -87,11 +90,11 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .post(
         "/emails/trash/bulk-restore",
-        async ({ body, set }) => {
+        async ({ body, set, auth }) => {
           const ids = toIdArray(body.ids);
           let restored = 0;
           for (const id of ids) {
-            const r = await emailService.restoreEmailUnscoped(id);
+            const r = await emailService.restoreWorkspaceEmail(id, auth.workspaceId);
             if (r) restored += 1;
           }
           logger.info("Bulk-restored emails via dashboard", { restored });
@@ -117,11 +120,14 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .post(
         "/emails/trash/bulk-permanent",
-        async ({ body, set }) => {
+        async ({ body, set, auth }) => {
           const ids = toIdArray(body.ids);
           let deleted = 0;
           for (const id of ids) {
-            const r = await emailService.permanentDeleteEmailUnscoped(id);
+            const r = await emailService.permanentDeleteWorkspaceEmail(
+              id,
+              auth.workspaceId,
+            );
             if (r) deleted += 1;
           }
           logger.info("Bulk-permanent-deleted emails via dashboard", { deleted });
@@ -147,8 +153,8 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .post(
         "/emails/trash/empty",
-        async ({ set }) => {
-          const deleted = await emailService.emptyEmailsTrashUnscoped();
+        async ({ set, auth }) => {
+          const deleted = await emailService.emptyWorkspaceEmailsTrash(auth.workspaceId);
           logger.info("Emptied emails trash via dashboard", { deleted });
 
           set.status = 302;
@@ -167,8 +173,11 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .post(
         "/emails/:id/trash",
-        async ({ params, set }) => {
-          const email = await emailService.trashEmailUnscoped(params.id);
+        async ({ params, set, auth }) => {
+          const email = await emailService.trashWorkspaceEmail(
+            params.id,
+            auth.workspaceId,
+          );
 
           if (!email) {
             set.status = 302;
@@ -190,8 +199,11 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .post(
         "/emails/:id/restore",
-        async ({ params, set }) => {
-          const email = await emailService.restoreEmailUnscoped(params.id);
+        async ({ params, set, auth }) => {
+          const email = await emailService.restoreWorkspaceEmail(
+            params.id,
+            auth.workspaceId,
+          );
 
           const code = email ? "email_restored" : "trashed_email_not_found";
 
@@ -210,8 +222,11 @@ export function emailTrashPages(app: ReturnType<typeof emailListPages>) {
        */
       .post(
         "/emails/:id/permanent",
-        async ({ params, set }) => {
-          const email = await emailService.permanentDeleteEmailUnscoped(params.id);
+        async ({ params, set, auth }) => {
+          const email = await emailService.permanentDeleteWorkspaceEmail(
+            params.id,
+            auth.workspaceId,
+          );
 
           const code = email ? "email_deleted_forever" : "trashed_email_not_found";
 

@@ -56,7 +56,7 @@ export function emailListPages(app: ReturnType<typeof emailSendPages>) {
           const [{ data, total }, keys] = await Promise.all([
             parsedTag && !parsedTag.ok
               ? { data: [], total: 0 }
-              : emailService.listAllEmails({
+              : emailService.listWorkspaceEmails(auth.workspaceId, {
                   page,
                   limit,
                   status,
@@ -117,14 +117,15 @@ export function emailListPages(app: ReturnType<typeof emailSendPages>) {
        */
       .get(
         "/emails/tombstones",
-        async ({ query }) => {
+        async ({ query, auth }) => {
           const { page, limit } = parsePagination(query);
           const messageId =
             typeof query.messageId === "string" && query.messageId.length > 0
               ? query.messageId
               : undefined;
 
-          const { data, total } = await tombstoneService.listAllTombstones({
+          const { data, total } = await tombstoneService.listWorkspaceTombstones({
+            workspaceId: auth.workspaceId,
             messageId,
             page,
             limit,

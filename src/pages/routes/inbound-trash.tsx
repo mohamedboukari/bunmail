@@ -5,6 +5,7 @@ import { EmptyState } from "../components/empty-state.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { TimeDisplay } from "../components/time-display.tsx";
 import { BackArrowIcon } from "../assets/icons.tsx";
+import { deliveredToLabel } from "../lib/inbound-recipients.ts";
 import type { InboundEmailSummary } from "../../modules/inbound/types/inbound.types.ts";
 
 interface InboundTrashPageProps {
@@ -155,7 +156,7 @@ export function InboundTrashPage({
                         class="px-4 py-3 text-gray-700 dark:text-gray-300 truncate max-w-[150px]"
                         safe
                       >
-                        {email.toAddress}
+                        {deliveredToLabel(email)}
                       </td>
                       <td
                         class="px-4 py-3 text-gray-700 dark:text-gray-300 truncate max-w-[200px]"

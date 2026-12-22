@@ -1,4 +1,4 @@
-import { sql, isNull, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { emails } from "../models/email.schema.ts";
 import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
@@ -66,14 +66,15 @@ export interface DashboardStats {
 }
 
 /**
- * Fetches every stat displayed on the dashboard home page.
+ * Fetches every stat displayed on the dashboard home page, for one
+ * workspace (#527).
  *
  * Runs all the count queries in parallel so the page renders quickly.
  * The 24h cutoff is computed once and reused across queries to keep
  * the numbers consistent within a single request.
  */
-export async function getDashboardStats(): Promise<DashboardStats> {
-  logger.debug("Fetching dashboard stats");
+export async function getDashboardStats(workspaceId: string): Promise<DashboardStats> {
+  logger.debug("Fetching dashboard stats", { workspaceId });
 
   /** Cutoff for "last 24h" metrics: computed once for consistency */
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -95,18 +96,20 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       bouncedLast24h: sql<number>`count(*) filter(where ${emails.status} = 'bounced' and ${emails.updatedAt} >= ${since24h})::int`,
     })
     .from(emails)
-    .where(isNull(emails.deletedAt));
+    .where(and(eq(emails.workspaceId, workspaceId), isNull(emails.deletedAt)));
 
   /** Trash counts: single query, both tables */
   const emailsTrashQuery = db
     .select({ count: sql<number>`count(*)::int` })
     .from(emails)
-    .where(isNotNull(emails.deletedAt));
+    .where(and(eq(emails.workspaceId, workspaceId), isNotNull(emails.deletedAt)));
 
   const inboundTrashQuery = db
     .select({ count: sql<number>`count(*)::int` })
     .from(inboundEmails)
-    .where(isNotNull(inboundEmails.deletedAt));
+    .where(
+      and(eq(inboundEmails.workspaceId, workspaceId), isNotNull(inboundEmails.deletedAt)),
+    );
 
   /** Inbound stats: total + last 24h */
   const inboundStatsQuery = db
@@ -115,24 +118,32 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       last24h: sql<number>`count(*) filter(where ${inboundEmails.receivedAt} >= ${since24h})::int`,
     })
     .from(inboundEmails)
-    .where(isNull(inboundEmails.deletedAt));
+    .where(
+      and(eq(inboundEmails.workspaceId, workspaceId), isNull(inboundEmails.deletedAt)),
+    );
 
   const apiKeyStatsQuery = db
     .select({
       total: sql<number>`count(*)::int`,
       active: sql<number>`count(*) filter(where ${apiKeys.isActive} = true)::int`,
     })
-    .from(apiKeys);
+    .from(apiKeys)
+    .where(eq(apiKeys.workspaceId, workspaceId));
 
-  const domainCountQuery = db.select({ total: sql<number>`count(*)::int` }).from(domains);
+  const domainCountQuery = db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(domains)
+    .where(eq(domains.workspaceId, workspaceId));
 
   const templateCountQuery = db
     .select({ total: sql<number>`count(*)::int` })
-    .from(templates);
+    .from(templates)
+    .where(eq(templates.workspaceId, workspaceId));
 
   const webhookCountQuery = db
     .select({ total: sql<number>`count(*)::int` })
-    .from(webhooks);
+    .from(webhooks)
+    .where(eq(webhooks.workspaceId, workspaceId));
 
   const [
     emailStats,

@@ -101,11 +101,11 @@ void mock.module("../../src/modules/templates/services/template.service.ts", () 
   renderTemplate: mock(() => ""),
   createTemplate: mock(() => Promise.resolve(mockTemplate)),
   listTemplates: mock(() => Promise.resolve({ data: [mockTemplate], total: 1 })),
-  listAllTemplates: mock(() => Promise.resolve([mockTemplate])),
+  listWorkspaceTemplates: mock(() => Promise.resolve([mockTemplate])),
   getTemplateById: mock((id: string) =>
     Promise.resolve(id === "tpl_test123" ? mockTemplate : undefined),
   ),
-  getTemplateByIdUnscoped: mock((id: string) =>
+  getWorkspaceTemplate: mock((id: string) =>
     Promise.resolve(id === "tpl_test123" ? mockTemplate : undefined),
   ),
   updateTemplate: mock((id: string) =>

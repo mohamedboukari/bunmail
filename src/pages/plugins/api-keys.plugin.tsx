@@ -184,7 +184,11 @@ export function apiKeyPages(app: GuardedDashboard) {
         "/api-keys/:id/admin",
         async ({ params, body, set, auth, request, server }) => {
           const isAdmin = body.isAdmin === "true";
-          const result = await apiKeyService.setApiKeyAdmin(params.id, isAdmin);
+          const result = await apiKeyService.setApiKeyAdmin(
+            params.id,
+            isAdmin,
+            auth.workspaceId,
+          );
 
           if (result.ok) {
             await recordAuditEvent({

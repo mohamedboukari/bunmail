@@ -366,7 +366,7 @@ bunmail/
 │   │   │   ├── suppressions.plugin.ts    ← POST/GET/GET-:id/DELETE-:id under /api/v1/suppressions
 │   │   │   ├── services/
 │   │   │   │   ├── suppression.service.ts ← isSuppressed gate + create/list/delete + addFromBounce / addFromUnsubscribe / addFromComplaint hooks
-│   │   │   │   ├── suppression-unscoped.service.ts ← Dashboard-only list and delete across every key (#89)
+│   │   │   │   ├── suppression-workspace.service.ts ← Dashboard-only list and delete across the workspace's keys (#89, #527)
 │   │   │   │   ├── unsubscribe-token.ts  ← Stateless per-recipient unsubscribe token: HMAC mint/parse/verify (#249)
 │   │   │   │   └── unsubscribe.service.ts ← Verify a token against its email row, suppress, fire email.unsubscribed (#249)
 │   │   │   ├── dtos/                     ← create-suppression.dto, list-suppressions.dto

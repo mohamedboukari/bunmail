@@ -7,12 +7,16 @@ import * as userAdminService from "../../modules/users/services/user-admin.servi
 /* ─── Record ownership helpers (#219) ─── */
 
 /**
- * The signed-in account acting on API keys and templates (#219): id and
- * role from the guard's `auth`. The services scope a member to its own
- * records; admins and the owner act on all of them.
+ * The signed-in account acting on API keys and templates (#219): id, role
+ * and workspace from the guard's `auth`. The services scope a member to
+ * its own records and admins and the owner to their workspace's (#527).
  */
-export function recordActorOf(auth: DashboardAuth): { id: string; role: UserRole } {
-  return { id: auth.user.id, role: auth.user.role };
+export function recordActorOf(auth: DashboardAuth): {
+  id: string;
+  role: UserRole;
+  workspaceId: string;
+} {
+  return { id: auth.user.id, role: auth.user.role, workspaceId: auth.workspaceId };
 }
 
 /** Admins and the owner manage every key and template (#219). */

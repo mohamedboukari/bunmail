@@ -153,14 +153,14 @@ void mock.module("../../src/modules/emails/services/email.service.ts", () => ({
   listEmails: mock(() => Promise.resolve({ data: [mockEmail], total: 1 })),
   /** No `tag` filter in these requests (#189): the real parsing is unit-tested. */
   checkTagFilters: mock(() => []),
-  listAllEmails: mock(() => Promise.resolve({ data: [mockEmail], total: 1 })),
+  listWorkspaceEmails: mock(() => Promise.resolve({ data: [mockEmail], total: 1 })),
   getEmailById: mock((id: string) =>
     Promise.resolve(id === "msg_test123" ? mockEmail : undefined),
   ),
-  getEmailByIdUnscoped: mock((id: string) =>
+  getWorkspaceEmail: mock((id: string) =>
     Promise.resolve(id === "msg_test123" ? mockEmail : undefined),
   ),
-  getTrashedEmailByIdUnscoped: mock((id: string) =>
+  getWorkspaceTrashedEmail: mock((id: string) =>
     Promise.resolve(id === "msg_trashed" ? mockTrashedEmail : undefined),
   ),
   trashEmail: mock((id: string) =>
@@ -168,27 +168,27 @@ void mock.module("../../src/modules/emails/services/email.service.ts", () => ({
   ),
   trashEmails: mock((ids: string[]) => Promise.resolve(ids.length)),
   listTrashedEmails: mock(() => Promise.resolve({ data: [mockTrashedEmail], total: 1 })),
-  listTrashedEmailsUnscoped: mock(() =>
+  listWorkspaceTrashedEmails: mock(() =>
     Promise.resolve({ data: [mockTrashedEmail], total: 1 }),
   ),
   restoreEmail: mock((id: string) =>
     Promise.resolve(id === "msg_trashed" ? mockEmail : undefined),
   ),
-  restoreEmailUnscoped: mock((id: string) =>
+  restoreWorkspaceEmail: mock((id: string) =>
     Promise.resolve(id === "msg_trashed" ? mockEmail : undefined),
   ),
   permanentDeleteEmail: mock((id: string) =>
     Promise.resolve(id === "msg_trashed" ? mockTrashedEmail : undefined),
   ),
-  permanentDeleteEmailUnscoped: mock((id: string) =>
+  permanentDeleteWorkspaceEmail: mock((id: string) =>
     Promise.resolve(id === "msg_trashed" ? mockTrashedEmail : undefined),
   ),
   emptyEmailsTrash: mock(() => Promise.resolve(3)),
-  emptyEmailsTrashUnscoped: mock(() => Promise.resolve(3)),
-  trashEmailUnscoped: mock((id: string) =>
+  emptyWorkspaceEmailsTrash: mock(() => Promise.resolve(3)),
+  trashWorkspaceEmail: mock((id: string) =>
     Promise.resolve(id === "msg_test123" ? mockTrashedEmail : undefined),
   ),
-  trashEmailsUnscoped: mock((ids: string[]) => Promise.resolve(ids.length)),
+  trashWorkspaceEmails: mock((ids: string[]) => Promise.resolve(ids.length)),
   /** Attachment metadata (#181): none in these fixtures. */
   attachmentsFor: mock(() => Promise.resolve(new Map())),
   findAttachmentForDownload: mock(() => Promise.resolve(undefined)),

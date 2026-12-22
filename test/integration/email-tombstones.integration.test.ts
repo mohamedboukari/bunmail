@@ -26,12 +26,12 @@ import { config } from "../../src/config.ts";
 import {
   permanentDeleteEmail,
   emptyEmailsTrash,
-  permanentDeleteEmailUnscoped,
-  emptyEmailsTrashUnscoped,
+  permanentDeleteWorkspaceEmail,
+  emptyWorkspaceEmailsTrash,
 } from "../../src/modules/emails/services/email.service.ts";
 import {
   listTombstones,
-  listAllTombstones,
+  listWorkspaceTombstones,
   getTombstoneById,
   purgeOldTombstones,
 } from "../../src/modules/emails/services/tombstone.service.ts";
@@ -184,13 +184,13 @@ describe("emptyEmailsTrash (bulk per-tenant)", () => {
   });
 });
 
-describe("permanentDeleteEmailUnscoped + emptyEmailsTrashUnscoped (dashboard paths)", () => {
+describe("permanentDeleteWorkspaceEmail + emptyWorkspaceEmailsTrash (dashboard paths)", () => {
   test("dashboard per-row: writes tombstone with the email's original api_key", async () => {
     const { id: apiKeyId } = await seed.apiKey();
     const { id: emailId } = await seed.email({ apiKeyId });
     await trashEmail(emailId, new Date(Date.now() - 24 * 60 * 60 * 1000));
 
-    const result = await permanentDeleteEmailUnscoped(emailId);
+    const result = await permanentDeleteWorkspaceEmail(emailId, "ws_default");
     expect(result?.id).toBe(emailId);
 
     const [tomb] = await db
@@ -208,7 +208,7 @@ describe("permanentDeleteEmailUnscoped + emptyEmailsTrashUnscoped (dashboard pat
     await trashEmail(e1, new Date(Date.now() - 24 * 60 * 60 * 1000));
     await trashEmail(e2, new Date(Date.now() - 24 * 60 * 60 * 1000));
 
-    const deleted = await emptyEmailsTrashUnscoped();
+    const deleted = await emptyWorkspaceEmailsTrash("ws_default");
     expect(deleted).toBe(2);
 
     const all = await db.select().from(emailTombstones);
@@ -345,7 +345,7 @@ describe("listTombstones / getTombstoneById: read API", () => {
     expect(strangerGet).toBeUndefined();
   });
 
-  test("listAllTombstones (dashboard) returns across all tenants", async () => {
+  test("listWorkspaceTombstones (dashboard) returns across all tenants", async () => {
     const { id: keyA } = await seed.apiKey();
     const { id: keyB } = await seed.apiKey();
     const { id: e1 } = await seed.email({ apiKeyId: keyA });
@@ -355,7 +355,11 @@ describe("listTombstones / getTombstoneById: read API", () => {
     await permanentDeleteEmail(e1, keyA);
     await permanentDeleteEmail(e2, keyB);
 
-    const all = await listAllTombstones({ page: 1, limit: 20 });
+    const all = await listWorkspaceTombstones({
+      workspaceId: "ws_default",
+      page: 1,
+      limit: 20,
+    });
     expect(all.total).toBe(2);
   });
 });
