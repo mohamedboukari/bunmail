@@ -104,7 +104,8 @@ describe("workspaces schema (#514)", () => {
     }
     expect([...columns.keys()].filter((t) => t.startsWith("tlsrpt"))).toEqual([]);
     expect([...columns.keys()].toSorted()).toEqual(
-      [...OWNING_TABLES, ...MIXED_TABLES].toSorted(),
+      /** A session's is the workspace it works in, not one that owns it (#532). */
+      [...OWNING_TABLES, ...MIXED_TABLES, "sessions"].toSorted(),
     );
   });
 

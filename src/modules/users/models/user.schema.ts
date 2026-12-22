@@ -1,16 +1,23 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
-import { USER_ROLES, literals } from "../types/user.types.ts";
+import {
+  boolean,
+  check,
+  pgTable,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 
 /**
  * Dashboard user accounts (#214): the identity only. Credentials live in
  * `user_credentials`, so a password, a TOTP secret, passkeys and SSO links
  * were added without touching this table.
  *
- * Roles: exactly one `owner`, enforced by the partial unique index below,
- * plus admins and members (permission matrix in #218). The owner is
- * bootstrapped from `BUNMAIL_OWNER_EMAIL` (#215); everyone else arrives by
- * invitation only (#217).
+ * Roles live on the workspace membership (`workspace_members.role`, #532):
+ * an account has one per workspace. The only thing decided here is who
+ * owns the instance: exactly one account, enforced by the partial unique
+ * index below. It is bootstrapped from `BUNMAIL_OWNER_EMAIL` (#215);
+ * everyone else arrives by invitation only (#217).
  */
 export const users = pgTable(
   "users",
@@ -33,8 +40,8 @@ export const users = pgTable(
     /** Display name, set by the user. */
     name: varchar("name", { length: 100 }),
 
-    /** `owner` | `admin` | `member`; see `USER_ROLES`. */
-    role: varchar("role", { length: 10 }).notNull().default("member"),
+    /** The one account that runs the instance (#532): accounts, workspaces, instance events. */
+    isInstanceOwner: boolean("is_instance_owner").notNull().default(false),
 
     /** Set when the account is deactivated: no login, sessions revoked. */
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
@@ -43,13 +50,11 @@ export const users = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    /** Exactly one owner: every owner row has the same `role` value, so a
-     *  unique index on it restricted to owners allows at most one. */
-    uniqueIndex("users_single_owner")
-      .on(table.role)
-      .where(sql`role = 'owner'`),
-
-    check("users_role_check", sql`${table.role} IN (${literals(USER_ROLES)})`),
+    /** At most one owner: every owner row holds the same value, so a
+     *  unique index restricted to them allows a single one. */
+    uniqueIndex("users_single_instance_owner")
+      .on(table.isInstanceOwner)
+      .where(sql`is_instance_owner`),
 
     /** Lower-cased so uniqueness is case-insensitive without a functional index. */
     check("users_email_lowercase_check", sql`${table.email} = lower(${table.email})`),

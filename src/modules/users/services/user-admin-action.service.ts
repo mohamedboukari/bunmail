@@ -3,6 +3,10 @@ import { logger } from "../../../utils/logger.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
 import { users } from "../models/user.schema.ts";
 import {
+  defaultWorkspaceRoleOf,
+  highestRoleOf,
+} from "../../workspaces/services/membership.service.ts";
+import {
   isUserRole,
   type AccountAction,
   type AccountActionResult,
@@ -84,23 +88,41 @@ export function statusOf(account: AccountParty): AccountStatus {
   return account.disabled ? "disabled" : "active";
 }
 
-/** The columns an `AccountRow` is built from. */
-export const ACCOUNT_COLUMNS = {
+/**
+ * The columns the account acted ON is built from. The role is the highest
+ * one it holds (#532): the Users page acts on whole accounts, so an admin
+ * here never manages an account that is an owner elsewhere. Every role
+ * change runs under the owner lock, taken before these are read.
+ */
+export const TARGET_COLUMNS = {
   id: users.id,
   email: users.email,
-  role: users.role,
+  role: highestRoleOf(users.id),
   disabledAt: users.disabledAt,
 };
 
 /**
- * Builds an `AccountRow` from a selected row; `null` when there is no row
- * or its role is unknown (unreachable while `users_role_check` holds:
- * fail closed, never guess).
+ * The columns the ACTING account is built from: its role in the default
+ * workspace only (#532). Ranked by its highest role, the owner of another
+ * workspace would manage accounts here.
+ */
+export const ACTOR_COLUMNS = {
+  ...TARGET_COLUMNS,
+  role: defaultWorkspaceRoleOf(users.id),
+};
+
+/**
+ * Builds an `AccountRow` from a selected row; `null` when there is no
+ * row, when an actor is not a member of the default workspace, or when the
+ * role is unknown (unreachable while `workspace_members_role_check` holds):
+ * fail closed, never guess.
  */
 export function toAccountRow(
-  row: { id: string; email: string; role: string; disabledAt: Date | null } | undefined,
+  row:
+    | { id: string; email: string; role: string | null; disabledAt: Date | null }
+    | undefined,
 ): AccountRow | null {
-  if (!row || !isUserRole(row.role)) return null;
+  if (!row || row.role === null || !isUserRole(row.role)) return null;
   return {
     id: row.id,
     email: row.email,
@@ -113,9 +135,13 @@ export function toAccountRow(
  * Reads one account and locks its row (`FOR NO KEY UPDATE`: blocks other
  * writers of the row, not an invitation insert that references it).
  */
-async function lockAccount(tx: Tx, id: string): Promise<AccountRow | null> {
+async function lockAccount(
+  tx: Tx,
+  id: string,
+  columns: typeof ACTOR_COLUMNS | typeof TARGET_COLUMNS,
+): Promise<AccountRow | null> {
   const [row] = await tx
-    .select(ACCOUNT_COLUMNS)
+    .select(columns)
     .from(users)
     .where(eq(users.id, id))
     .limit(1)
@@ -230,9 +256,9 @@ export async function runAccountAction(
   client: SessionClient,
 ): Promise<AccountActionResult> {
   const outcome = await withOwnerLock(async (tx): Promise<LockedOutcome> => {
-    const actor = await lockAccount(tx, actorId);
+    const actor = await lockAccount(tx, actorId, ACTOR_COLUMNS);
     if (!actor || actor.disabled) return { ok: false, reason: "actor_inactive" };
-    const target = await lockAccount(tx, targetId);
+    const target = await lockAccount(tx, targetId, TARGET_COLUMNS);
     if (!target) return { ok: false, reason: "not_found", actorRole: actor.role };
     const roles = { actorRole: actor.role, targetRole: target.role };
 

@@ -13,13 +13,14 @@
  * violations, and transactional semantics that mocked-DB tests can't.
  */
 
-import { sql as drizzleSql, type SQL } from "drizzle-orm";
+import { eq, sql as drizzleSql, type SQL } from "drizzle-orm";
 import { hashApiKey, generateApiKey, encryptSecret } from "../../src/utils/crypto.ts";
 import { generateId } from "../../src/utils/id.ts";
 import { db } from "../../src/db/index.ts";
 import { apiKeys } from "../../src/modules/api-keys/models/api-key.schema.ts";
 import { domains } from "../../src/modules/domains/models/domain.schema.ts";
 import { keyWorkspace } from "../../src/modules/workspaces/services/key-workspace.service.ts";
+import { setMembership } from "../../src/modules/workspaces/services/membership.service.ts";
 import {
   workspaceMembers,
   workspaces,
@@ -362,12 +363,16 @@ export const seed = {
     disabledAt?: Date;
     /** The workspace it belongs to (#526); `null` = none, omitted = the default one. */
     workspaceId?: string | null;
+    /** Owner of the whole instance (#532); by default an `owner` of the default workspace is. */
+    isInstanceOwner?: boolean;
   }): Promise<{ id: string }> {
     const id = generateId("usr");
     await db.insert(users).values({
       id,
       email: opts.email.trim().toLowerCase(),
-      role: opts.role ?? "member",
+      isInstanceOwner:
+        opts.isInstanceOwner ??
+        (opts.role === "owner" && (opts.workspaceId ?? "ws_default") === "ws_default"),
       disabledAt: opts.disabledAt ?? null,
     });
     if (opts.workspaceId !== null) {
@@ -389,6 +394,26 @@ export const seed = {
   },
 
   /**
+   * Makes an account a member of one more workspace, or changes its role
+   * there (#532). In the default workspace `owner` also carries the
+   * instance-owner flag, as in the app.
+   */
+  async role(
+    userId: string,
+    role: UserRole,
+    workspaceId: string = "ws_default",
+  ): Promise<void> {
+    await db.transaction(async (tx) => {
+      await setMembership(tx, { workspaceId, userId, role });
+      if (workspaceId !== "ws_default") return;
+      await tx
+        .update(users)
+        .set({ isInstanceOwner: role === "owner" })
+        .where(eq(users.id, userId));
+    });
+  },
+
+  /**
    * Insert a dashboard session (#216) and return its raw cookie token
    * (only the hash is stored). Times default to a fresh, live session;
    * pass SQL such as `sql\`now() - interval '2 minutes'\`` to age one.
@@ -403,6 +428,8 @@ export const seed = {
     previousToken?: string | null;
     /** `user_credentials.id` the session is bound to (#277); none by default. */
     credentialId?: string | null;
+    /** The workspace it was working in (#532); none by default. */
+    workspaceId?: string | null;
   }): Promise<{ id: string; token: string }> {
     const { token, hash } = mintToken();
     const id = generateId("ses");
@@ -417,6 +444,7 @@ export const seed = {
       createdAt: opts.createdAt ?? drizzleSql`now()`,
       rotatedAt: opts.rotatedAt ?? null,
       credentialId: opts.credentialId ?? null,
+      workspaceId: opts.workspaceId ?? null,
       previousTokenHash:
         opts.previousToken === undefined || opts.previousToken === null
           ? null

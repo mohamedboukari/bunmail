@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { withSanitizedErrors } from "../errors.ts";
 import { users } from "../models/user.schema.ts";
+import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
 import { userTokens } from "../models/user-token.schema.ts";
 import {
   USER_ROLES,
@@ -101,8 +102,9 @@ export function liveInvite(): SQL | undefined {
 
 /**
  * The inviter can still grant the invitation's role: `invited_by` names an
- * existing, enabled account whose current role grants it (`grantableRoles`:
- * the owner any invite role, an admin `member`). Rendered from the same
+ * existing, enabled account whose current role in the invitation's own
+ * workspace (#532) grants it (`grantableRoles`: an owner any invite role,
+ * an admin `member`). Rendered from the same
  * table as `canGrantRole`, with literal value lists (code constants). An
  * invitation whose inviter was deleted (`invited_by` set to NULL),
  * disabled or demoted can no longer be accepted.
@@ -110,9 +112,9 @@ export function liveInvite(): SQL | undefined {
 function inviterStillGrants(): SQL {
   const clauses = USER_ROLES.filter((role) => grantableRoles(role).length > 0).map(
     (role) =>
-      sql`(inviter.role = ${sql.raw(`'${role}'`)} AND ${userTokens.role} IN (${literals(grantableRoles(role))}))`,
+      sql`(inviter_member.role = ${sql.raw(`'${role}'`)} AND ${userTokens.role} IN (${literals(grantableRoles(role))}))`,
   );
-  return sql`EXISTS (SELECT 1 FROM ${users} AS inviter WHERE inviter.id = ${userTokens.invitedBy} AND inviter.disabled_at IS NULL AND (${sql.join(clauses, sql` OR `)}))`;
+  return sql`EXISTS (SELECT 1 FROM ${users} AS inviter JOIN ${workspaceMembers} AS inviter_member ON inviter_member.user_id = inviter.id AND inviter_member.workspace_id = ${userTokens.workspaceId} WHERE inviter.id = ${userTokens.invitedBy} AND inviter.disabled_at IS NULL AND (${sql.join(clauses, sql` OR `)}))`;
 }
 
 /** An invitation that can be accepted: live, and its inviter still grants its role. */

@@ -2,6 +2,7 @@ import type { DashboardAuth, UserRole } from "../../modules/users/types/user.typ
 import { maskEmail } from "../../utils/redact.ts";
 import type { CreatorNames } from "../components/created-by.tsx";
 import { roleAtLeast } from "../guards.tsx";
+import { workspaceAdminIds } from "../../modules/workspaces/services/membership.service.ts";
 import * as userAdminService from "../../modules/users/services/user-admin.service.ts";
 
 /* ─── Record ownership helpers (#219) ─── */
@@ -28,7 +29,7 @@ export function managesAll(auth: DashboardAuth): boolean {
 interface CreatorDirectory {
   /** "Created by" labels by `users.id`. */
   names: CreatorNames;
-  /** Active admins and the owner: only their keys may be made admin. */
+  /** Active admins and owners of the current workspace (#532): only their keys may be made admin. */
   adminIds: ReadonlySet<string>;
 }
 
@@ -39,7 +40,10 @@ interface CreatorDirectory {
  * members do not learn teammates' full addresses.
  */
 export async function creatorDirectory(auth: DashboardAuth): Promise<CreatorDirectory> {
-  const accounts = await userAdminService.listAccounts();
+  const [accounts, adminIds] = await Promise.all([
+    userAdminService.listAccounts(),
+    workspaceAdminIds(auth.workspaceId),
+  ]);
   const fullEmails = managesAll(auth);
   return {
     names: new Map(
@@ -48,11 +52,7 @@ export async function creatorDirectory(auth: DashboardAuth): Promise<CreatorDire
         account.name ?? (fullEmails ? account.email : maskEmail(account.email)),
       ]),
     ),
-    adminIds: new Set(
-      accounts
-        .filter((account) => !account.disabled && account.role !== "member")
-        .map((account) => account.id),
-    ),
+    adminIds,
   };
 }
 

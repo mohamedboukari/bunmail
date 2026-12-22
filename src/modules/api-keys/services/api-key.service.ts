@@ -2,6 +2,7 @@ import { and, asc, eq, exists, inArray, isNull, or, sql, type SQL } from "drizzl
 import { db } from "../../../db/index.ts";
 import { apiKeys } from "../models/api-key.schema.ts";
 import { users } from "../../users/models/user.schema.ts";
+import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
 import { ApiKeyCreatorInactiveError } from "../errors.ts";
 import { generateId } from "../../../utils/id.ts";
 import { generateApiKey } from "../../../utils/crypto.ts";
@@ -124,8 +125,16 @@ export async function createApiKey(
   } else {
     apiKey = await db.transaction(async (tx) => {
       const [creator] = await tx
-        .select({ role: users.role, disabledAt: users.disabledAt })
+        .select({ role: workspaceMembers.role, disabledAt: users.disabledAt })
         .from(users)
+        /** Its role in the key's workspace (#532); no membership, no key. */
+        .innerJoin(
+          workspaceMembers,
+          and(
+            eq(workspaceMembers.userId, users.id),
+            eq(workspaceMembers.workspaceId, scope.workspaceId),
+          ),
+        )
         .where(eq(users.id, createdByUserId))
         .for("share");
       if (!creator || creator.disabledAt !== null) {
@@ -361,10 +370,17 @@ export async function setApiKeyAdmin(
       db
         .select({ one: sql`1` })
         .from(users)
+        .innerJoin(
+          workspaceMembers,
+          and(
+            eq(workspaceMembers.userId, users.id),
+            eq(workspaceMembers.workspaceId, apiKeys.workspaceId),
+          ),
+        )
         .where(
           and(
             eq(users.id, apiKeys.createdByUserId),
-            inArray(users.role, ADMIN_ROLES),
+            inArray(workspaceMembers.role, ADMIN_ROLES),
             isNull(users.disabledAt),
           ),
         ),

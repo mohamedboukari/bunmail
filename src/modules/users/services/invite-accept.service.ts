@@ -134,7 +134,7 @@ export async function acceptInvitation(
         const { email, role, workspaceId } = spent;
 
         const userId = generateId("usr");
-        await tx.insert(users).values({ id: userId, email, name, role });
+        await tx.insert(users).values({ id: userId, email, name });
         /** A member of the workspace it was invited into (#526). */
         await setMembership(tx, { workspaceId, userId, role });
         const credentialId = generateId("crd");

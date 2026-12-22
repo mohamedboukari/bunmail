@@ -13,7 +13,7 @@ Server-rendered web UI for managing BunMail. Built with Elysia JSX (`@elysiajs/h
 | DASHBOARD_LOGIN_RATE_LIMIT_ENABLED | No       | `true`        | Master switch for login brute-force protection |
 | DASHBOARD_LOGIN_RATE_LIMIT_MAX     | No       | `5`           | Failed attempts per IP per window before lockout: a whole number from 1 to 100; anything else (not a number, 0, a decimal, out of range) refuses to boot (#220). Also budgets the password checks of the ownership transfer, the password change and the 2FA enrolment start. Two-factor code checks have a fixed budget of their own (5 per 15 minutes), whatever this says |
 | DASHBOARD_LOGIN_RATE_LIMIT_WINDOW  | No       | `900`         | Lockout window in seconds (default 15 minutes): 60 to 86400; anything else refuses to boot (#220) |
-| REQUIRE_2FA                        | No       | `none`        | Who must set up two-factor authentication before using the dashboard (#220): `none` (nobody), `owner` (the owner), `admin` (admins and the owner). Case-insensitive; anything else refuses to boot. An account it covers without a second factor can open only its Two-factor page until it enrols. The default `none` means upgrading never locks anyone out. See [Two-factor authentication](#two-factor-authentication-220). |
+| REQUIRE_2FA                        | No       | `none`        | Who must set up two-factor authentication before using the dashboard (#220): `none` (nobody), `owner` (owners), `admin` (admins and owners). The highest role the account holds in any workspace counts (#532). Case-insensitive; anything else refuses to boot. An account it covers without a second factor can open only its Two-factor page until it enrols. The default `none` means upgrading never locks anyone out. See [Two-factor authentication](#two-factor-authentication-220). |
 | AUDIT_LOG_RETENTION_DAYS           | No       | `365`         | Days audit log entries are kept (#221): a whole number from 30 to 3650; anything else refuses to boot. See [Audit log](#audit-log-221). |
 | INVITE_EXPIRY_DAYS                 | No       | `7`           | Days an invitation link stays valid (#217): a whole number from 1 to 90; anything else refuses to boot. |
 | SYSTEM_MAIL_FROM                   | No       | _(empty)_     | Sender of invitation emails (#217) and new-device sign-in alerts (#282): one bare address on a domain registered and DKIM-verified in BunMail; malformed refuses to boot. Unset, or its domain unusable: the inviter gets the link once on the Invitations page instead, and a sign-in from a new device is only logged. See [Invitations](#invitations-217) and [New-device alerts](#new-device-alerts-282). |
@@ -47,7 +47,7 @@ Account login (#216): email and password against the `users` and `user_credentia
 4. Reuse detection (see below): every session of the user is revoked, cookie cleared, `302`.
 5. A cross-origin `POST`: `403` (CSRF second layer, #133; see [Same-origin check](#same-origin-check-133-420)). It runs before rotation, so a rejected request never carries a new token.
 6. Rotation, when due (see below).
-7. `REQUIRE_2FA` (#220): an account whose role the policy covers and that has no second factor gets a `302` to `/dashboard/account/two-factor` from every route except that page and its actions (logout and the assets are public routes, so they stay reachable). Logged at `debug` (`Two-factor enrolment required: redirected to the Two-factor page`).
+7. `REQUIRE_2FA` (#220): an account whose highest role (#532) the policy covers and that has no second factor gets a `302` to `/dashboard/account/two-factor` from every route except that page and its actions (logout and the assets are public routes, so they stay reachable). Logged at `debug` (`Two-factor enrolment required: redirected to the Two-factor page`).
 8. An account that belongs to no workspace gets `403` (#526), on every protected route; logout still works.
 9. The request goes on with `auth` (#222), the account's workspace included (`auth.workspaceId`), then the route's role check (see [Roles](#roles-222)).
 
@@ -75,17 +75,27 @@ Every protected handler gets `auth` on its context, built from the guard's singl
 ```ts
 auth: {
   workspaceId: string; // the workspace the request is limited to (#526)
-  user: { id: string; email: string; role: "owner" | "admin" | "member" };
+  user: {
+    id: string;
+    email: string;
+    /** In `workspaceId` (#532): what the guards rank. */
+    role: "owner" | "admin" | "member";
+    /** The highest role held in any workspace: `REQUIRE_2FA` and the SSO rules. */
+    highestRole: "owner" | "admin" | "member";
+    /** The one account that owns the instance. */
+    isInstanceOwner: boolean;
+  };
   session: { id: string; assurance: "password" | "mfa" };
 }
 ```
 
-The role is read on every request, so a role change applies on the next request. `src/pages/guards.tsx` holds the checks, used as each route's own `beforeHandle` (they run after the guard):
+The role is the one the account holds in the workspace the session works in (#532); an account can be an admin in one and a member in another. It is read on every request, so a role change applies on the next request. `src/pages/guards.tsx` holds the checks, used as each route's own `beforeHandle` (they run after the guard):
 
 | Helper | Lets through | Used for |
 |---|---|---|
 | `memberGuard` | any signed-in account | home, change password (form and `POST`, #279), active sessions (the page and both sign-out actions, own sessions only, #281), two-factor authentication (the page and its four actions, own account only, #220), send (form and `POST`), emails and inbound lists and detail pages, restore from trash (single message), inbound reply form, tombstones, templates (view and create; edit and delete of the member's own templates, checked in the service, #219), API keys (#219: the page, create, allowed senders and revoke, scoped in the service to the member's own keys; a member's keys are always restricted), and the view pages (`GET`) of domains, webhooks and their deliveries, DMARC reports and suppressions |
-| `adminGuard` | admins and the owner | the Invitations page and its actions (#217; which roles an account may grant is checked in the service), the Users page and its actions (#218, including Reset password #277; the owner-only and members-only rules are checked in the service), the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound. Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
+| `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound. Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
+| `accountsGuard` | admins and the owner, in the default workspace only (#532) | the Invitations page and its actions (#217; which roles an account may grant is checked in the service), the Users page and its actions (#218, including Reset password #277; the owner-only and members-only rules are checked in the service), and both CSV exports. They act on the accounts of the whole instance until members are managed per workspace (#533) |
 | `ownerGuard` | the owner | no route: role changes and ownership transfer (#218) are owner-only inside the account service, which checks the live role in its transaction |
 
 They are thin wrappers of `requireRole(min)`, which ranks owner > admin > member. `requireAssurance(level)` is the same kind of check on the session: `requireAssurance("mfa")` refuses a `password` session. No route uses it: two-factor authentication (#220) is enforced by the login (a `pending` session until the code) and by the `REQUIRE_2FA` policy in the guard, so accounts without a second factor keep working unchanged.
@@ -294,7 +304,7 @@ Recorded from the dashboard: sign-in (success, each failure with its reason, a l
 
 ### CSV exports (#430)
 
-Every dashboard table can be downloaded as CSV by **admins and the owner** (`adminGuard` on every export route; a member gets the 403 page and sees no link). An **Export CSV** link sits in the page header (on the API keys page, next to the tabs) and carries the page's current filters, so the file holds what the page lists, every page of it, not only the one on screen. Admins see every API key's records: the exports are unscoped, like the lists.
+Every dashboard table can be downloaded as CSV by **admins and the owner** (`adminGuard` on every export route, `accountsGuard` on users and invitations; a member gets the 403 page and sees no link). An **Export CSV** link sits in the page header (on the API keys page, next to the tabs) and carries the page's current filters, so the file holds what the page lists, every page of it, not only the one on screen. Admins see every API key's records: the exports are unscoped, like the lists.
 
 | Page | Export route | Filters it follows | Columns |
 |------|--------------|--------------------|---------|

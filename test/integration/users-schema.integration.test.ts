@@ -20,6 +20,7 @@ import {
   USER_ROLES,
 } from "../../src/modules/users/types/user.types.ts";
 import { users } from "../../src/modules/users/models/user.schema.ts";
+import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { userCredentials } from "../../src/modules/users/models/user-credential.schema.ts";
 import { sessions } from "../../src/modules/users/models/session.schema.ts";
 import { userTokens } from "../../src/modules/users/models/user-token.schema.ts";
@@ -28,9 +29,9 @@ import { truncateAll, db } from "./_helpers.ts";
 
 const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
 
-async function createUser(email: string, role: "owner" | "admin" | "member" = "member") {
+async function createUser(email: string, isInstanceOwner = false) {
   const id = generateId("usr");
-  await db.insert(users).values({ id, email, role });
+  await db.insert(users).values({ id, email, isInstanceOwner });
   return id;
 }
 
@@ -71,12 +72,12 @@ beforeEach(async () => {
 });
 
 describe("users", () => {
-  test("exactly one owner", async () => {
-    await createUser("owner@example.org", "owner");
-    await rejects(createUser("second@example.org", "owner"), "users_single_owner");
-    /** Admins and members are unlimited. */
-    await createUser("a1@example.org", "admin");
-    await createUser("a2@example.org", "admin");
+  test("exactly one instance owner", async () => {
+    await createUser("owner@example.org", true);
+    await rejects(createUser("second@example.org", true), "users_single_instance_owner");
+    /** Everyone else is unlimited. */
+    await createUser("a1@example.org");
+    await createUser("a2@example.org");
     expect(await db.select().from(users)).toHaveLength(3);
   });
 
@@ -87,41 +88,42 @@ describe("users", () => {
   });
 
   test("an unknown role is rejected by the database", async () => {
+    const userId = await createUser("x@example.org");
     await rejects(
       db
-        .insert(users)
-        .values({ id: generateId("usr"), email: "x@example.org", role: "root" }),
-      "users_role_check",
+        .insert(workspaceMembers)
+        .values({ workspaceId: "ws_default", userId, role: "root" }),
+      "workspace_members_role_check",
     );
   });
 
   test("ownership transfer in one transaction keeps exactly one owner", async () => {
-    const owner = await createUser("owner@example.org", "owner");
-    const admin = await createUser("admin@example.org", "admin");
+    const owner = await createUser("owner@example.org", true);
+    const admin = await createUser("admin@example.org");
 
     await db.transaction(async (tx) => {
-      await tx.update(users).set({ role: "admin" }).where(eq(users.id, owner));
-      await tx.update(users).set({ role: "owner" }).where(eq(users.id, admin));
+      await tx.update(users).set({ isInstanceOwner: false }).where(eq(users.id, owner));
+      await tx.update(users).set({ isInstanceOwner: true }).where(eq(users.id, admin));
     });
 
-    const owners = await db.select().from(users).where(eq(users.role, "owner"));
+    const owners = await db.select().from(users).where(eq(users.isInstanceOwner, true));
     expect(owners.map((u) => u.id)).toEqual([admin]);
   });
 
   test("a transfer that would leave two owners rolls back entirely", async () => {
-    const owner = await createUser("owner@example.org", "owner");
-    const admin = await createUser("admin@example.org", "admin");
+    const owner = await createUser("owner@example.org", true);
+    const admin = await createUser("admin@example.org");
 
     await rejects(
       db.transaction(async (tx) => {
-        await tx.update(users).set({ role: "owner" }).where(eq(users.id, admin));
+        await tx.update(users).set({ isInstanceOwner: true }).where(eq(users.id, admin));
         await tx.update(users).set({ name: "never written" }).where(eq(users.id, owner));
       }),
-      "users_single_owner",
+      "users_single_instance_owner",
     );
 
     const rows = await db.select().from(users);
-    expect(rows.filter((u) => u.role === "owner").map((u) => u.id)).toEqual([owner]);
+    expect(rows.filter((u) => u.isInstanceOwner).map((u) => u.id)).toEqual([owner]);
     expect(rows.find((u) => u.id === owner)?.name).toBeNull();
   });
 });
@@ -269,7 +271,7 @@ describe("sessions and user_tokens", () => {
   });
 
   test("deleting a user removes its credentials, sessions and tokens; its invitations survive", async () => {
-    const owner = await createUser("owner@example.org", "owner");
+    const owner = await createUser("owner@example.org", true);
     const member = await createUser("m@example.org");
     await db.insert(userCredentials).values({
       id: generateId("crd"),
@@ -344,7 +346,7 @@ describe("passkey-sized values and value-set drift", () => {
 
   test("the CHECK constraints in the database list every TypeScript value", async () => {
     const rows = await db.execute(
-      sql`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname IN ('users_role_check','user_credentials_type_check','sessions_assurance_check','sessions_auth_method_check','user_tokens_purpose_check','user_tokens_role_check')`,
+      sql`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname IN ('workspace_members_role_check','user_credentials_type_check','sessions_assurance_check','sessions_auth_method_check','user_tokens_purpose_check','user_tokens_role_check')`,
     );
     const defs = new Map(rows.map((r) => [String(r["conname"]), String(r["def"])]));
     const expectAll = (name: string, values: readonly string[]) => {
@@ -352,7 +354,7 @@ describe("passkey-sized values and value-set drift", () => {
       expect(def).toBeDefined();
       for (const v of values) expect(def).toContain(`'${v}'`);
     };
-    expectAll("users_role_check", USER_ROLES);
+    expectAll("workspace_members_role_check", USER_ROLES);
     expectAll("user_tokens_role_check", USER_ROLES);
     expectAll("user_credentials_type_check", CREDENTIAL_TYPES);
     expectAll("sessions_auth_method_check", CREDENTIAL_TYPES);

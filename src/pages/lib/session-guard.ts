@@ -68,8 +68,8 @@ const NO_WORKSPACE =
  * 9. The request goes on with `auth` (#222): the account (id, email,
  *    role), the session (id, assurance) and the workspace it works in
  *    (#526), all from the lookup in step 3, so a request costs exactly one session query. Each route's own
- *    `beforeHandle` (`memberGuard`, `adminGuard`, `ownerGuard` from
- *    `guards.tsx`) then checks the role.
+ *    `beforeHandle` (`memberGuard`, `adminGuard`, `accountsGuard`, `ownerGuard`
+ *    from `guards.tsx`) then checks the role held in that workspace (#532).
  *
  * It is a `resolve`, not an `onBeforeHandle`, so the type of `auth`
  * flows to every handler registered after it. A `resolve` can only stop
@@ -195,12 +195,12 @@ export function withSessionGuard(app: PublicDashboard) {
      */
     if (
       !session.hasSecondFactor &&
-      twoFactorRequired(config.dashboard.require2fa, session.role) &&
+      twoFactorRequired(config.dashboard.require2fa, session.highestRole) &&
       !isTwoFactorEnrolmentPath(path)
     ) {
       logger.debug("Two-factor enrolment required: redirected to the Two-factor page", {
         sessionId: session.sessionId,
-        role: session.role,
+        role: session.highestRole,
         path,
       });
       redirect(set, TWO_FACTOR_PAGE);
@@ -213,7 +213,8 @@ export function withSessionGuard(app: PublicDashboard) {
      * redirect to the login page either, which would only sign in again
      * and loop; logout is a public route, so it still works.
      */
-    if (session.workspaceId === null) {
+    const { workspaceId, role } = session;
+    if (workspaceId === null || role === null) {
       logger.warn("Dashboard access denied: the account belongs to no workspace", {
         userId: session.userId,
         path,
@@ -222,10 +223,10 @@ export function withSessionGuard(app: PublicDashboard) {
     }
 
     /** The sidebar hides admin-only links from members (#218). */
-    setViewerRole(session.role);
+    setViewerRole(role);
     /** Sign-in methods stays in the sidebar while the account has an SSO link (#224). */
     setViewerHasSsoLink(session.hasSsoLink);
-    return { auth: toDashboardAuth(session, session.workspaceId) };
+    return { auth: toDashboardAuth(session, { workspaceId, role }) };
   });
 }
 

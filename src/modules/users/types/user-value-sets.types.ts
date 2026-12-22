@@ -6,12 +6,12 @@ import { sql, type SQL } from "drizzle-orm";
  * typo can never become a privilege: an unknown role is rejected on write.
  */
 
-/** Exactly one `owner` (database-enforced), any number of admins and members. */
+/** An account's role in one workspace (#532). */
 export const USER_ROLES = ["owner", "admin", "member"] as const;
-/** A dashboard account's role; the guard (#222) ranks them owner > admin > member. */
+/** A role in a workspace; the guard (#222) ranks them owner > admin > member. */
 export type UserRole = (typeof USER_ROLES)[number];
 
-/** Narrows a stored `users.role` value to a known role (#222). */
+/** Narrows a stored `workspace_members.role` value to a known role (#222). */
 export function isUserRole(value: string): value is UserRole {
   return USER_ROLES.some((role) => role === value);
 }

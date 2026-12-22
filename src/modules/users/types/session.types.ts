@@ -55,8 +55,15 @@ export interface ActiveSession {
   userId: string;
   /** The account's stored (lower-cased) email. PII: never log it raw. */
   email: string;
-  /** The account's role, read on every request so a role change applies at once. */
-  role: UserRole;
+  /**
+   * The account's role in `workspaceId` (#532), read on every request so a
+   * role change applies at once; `null` when it belongs to no workspace.
+   */
+  role: UserRole | null;
+  /** The highest role the account holds anywhere (#532), for `REQUIRE_2FA`. */
+  highestRole: UserRole;
+  /** The account runs the instance (#532). */
+  isInstanceOwner: boolean;
   /** How far the session got through login (`password` or `mfa` here). */
   assurance: SessionAssurance;
   /**
@@ -97,8 +104,12 @@ export interface DashboardAuth {
     id: string;
     /** Stored (lower-cased) email. PII: route it through `redactEmail` before logging. */
     email: string;
-    /** Role the route guards rank: owner > admin > member. */
+    /** Role in `workspaceId`, which the route guards rank: owner > admin > member (#532). */
     role: UserRole;
+    /** The highest role the account holds anywhere (#532): `REQUIRE_2FA` and the SSO rules. */
+    highestRole: UserRole;
+    /** The account runs the instance (#532): accounts, instance events. */
+    isInstanceOwner: boolean;
   };
   session: {
     /** `sessions.id`; safe to log, not a credential. */

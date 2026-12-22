@@ -60,7 +60,13 @@ function exportEvents(): Promise<Array<typeof auditEvents.$inferSelect>> {
 function adminAuth(): DashboardAuth {
   return {
     workspaceId: "ws_default",
-    user: { id: ids.admin, email: "admin@example.com", role: "admin" },
+    user: {
+      id: ids.admin,
+      email: "admin@example.com",
+      role: "admin",
+      highestRole: "admin",
+      isInstanceOwner: false,
+    },
     session: { id: "ses_x", assurance: "password" },
   };
 }

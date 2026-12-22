@@ -66,6 +66,15 @@ export const sessions = pgTable(
       { onDelete: "cascade" },
     ),
 
+    /**
+     * The workspace the session works in (#532), or null for the one the
+     * account joined first. A preference, not a grant: the session lookup
+     * uses it only while the account is a member of it
+     * (`currentWorkspaceOf`). No foreign key, for the same reason, and
+     * because `workspaces` already depends on `users`.
+     */
+    workspaceId: varchar("workspace_id", { length: 36 }),
+
     /** Hard expiry; sliding refresh updates it along with `last_seen_at`. */
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 

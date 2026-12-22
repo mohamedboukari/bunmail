@@ -8,8 +8,8 @@
  *
  * - statically: a public route never runs the session guard; every other
  *   route runs it and carries exactly the role guard its level names
- *   (`memberGuard`, `adminGuard`, `ownerGuard`), so a forgotten wrapper
- *   fails even where the behaviour would not show it;
+ *   (`memberGuard`, `adminGuard`, `accountsGuard`, `ownerGuard`), so a
+ *   forgotten wrapper fails even where the behaviour would not show it;
  * - over HTTP, for every protected route: no cookie → 302 to the login
  *   page; a member, an admin and the owner → 403 when their role is too
  *   low, and neither 403 nor a bounce to the login page when it is not.
@@ -18,6 +18,9 @@
  * minimal valid body: otherwise a request would stop at 422 and never
  * reach the guard. Path params are dummy ids, so most actions answer
  * "not found" and change nothing.
+ *
+ * The same table then runs with accounts that hold a different role in each
+ * of two workspaces (#532): a role counts only where it is held.
  *
  * Also covers `requireAssurance` on a test-only route (no production
  * route uses it: 2FA, #220, is enforced by the `REQUIRE_2FA` policy in
@@ -29,9 +32,7 @@
 import { describe, test, expect, beforeAll, spyOn } from "bun:test";
 import { Elysia } from "elysia";
 import { html } from "@elysiajs/html";
-import { eq } from "drizzle-orm";
-import { db, seed, truncateAll } from "./_helpers.ts";
-import { users } from "../../src/modules/users/models/user.schema.ts";
+import { seed, truncateAll } from "./_helpers.ts";
 import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
 import { apiPlugins } from "../../src/modules/api-plugins.ts";
 import { landingPlugin } from "../../src/pages/landing.plugin.tsx";
@@ -39,6 +40,7 @@ import { faviconPlugin } from "../../src/pages/favicon.ts";
 import { withRequestContext } from "../../src/middleware/request-context.ts";
 import { getLogContext } from "../../src/utils/log-context.ts";
 import {
+  accountsGuard,
   adminGuard,
   memberGuard,
   ownerGuard,
@@ -57,7 +59,8 @@ import {
 
 const app = new Elysia().use(pagesPlugin);
 
-type Access = "public" | UserRole;
+/** `accounts`: an admin, in the default workspace only (#532). */
+type Access = "public" | "accounts" | UserRole;
 
 interface RouteSpec {
   /** `public`: no session. Otherwise the lowest role that may open it. */
@@ -185,24 +188,24 @@ const ROUTES: Record<string, RouteSpec> = {
   },
   "POST /dashboard/api-keys/:id/revoke": { access: "member" },
 
-  "GET /dashboard/invitations": { access: "admin" },
+  "GET /dashboard/invitations": { access: "accounts" },
   "POST /dashboard/invitations": {
-    access: "admin",
+    access: "accounts",
     body: (caller) => ({ email: `${caller}.invitee@example.com`, role: "member" }),
   },
-  "POST /dashboard/invitations/:id/revoke": { access: "admin" },
-  "POST /dashboard/invitations/:id/resend": { access: "admin" },
+  "POST /dashboard/invitations/:id/revoke": { access: "accounts" },
+  "POST /dashboard/invitations/:id/resend": { access: "accounts" },
 
   /** The role and owner rules are in the service (users-admin integration test). */
-  "GET /dashboard/users": { access: "admin" },
+  "GET /dashboard/users": { access: "accounts" },
   /** Read-only security history (#221): the owner and admins, never members. */
   "GET /dashboard/audit-log": { access: "admin" },
-  "POST /dashboard/users/:id/role": { access: "admin", body: { role: "member" } },
-  "POST /dashboard/users/:id/deactivate": { access: "admin" },
-  "POST /dashboard/users/:id/reactivate": { access: "admin" },
-  "POST /dashboard/users/:id/remove": { access: "admin", body: { confirm: "x" } },
-  "POST /dashboard/users/:id/transfer": { access: "admin", body: { password: "x" } },
-  "POST /dashboard/users/:id/reset-password": { access: "admin" },
+  "POST /dashboard/users/:id/role": { access: "accounts", body: { role: "member" } },
+  "POST /dashboard/users/:id/deactivate": { access: "accounts" },
+  "POST /dashboard/users/:id/reactivate": { access: "accounts" },
+  "POST /dashboard/users/:id/remove": { access: "accounts", body: { confirm: "x" } },
+  "POST /dashboard/users/:id/transfer": { access: "accounts", body: { password: "x" } },
+  "POST /dashboard/users/:id/reset-password": { access: "accounts" },
 
   "GET /dashboard/domains": { access: "member" },
   "GET /dashboard/domains/:id": { access: "member" },
@@ -291,18 +294,28 @@ const ROUTES: Record<string, RouteSpec> = {
   "GET /dashboard/domains/export.csv": { access: "admin" },
   "GET /dashboard/templates/export.csv": { access: "admin" },
   "GET /dashboard/webhooks/export.csv": { access: "admin" },
-  "GET /dashboard/users/export.csv": { access: "admin" },
-  "GET /dashboard/invitations/export.csv": { access: "admin" },
+  "GET /dashboard/users/export.csv": { access: "accounts" },
+  "GET /dashboard/invitations/export.csv": { access: "accounts" },
 };
 
 /** The role guard each access level must carry. */
-const GUARD_FOR: Record<UserRole, unknown> = {
+const GUARD_FOR: Record<Exclude<Access, "public">, unknown> = {
   member: memberGuard,
   admin: adminGuard,
+  accounts: accountsGuard,
   owner: ownerGuard,
 };
 
-const RANK: Record<Access, number> = { public: 0, member: 1, admin: 2, owner: 3 };
+/** Every role guard, to spot a route carrying none, two or the wrong one. */
+const ROLE_GUARDS = new Set<unknown>(Object.values(GUARD_FOR));
+
+const RANK: Record<Access, number> = {
+  public: 0,
+  member: 1,
+  admin: 2,
+  accounts: 2,
+  owner: 3,
+};
 const ROLES: UserRole[] = ["member", "admin", "owner"];
 
 /** The `beforeHandle` entries Elysia stored for a route (`{ fn, subType? }`). */
@@ -401,9 +414,7 @@ describe("Dashboard route table (#222)", () => {
       if (!spec) continue;
       const hooks = beforeHandleHooks(route.hooks);
       const hasSessionGuard = hooks.some((h) => h.subType === "resolve");
-      const roleGuards = hooks
-        .map((h) => h.fn)
-        .filter((fn) => fn === memberGuard || fn === adminGuard || fn === ownerGuard);
+      const roleGuards = hooks.map((h) => h.fn).filter((fn) => ROLE_GUARDS.has(fn));
       if (spec.access === "public") {
         if (hasSessionGuard || roleGuards.length > 0) wrong.push(`${key}: guarded`);
       } else if (!hasSessionGuard) {
@@ -441,6 +452,46 @@ describe("Dashboard route table (#222)", () => {
         }
       }
     });
+  }
+});
+
+describe("Roles per workspace (#532) over the route table", () => {
+  const WS_B = "ws_test_b";
+  /** The role each account holds in the default workspace and in the other one. */
+  const accounts = [
+    { email: "a-admin@example.com", ws_default: "admin", [WS_B]: "member" },
+    { email: "b-owner@example.com", ws_default: "member", [WS_B]: "owner" },
+  ] as const;
+
+  beforeAll(() => seed.workspace({ id: WS_B, slug: "test-b" }));
+
+  for (const account of accounts) {
+    for (const workspaceId of ["ws_default", WS_B] as const) {
+      const role = account[workspaceId];
+
+      test(`${account.email} is ${role} in ${workspaceId}, on every route`, async () => {
+        const email = `${workspaceId}-${account.email}`;
+        const { id } = await seed.user({ email, role: account.ws_default });
+        await seed.role(id, account[WS_B], WS_B);
+
+        const wrong: string[] = [];
+        for (const [key, spec] of Object.entries(ROUTES)) {
+          if (spec.access === "public") continue;
+          const [method = "", path = ""] = key.split(" ");
+          const body = typeof spec.body === "function" ? spec.body(email) : spec.body;
+          /** A session each: some routes sign the other sessions out. */
+          const { token } = await seed.session({ userId: id, workspaceId });
+          const { status } = await call(method, path, token, body);
+          const allowed =
+            RANK[role] >= RANK[spec.access] &&
+            (spec.access !== "accounts" || workspaceId === "ws_default");
+          if (status >= 500 || (status === 403) === allowed) {
+            wrong.push(`${key}: ${status}`);
+          }
+        }
+        expect(wrong).toEqual([]);
+      }, 60_000);
+    }
   }
 });
 
@@ -528,7 +579,7 @@ describe("Role denial (#222)", () => {
     const { id } = await seed.user({ email: "promoted@example.com", role: "member" });
     const { token } = await seed.session({ userId: id });
     expect((await call("GET", "/dashboard/users", token)).status).toBe(403);
-    await db.update(users).set({ role: "admin" }).where(eq(users.id, id));
+    await seed.role(id, "admin");
     expect((await call("GET", "/dashboard/users", token)).status).toBe(200);
   });
 });
@@ -546,8 +597,9 @@ const probe = new Elysia({ prefix: "/probe" })
   .resolve(async ({ request, status }) => {
     const token = readSessionCookie(request.headers.get("cookie"));
     const session = token ? await sessionService.findActiveSession(token) : null;
-    if (!session?.workspaceId) return status(401, "no session");
-    return { auth: toDashboardAuth(session, session.workspaceId) };
+    if (!session?.workspaceId || !session.role) return status(401, "no session");
+    const { workspaceId, role } = session;
+    return { auth: toDashboardAuth(session, { workspaceId, role }) };
   })
   .get("/mfa", ({ auth }) => `ok ${auth.session.assurance}`, {
     beforeHandle: requireAssurance("mfa"),
@@ -602,10 +654,17 @@ describe("auth context (#222)", () => {
     const found = await sessionService.findActiveSession(session.token);
     expect(found).not.toBeNull();
     expect(found?.workspaceId).toBe("ws_default");
-    if (!found?.workspaceId) return;
-    expect(toDashboardAuth(found, found.workspaceId)).toEqual({
+    if (!found?.workspaceId || !found.role) return;
+    const { workspaceId, role } = found;
+    expect(toDashboardAuth(found, { workspaceId, role })).toEqual({
       workspaceId: "ws_default",
-      user: { id, email: "context@example.com", role: "admin" },
+      user: {
+        id,
+        email: "context@example.com",
+        role: "admin",
+        highestRole: "admin",
+        isInstanceOwner: false,
+      },
       session: { id: session.id, assurance: "mfa" },
     });
   });

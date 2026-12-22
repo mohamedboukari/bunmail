@@ -40,7 +40,13 @@ function ctx(
   return {
     auth: {
       workspaceId: "ws_default",
-      user: { id: "usr_1", email: "someone@example.com", role },
+      user: {
+        id: "usr_1",
+        email: "someone@example.com",
+        role,
+        highestRole: role,
+        isInstanceOwner: role === "owner",
+      },
       session: { id: "ses_1", assurance },
     },
     request: new Request("http://localhost/dashboard/api-keys", { method: "POST" }),
@@ -138,6 +144,8 @@ describe("toDashboardAuth", () => {
           userId: "usr_9",
           email: "a@example.com",
           role: "admin",
+          highestRole: "owner",
+          isInstanceOwner: false,
           assurance: "mfa",
           workspaceId: "ws_9",
           hasSecondFactor: true,
@@ -146,11 +154,17 @@ describe("toDashboardAuth", () => {
           rotationDue: false,
           graceOver: false,
         },
-        "ws_9",
+        { workspaceId: "ws_9", role: "admin" },
       ),
     ).toEqual({
       workspaceId: "ws_9",
-      user: { id: "usr_9", email: "a@example.com", role: "admin" },
+      user: {
+        id: "usr_9",
+        email: "a@example.com",
+        role: "admin",
+        highestRole: "owner",
+        isInstanceOwner: false,
+      },
       session: { id: "ses_9", assurance: "mfa" },
     });
   });

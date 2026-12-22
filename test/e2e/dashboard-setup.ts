@@ -1,4 +1,5 @@
 import { mock, beforeAll } from "bun:test";
+import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 import type {
   AcceptInvitationResult,
@@ -226,6 +227,8 @@ export const findActiveSession = mock((token: string): Promise<ActiveSession | n
       userId: s.userId,
       email: s.email,
       role: s.role,
+      highestRole: s.role,
+      isInstanceOwner: s.role === "owner",
       assurance: s.assurance,
       workspaceId: "ws_default",
       /** No second factor (#220, #223): its SQL and the 2FA flows are integration-tested. */
@@ -973,6 +976,22 @@ export function registerDashboardMocks(): void {
     removeAccount: accountAction,
     transferOwnership: accountAction,
     issuePasswordReset,
+  }));
+  /** Every export: mock.module leaks across files. The SQL ones are integration-tested (#532). */
+  void mock.module("../../src/modules/workspaces/services/membership.service.ts", () => ({
+    setMembership: mock(() => Promise.resolve()),
+    setDefaultWorkspaceRole: mock(() => Promise.resolve()),
+    currentWorkspaceOf: mock(() => sql`null`),
+    defaultWorkspaceRoleOf: mock(() => sql`null`),
+    highestRoleOf: mock(() => sql`null`),
+    highestRoleOfId: mock(() => sql`null`),
+    workspaceAdminIds: mock(() =>
+      Promise.resolve(
+        new Set(
+          ACCOUNTS.filter((a) => !a.disabled && a.role !== "member").map((a) => a.id),
+        ),
+      ),
+    ),
   }));
   void mock.module("../../src/modules/users/services/passkey.service.ts", () => ({
     listPasskeys,

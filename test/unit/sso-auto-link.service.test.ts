@@ -546,8 +546,10 @@ describe("races on one account (#224 part 4)", () => {
     expect(auto.ok).toBe(true);
     expect(explicit).toMatchObject({ ok: false, reason: "provider_already_linked" });
     expect(links).toEqual([{ userId: "usr_1", sub: "sub-1" }]);
-    expect(linesOf(2).slice(0, 2)).toEqual([
+    /** The lock, then the role and factor in a statement of their own (#532). */
+    expect(linesOf(2).slice(0, 3)).toEqual([
       "2:select:users:for-update",
+      "2:select:users",
       "2:select:sessions:for-update",
     ]);
   });
