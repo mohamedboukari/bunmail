@@ -60,9 +60,15 @@ type RouteGuard = (ctx: GuardContext) => string | Promise<string> | undefined;
 /**
  * Builds the `auth` context from the guard's session lookup. Pure: the
  * lookup already returned every field, so no further query is needed.
+ * `workspaceId` is a parameter because the lookup's may be `null`: the
+ * caller must have refused that case (#526).
  */
-export function toDashboardAuth(session: ActiveSession): DashboardAuth {
+export function toDashboardAuth(
+  session: ActiveSession,
+  workspaceId: string,
+): DashboardAuth {
   return {
+    workspaceId,
     user: { id: session.userId, email: session.email, role: session.role },
     session: { id: session.sessionId, assurance: session.assurance },
   };

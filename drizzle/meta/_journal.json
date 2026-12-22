@@ -351,6 +351,13 @@
       "when": 1797610709270,
       "tag": "0049_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797950390412,
+      "tag": "0050_workspace_memberships_backfill",
+      "breakpoints": true
     }
   ]
 }

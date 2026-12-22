@@ -38,6 +38,7 @@ import {
   revokeOpenInvites,
   withInviteLock,
 } from "./invite-store.service.ts";
+import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
 
 /**
  * Issuing invitations (#217): creating and resending one under the address
@@ -101,6 +102,11 @@ async function replaceInvite(
       purpose: INVITE,
       role: input.role,
       invitedBy: input.actor.id,
+      /**
+       * The workspace the account will join (#526). Invitations are
+       * instance-wide until members are managed per workspace (#516).
+       */
+      workspaceId: DEFAULT_WORKSPACE_ID,
       tokenHash: hash,
       expiresAt: expiryAfterDays(config.invites.expiryDays),
     })

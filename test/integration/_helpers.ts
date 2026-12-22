@@ -19,7 +19,10 @@ import { generateId } from "../../src/utils/id.ts";
 import { db } from "../../src/db/index.ts";
 import { apiKeys } from "../../src/modules/api-keys/models/api-key.schema.ts";
 import { domains } from "../../src/modules/domains/models/domain.schema.ts";
-import { workspaces } from "../../src/modules/workspaces/models/workspace.schema.ts";
+import {
+  workspaceMembers,
+  workspaces,
+} from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { emails } from "../../src/modules/emails/models/email.schema.ts";
 import { suppressions } from "../../src/modules/suppressions/models/suppression.schema.ts";
 import { templates } from "../../src/modules/templates/models/template.schema.ts";
@@ -348,6 +351,8 @@ export const seed = {
     role?: UserRole;
     password?: string;
     disabledAt?: Date;
+    /** The workspace it belongs to (#526); `null` = none, omitted = the default one. */
+    workspaceId?: string | null;
   }): Promise<{ id: string }> {
     const id = generateId("usr");
     await db.insert(users).values({
@@ -356,6 +361,13 @@ export const seed = {
       role: opts.role ?? "member",
       disabledAt: opts.disabledAt ?? null,
     });
+    if (opts.workspaceId !== null) {
+      await db.insert(workspaceMembers).values({
+        workspaceId: opts.workspaceId ?? "ws_default",
+        userId: id,
+        role: opts.role ?? "member",
+      });
+    }
     if (opts.password !== undefined) {
       await db.insert(userCredentials).values({
         id: generateId("crd"),

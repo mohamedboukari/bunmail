@@ -66,6 +66,7 @@ const SESSION: ActiveSession = {
   email: "member@example.com",
   role: "member",
   assurance: "password",
+  workspaceId: "ws_default",
   hasSecondFactor: false,
   hasSsoLink: false,
   matched: "current",

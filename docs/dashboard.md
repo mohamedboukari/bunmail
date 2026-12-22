@@ -48,7 +48,8 @@ Account login (#216): email and password against the `users` and `user_credentia
 5. A cross-origin `POST`: `403` (CSRF second layer, #133; see [Same-origin check](#same-origin-check-133-420)). It runs before rotation, so a rejected request never carries a new token.
 6. Rotation, when due (see below).
 7. `REQUIRE_2FA` (#220): an account whose role the policy covers and that has no second factor gets a `302` to `/dashboard/account/two-factor` from every route except that page and its actions (logout and the assets are public routes, so they stay reachable). Logged at `debug` (`Two-factor enrolment required: redirected to the Two-factor page`).
-8. The request goes on with `auth` (#222), then the route's role check (see [Roles](#roles-222)).
+8. An account that belongs to no workspace gets `403` (#526), on every protected route; logout still works.
+9. The request goes on with `auth` (#222), the account's workspace included (`auth.workspaceId`), then the route's role check (see [Roles](#roles-222)).
 
 The guard is an Elysia `resolve`, so its result is typed on every handler registered after it. A `resolve` can only stop a request by returning `status()`, so each refusal above sets its headers (`location`, `set-cookie`) on `set` and returns `status(302 | 403 | 503, body)`.
 
@@ -69,6 +70,7 @@ Every protected handler gets `auth` on its context, built from the guard's singl
 
 ```ts
 auth: {
+  workspaceId: string; // the workspace the request is limited to (#526)
   user: { id: string; email: string; role: "owner" | "admin" | "member" };
   session: { id: string; assurance: "password" | "mfa" };
 }

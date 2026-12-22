@@ -30,6 +30,10 @@ import {
  */
 export type PublicDashboard = Elysia<"/dashboard">;
 
+/** What an account without a workspace gets instead of the dashboard (#526). */
+const NO_WORKSPACE =
+  "Your account does not belong to a workspace. Ask the owner of this BunMail instance to add you.";
+
 /**
  * The session guard (#216): every route registered after it requires a
  * live session. In order:
@@ -60,9 +64,10 @@ export type PublicDashboard = Elysia<"/dashboard">;
  *    sent to its Two-factor page (302) from every route but that page
  *    and its actions, until it enrols. Logout and the assets are public
  *    routes, so they stay reachable.
- * 8. The request goes on with `auth` (#222): the account (id, email,
- *    role) and the session (id, assurance), all from the lookup in step
- *    3, so a request costs exactly one session query. Each route's own
+ * 8. An account that belongs to no workspace (#526): 403.
+ * 9. The request goes on with `auth` (#222): the account (id, email,
+ *    role), the session (id, assurance) and the workspace it works in
+ *    (#526), all from the lookup in step 3, so a request costs exactly one session query. Each route's own
  *    `beforeHandle` (`memberGuard`, `adminGuard`, `ownerGuard` from
  *    `guards.tsx`) then checks the role.
  *
@@ -202,11 +207,25 @@ export function withSessionGuard(app: PublicDashboard) {
       return status(302, "");
     }
 
+    /**
+     * No workspace, no dashboard (#526). Never the default workspace: that
+     * would show one team's data to an account nobody added to it. Not a
+     * redirect to the login page either, which would only sign in again
+     * and loop; logout is a public route, so it still works.
+     */
+    if (session.workspaceId === null) {
+      logger.warn("Dashboard access denied: the account belongs to no workspace", {
+        userId: session.userId,
+        path,
+      });
+      return status(403, NO_WORKSPACE);
+    }
+
     /** The sidebar hides admin-only links from members (#218). */
     setViewerRole(session.role);
     /** Sign-in methods stays in the sidebar while the account has an SSO link (#224). */
     setViewerHasSsoLink(session.hasSsoLink);
-    return { auth: toDashboardAuth(session) };
+    return { auth: toDashboardAuth(session, session.workspaceId) };
   });
 }
 

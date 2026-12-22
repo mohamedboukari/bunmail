@@ -235,6 +235,7 @@ describe("CSV export response (#430)", () => {
         source,
         filters: [],
         auth: {
+          workspaceId: "ws_default",
           user: { id: ids.admin, email: "admin@example.com", role: "admin" },
           session: { id: "ses_x", assurance: "password" },
         },

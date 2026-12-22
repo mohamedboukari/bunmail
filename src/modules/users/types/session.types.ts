@@ -60,6 +60,12 @@ export interface ActiveSession {
   /** How far the session got through login (`password` or `mfa` here). */
   assurance: SessionAssurance;
   /**
+   * The workspace the account works in (#526), from the same query
+   * (`currentWorkspaceOf`); `null` when it belongs to none, and the guard
+   * then refuses it.
+   */
+  workspaceId: string | null;
+  /**
    * The account has a second factor (#220, #223): a confirmed `totp`
    * credential or a passkey, from the same query (`hasSecondFactor`). The
    * guard reads it for the `REQUIRE_2FA` policy.
@@ -84,6 +90,8 @@ export interface ActiveSession {
  * `auth` (#222). Built from the guard's single session lookup.
  */
 export interface DashboardAuth {
+  /** The workspace every page and action of this request is limited to (#526). */
+  workspaceId: string;
   user: {
     /** `users.id`; safe to log. */
     id: string;

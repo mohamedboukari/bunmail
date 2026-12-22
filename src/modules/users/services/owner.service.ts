@@ -25,6 +25,7 @@ import { locateSession } from "./session-location.service.ts";
 import { normalizeLoginEmail, sessionIp } from "./session-policy.service.ts";
 import { hashToken, mintToken } from "./token.service.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
+import { setInstanceRoleMembership } from "../../workspaces/services/membership.service.ts";
 
 /**
  * The dashboard owner account and its one-time setup link (#215).
@@ -199,6 +200,8 @@ async function replaceSetupToken(
 async function createOwner(tx: Tx, email: string, now: Date): Promise<OwnerSetupLink> {
   const userId = generateId("usr");
   await tx.insert(users).values({ id: userId, email, role: OWNER_ROLE });
+  /** The owner owns the default workspace (#526). */
+  await setInstanceRoleMembership(tx, userId, OWNER_ROLE);
   return replaceSetupToken(tx, userId, email, now);
 }
 

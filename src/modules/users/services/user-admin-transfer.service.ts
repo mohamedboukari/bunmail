@@ -25,6 +25,7 @@ import {
   toAccountRow,
   type AccountRow,
 } from "./user-admin-action.service.ts";
+import { setInstanceRoleMembership } from "../../workspaces/services/membership.service.ts";
 
 /**
  * Ownership transfer (#218): the early checks, the throttled password
@@ -174,6 +175,8 @@ export async function transferOwnership(
         .update(users)
         .set({ role: "owner", updatedAt: sql`now()` })
         .where(eq(users.id, newOwner.id));
+      await setInstanceRoleMembership(tx, owner.id, "admin");
+      await setInstanceRoleMembership(tx, newOwner.id, "owner");
       const invitesRevoked = await revokeInvitesIssuedBy(tx, owner.id, "admin");
       const setupLinks = await tx
         .update(userTokens)
