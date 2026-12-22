@@ -1,8 +1,8 @@
 /**
  * Account management (#218) against real Postgres: the full rule matrix
- * for role change, deactivate, reactivate, remove and ownership transfer,
- * by the owner, an admin and a member (service calls and crafted HTTP),
- * including self-targeting and owner-targeting refusals; the side effects
+ * for deactivate, reactivate, remove and ownership transfer, which only the
+ * instance owner may do (#533), by the owner, an admin and a member
+ * (service calls and crafted HTTP), including self-targeting; the side effects
  * (sessions and invitations revoked in the same transaction, FK cascades
  * on removal); the single owner holding through a transfer and through
  * two racing transfers; the live role applying on the next request; the
@@ -19,7 +19,6 @@ import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.
 import { userCredentials } from "../../src/modules/users/models/user-credential.schema.ts";
 import { userTokens } from "../../src/modules/users/models/user-token.schema.ts";
 import {
-  changeAccountRole,
   deactivateAccount,
   listAccounts,
   reactivateAccount,
@@ -198,84 +197,6 @@ async function snapshot(): Promise<string> {
   return JSON.stringify({ rows, sessions: sessionRows.length });
 }
 
-/* ─── Role change ─── */
-
-describe("Role change (#218)", () => {
-  test("the owner makes a member an admin and an admin a member", async () => {
-    expect(await changeAccountRole(ids.owner, ids.member, "admin")).toEqual({ ok: true });
-    expect((await account(ids.member))?.role).toBe("admin");
-    expect(await changeAccountRole(ids.owner, ids.admin, "member")).toEqual({ ok: true });
-    expect((await account(ids.admin))?.role).toBe("member");
-  });
-
-  test("never to or from owner, never on oneself, and a no-op is refused", async () => {
-    const before = await snapshot();
-    expectRefused(await changeAccountRole(ids.owner, ids.admin, "owner"), "invalid_role");
-    expectRefused(await changeAccountRole(ids.owner, ids.admin, "boss"), "invalid_role");
-    expectRefused(await changeAccountRole(ids.owner, ids.owner, "admin"), "self");
-    expectRefused(
-      await changeAccountRole(ids.admin, ids.owner, "member"),
-      "target_is_owner",
-    );
-    expectRefused(await changeAccountRole(ids.owner, ids.admin, "admin"), "unchanged");
-    expect(await snapshot()).toBe(before);
-  });
-
-  test("an admin and a member cannot change any role", async () => {
-    const before = await snapshot();
-    expectRefused(
-      await changeAccountRole(ids.admin, ids.member, "admin"),
-      "role_not_allowed",
-    );
-    expectRefused(
-      await changeAccountRole(ids.admin, ids.admin2, "member"),
-      "role_not_allowed",
-    );
-    expectRefused(await changeAccountRole(ids.admin, ids.admin, "member"), "self");
-    expectRefused(
-      await changeAccountRole(ids.member, ids.member2, "admin"),
-      "role_not_allowed",
-    );
-    expectRefused(await changeAccountRole(ids.member, ids.member, "admin"), "self");
-    expect(await snapshot()).toBe(before);
-  });
-
-  test("demotion revokes the demoted admin's open invitations, and the next request sees the new role", async () => {
-    const invite = await insertInvite(ids.admin, "member");
-    const other = await insertInvite(ids.admin2, "member");
-    expect((await call("GET", "/dashboard/users", tokens.admin)).status).toBe(200);
-
-    const response = await call(
-      "POST",
-      `/dashboard/users/${ids.admin}/role`,
-      tokens.owner,
-      {
-        role: "member",
-      },
-    );
-    expect(response.status).toBe(302);
-    expect(flashOfResponse(response)?.message).toContain("Role changed to member.");
-
-    expect(await openInvites([invite, other])).toEqual([other]);
-    const after = await call("GET", "/dashboard/users", tokens.admin);
-    expect(after.status).toBe(403);
-    /** Still signed in: demotion keeps the sessions. */
-    expect(await sessionCount(ids.admin)).toBe(1);
-  });
-
-  test("an admin's crafted role change gets the 403 page", async () => {
-    const response = await call(
-      "POST",
-      `/dashboard/users/${ids.member}/role`,
-      tokens.admin,
-      { role: "admin" },
-    );
-    expect(response.status).toBe(403);
-    expect(await response.text()).toContain("Your role cannot do this");
-    expect((await account(ids.member))?.role).toBe("member");
-  });
-});
-
 /* ─── Deactivate and reactivate ─── */
 
 describe("Deactivate and reactivate (#218)", () => {
@@ -296,31 +217,26 @@ describe("Deactivate and reactivate (#218)", () => {
     expect(bounced.headers.get("location")).toBe("/dashboard/login");
   });
 
-  test("an admin deactivates and reactivates a member", async () => {
-    expect(await deactivateAccount(ids.admin, ids.member)).toEqual({ ok: true });
+  test("the owner deactivates and reactivates; an admin can do neither, even to a member", async () => {
+    expectRefused(await deactivateAccount(ids.admin, ids.member), "role_not_allowed");
+    expect(await deactivateAccount(ids.owner, ids.member)).toEqual({ ok: true });
     expect(await account(ids.member)).toEqual({ role: "member", disabled: true });
-    expectRefused(await deactivateAccount(ids.admin, ids.member), "unchanged");
-    expect(await reactivateAccount(ids.admin, ids.member)).toEqual({ ok: true });
+    expectRefused(await deactivateAccount(ids.owner, ids.member), "unchanged");
+    expectRefused(await reactivateAccount(ids.admin, ids.member), "role_not_allowed");
+    expect(await reactivateAccount(ids.owner, ids.member)).toEqual({ ok: true });
     expect(await account(ids.member)).toEqual({ role: "member", disabled: false });
-    expectRefused(await reactivateAccount(ids.admin, ids.member), "unchanged");
+    expectRefused(await reactivateAccount(ids.owner, ids.member), "unchanged");
   });
 
-  test("the owner reactivates a deactivated admin; an admin cannot", async () => {
-    expect(await deactivateAccount(ids.owner, ids.admin2)).toEqual({ ok: true });
-    expectRefused(await reactivateAccount(ids.admin, ids.admin2), "role_not_allowed");
-    expect(await reactivateAccount(ids.owner, ids.admin2)).toEqual({ ok: true });
-    expect((await account(ids.admin2))?.disabled).toBe(false);
-  });
-
-  test("refusals: admin on admin, member on anyone, anyone on self or the owner", async () => {
+  test("refusals: an admin or a member on anyone, the owner on itself", async () => {
     const before = await snapshot();
     expectRefused(await deactivateAccount(ids.admin, ids.admin2), "role_not_allowed");
     expectRefused(await deactivateAccount(ids.member, ids.member2), "role_not_allowed");
     expectRefused(await deactivateAccount(ids.member, ids.admin), "role_not_allowed");
     expectRefused(await deactivateAccount(ids.owner, ids.owner), "self");
-    expectRefused(await deactivateAccount(ids.admin, ids.admin), "self");
-    expectRefused(await deactivateAccount(ids.admin, ids.owner), "target_is_owner");
-    expectRefused(await reactivateAccount(ids.admin, ids.owner), "target_is_owner");
+    expectRefused(await deactivateAccount(ids.admin, ids.admin), "role_not_allowed");
+    expectRefused(await deactivateAccount(ids.admin, ids.owner), "role_not_allowed");
+    expectRefused(await reactivateAccount(ids.admin, ids.owner), "role_not_allowed");
     expectRefused(await deactivateAccount(ids.owner, "usr_missing"), "not_found");
     expect(await snapshot()).toBe(before);
   });
@@ -351,23 +267,23 @@ describe("Deactivate and reactivate (#218)", () => {
     expect((await account(ids.owner))?.disabled).toBe(false);
   });
 
-  test("two admins deactivating the same member at once: one applies, one is a no-op", async () => {
+  test("the same member deactivated twice at once: one applies, one is a no-op", async () => {
     const results = await Promise.all([
-      deactivateAccount(ids.admin, ids.member),
-      deactivateAccount(ids.admin2, ids.member),
+      deactivateAccount(ids.owner, ids.member),
+      deactivateAccount(ids.owner, ids.member),
     ]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, reason: "unchanged" }]);
     expect((await account(ids.member))?.disabled).toBe(true);
   });
 
-  test("the owner demoting an admin while that admin deactivates a member never lets a member act", async () => {
-    const [demotion, deactivation] = await Promise.all([
-      changeAccountRole(ids.owner, ids.admin, "member"),
-      deactivateAccount(ids.admin, ids.member),
+  test("handing the instance over while deactivating: the former owner never acts afterwards", async () => {
+    const [transfer, deactivation] = await Promise.all([
+      transferOwnership(ids.owner, ids.admin, PASSWORD, NO_LIMIT),
+      deactivateAccount(ids.owner, ids.member),
     ]);
-    expect(demotion).toEqual({ ok: true });
-    /** Serialized by the owner lock: the deactivation ran before the demotion, or was refused after it. */
+    expect(transfer).toEqual({ ok: true });
+    /** Serialized by the owner lock: the deactivation ran before the transfer, or was refused after it. */
     const disabled = (await account(ids.member))?.disabled;
     if (deactivation.ok) expect(disabled).toBe(true);
     else {
@@ -440,13 +356,12 @@ describe("Remove (#218)", () => {
     expect(await snapshot()).toBe(before);
   });
 
-  test("an admin removes a member, not an admin; nobody removes the owner or themselves", async () => {
-    expect(await removeAccount(ids.admin, ids.member, "member@example.com")).toEqual({
-      ok: true,
-    });
-    expect(await account(ids.member)).toBeNull();
-
+  test("only the owner removes an account, and never its own", async () => {
     const before = await snapshot();
+    expectRefused(
+      await removeAccount(ids.admin, ids.member, "member@example.com"),
+      "role_not_allowed",
+    );
     expectRefused(
       await removeAccount(ids.admin, ids.admin2, "admin2@example.com"),
       "role_not_allowed",
@@ -457,11 +372,28 @@ describe("Remove (#218)", () => {
     );
     expectRefused(
       await removeAccount(ids.admin, ids.owner, "owner@example.com"),
-      "target_is_owner",
+      "role_not_allowed",
     );
     expectRefused(await removeAccount(ids.owner, ids.owner, "owner@example.com"), "self");
-    expectRefused(await removeAccount(ids.admin, ids.admin, "admin@example.com"), "self");
     expect(await snapshot()).toBe(before);
+  });
+
+  test("the only active owner of a workspace is not removed until it has another (#533)", async () => {
+    await seed.workspace({ id: "ws_test_b", slug: "test-b" });
+    await seed.role(ids.member, "owner", "ws_test_b");
+    const remove = () => removeAccount(ids.owner, ids.member, "member@example.com");
+
+    expectRefused(await remove(), "last_owner");
+    /** Deactivating it always works: a stolen account must be stoppable. */
+    expect(await deactivateAccount(ids.owner, ids.member)).toEqual({ ok: true });
+    expectRefused(await remove(), "last_owner");
+    /** A second owner whose account is deactivated does not count. */
+    await seed.role(ids.member2, "owner", "ws_test_b");
+    expect(await deactivateAccount(ids.owner, ids.member2)).toEqual({ ok: true });
+    expectRefused(await remove(), "last_owner");
+
+    expect(await reactivateAccount(ids.owner, ids.member2)).toEqual({ ok: true });
+    expect(await remove()).toEqual({ ok: true });
   });
 });
 
@@ -489,11 +421,8 @@ describe("Ownership transfer (#218)", () => {
 
     expect((await findActiveSession(tokens.owner))?.role).toBe("admin");
     expect((await findActiveSession(tokens.admin))?.role).toBe("owner");
-    /** The former owner can no longer change roles. */
-    expectRefused(
-      await changeAccountRole(ids.owner, ids.member, "admin"),
-      "role_not_allowed",
-    );
+    /** The former owner can no longer manage accounts. */
+    expectRefused(await deactivateAccount(ids.owner, ids.member), "role_not_allowed");
   });
 
   test("a wrong password changes nothing and logs a warning without the password", async () => {
@@ -548,11 +477,11 @@ describe("Ownership transfer (#218)", () => {
     );
     expectRefused(
       await transferOwnership(ids.admin, ids.admin, PASSWORD, NO_LIMIT),
-      "self",
+      "role_not_allowed",
     );
     expectRefused(
       await transferOwnership(ids.admin, ids.owner, PASSWORD, NO_LIMIT),
-      "target_is_owner",
+      "role_not_allowed",
     );
     expectRefused(
       await transferOwnership(ids.member, ids.admin, PASSWORD, NO_LIMIT),
@@ -708,24 +637,25 @@ describe("Ownership transfer hardening (#218)", () => {
 
 /* ─── Crafted requests by a member ─── */
 
-describe("A member's crafted requests (#218)", () => {
-  test("every Users route answers 403 and nothing changes", async () => {
-    const before = await snapshot();
-    expect((await call("GET", "/dashboard/users", tokens.member)).status).toBe(403);
-    const attempts: Array<[string, Record<string, string>]> = [
-      [`/dashboard/users/${ids.member2}/role`, { role: "admin" }],
-      [`/dashboard/users/${ids.member}/role`, { role: "admin" }],
-      [`/dashboard/users/${ids.member2}/deactivate`, {}],
-      [`/dashboard/users/${ids.owner}/deactivate`, {}],
-      [`/dashboard/users/${ids.member2}/reactivate`, {}],
-      [`/dashboard/users/${ids.member2}/remove`, { confirm: "member2@example.com" }],
-      [`/dashboard/users/${ids.admin}/transfer`, { password: PASSWORD }],
-    ];
-    for (const [path, body] of attempts) {
-      expect((await call("POST", path, tokens.member, body)).status).toBe(403);
-    }
-    expect(await snapshot()).toBe(before);
-  });
+describe("Crafted requests by anyone but the instance owner (#218, #533)", () => {
+  test.each(["admin", "member"] as const)(
+    "%s: every Users route answers 403 and nothing changes",
+    async (name) => {
+      const before = await snapshot();
+      expect((await call("GET", "/dashboard/users", tokens[name])).status).toBe(403);
+      const attempts: Array<[string, Record<string, string>]> = [
+        [`/dashboard/users/${ids.member2}/deactivate`, {}],
+        [`/dashboard/users/${ids.owner}/deactivate`, {}],
+        [`/dashboard/users/${ids.member2}/reactivate`, {}],
+        [`/dashboard/users/${ids.member2}/remove`, { confirm: "member2@example.com" }],
+        [`/dashboard/users/${ids.admin}/transfer`, { password: PASSWORD }],
+      ];
+      for (const [path, body] of attempts) {
+        expect((await call("POST", path, tokens[name], body)).status).toBe(403);
+      }
+      expect(await snapshot()).toBe(before);
+    },
+  );
 });
 
 /* ─── Logging ─── */
@@ -743,7 +673,6 @@ describe("Account action log lines (#218)", () => {
       expect(deactivated?.[1]).toEqual({
         action: "deactivate",
         actorId: ids.owner,
-        actorRole: "owner",
         targetUserId: ids.admin,
         oldStatus: "active",
         newStatus: "disabled",
@@ -766,36 +695,22 @@ describe("Account action log lines (#218)", () => {
       info.mockRestore();
     }
   });
-
-  test("a role change logs the old and new role", async () => {
-    const info = spyOn(logger, "info");
-    info.mockClear();
-    try {
-      await changeAccountRole(ids.owner, ids.member, "admin");
-      const line = info.mock.calls.find(([m]) => m === "Account role changed");
-      expect(line?.[1]).toMatchObject({
-        action: "change_role",
-        targetUserId: ids.member,
-        oldRole: "member",
-        newRole: "admin",
-      });
-    } finally {
-      info.mockRestore();
-    }
-  });
 });
 
 /* ─── Users page and sidebar ─── */
 
 describe("Users page and sidebar (#218)", () => {
-  test("the list has every account with its role and status", async () => {
+  test("the list has every account with its workspaces and status", async () => {
     await db
       .update(users)
       .set({ disabledAt: new Date() })
       .where(eq(users.id, ids.member2));
     const accounts = await listAccounts();
     expect(accounts.map((a) => a.id).toSorted()).toEqual(Object.values(ids).toSorted());
-    expect(accounts.find((a) => a.id === ids.member2)?.disabled).toBe(true);
+    expect(accounts.find((a) => a.id === ids.member2)).toMatchObject({
+      disabled: true,
+      memberships: [{ workspaceId: "ws_default", role: "member" }],
+    });
 
     const html = await (await call("GET", "/dashboard/users", tokens.owner)).text();
     expect(html).toContain("member2@example.com");
@@ -808,23 +723,31 @@ describe("Users page and sidebar (#218)", () => {
     expect(memberHome).toContain('href="/dashboard/emails"');
     /** API keys are a member page since #219 (a member's own keys). */
     expect(memberHome).toContain('href="/dashboard/api-keys"');
-    for (const href of ["/dashboard/users", "/dashboard/invitations"]) {
+    for (const href of [
+      "/dashboard/members",
+      "/dashboard/users",
+      "/dashboard/invitations",
+    ]) {
       expect(memberHome).not.toContain(`href="${href}"`);
     }
     const adminHome = await (await call("GET", "/dashboard", tokens.admin)).text();
     for (const href of [
       "/dashboard/api-keys",
-      "/dashboard/users",
+      "/dashboard/members",
       "/dashboard/invitations",
     ]) {
       expect(adminHome).toContain(`href="${href}"`);
     }
+    /** The Users page is the instance owner's (#533). */
+    expect(adminHome).not.toContain('href="/dashboard/users"');
+    const ownerHome = await (await call("GET", "/dashboard", tokens.owner)).text();
+    expect(ownerHome).toContain('href="/dashboard/users"');
   });
 
   test("after a demotion the next page has no admin links", async () => {
-    await changeAccountRole(ids.owner, ids.admin, "member");
+    await seed.role(ids.admin, "member");
     const html = await (await call("GET", "/dashboard/emails", tokens.admin)).text();
     expect(html).not.toContain('href="/dashboard/invitations"');
-    expect(html).not.toContain('href="/dashboard/users"');
+    expect(html).not.toContain('href="/dashboard/members"');
   });
 });

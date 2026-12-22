@@ -107,6 +107,7 @@ const DISABLED_LABEL: Record<ApiKeyDisabledReason, string> = {
   revoked: "Revoked",
   creator_deactivated: "Disabled: creator deactivated",
   creator_removed: "Disabled: creator removed",
+  member_removed: "Disabled: creator left the workspace",
 };
 
 /**

@@ -6,9 +6,9 @@ import { redactEmail } from "../../../utils/redact.ts";
 import { withSanitizedErrors } from "../errors.ts";
 import { users } from "../models/user.schema.ts";
 import {
-  isInviteRole,
   isUserRole,
   type AccountActionResult,
+  type AccountMembership,
   type AccountSummary,
   type IssuedPasswordReset,
   type IssuePasswordResetResult,
@@ -17,34 +17,33 @@ import {
 import { revokeInvitesIssuedBy } from "./invite.service.ts";
 import { buildPasswordResetUrl } from "./password-reset-policy.service.ts";
 import { replaceResetToken, revokeResetLinks } from "./password-reset.service.ts";
-import {
-  disableKeysCreatedBy,
-  downgradeAdminKeysCreatedBy,
-} from "./record-ownership.service.ts";
+import { disableKeysCreatedBy } from "./record-ownership.service.ts";
 import { revokeAllUserSessions } from "./session.service.ts";
 import { removalConfirmed } from "./user-admin-policy.service.ts";
 import {
   ACCOUNT_LIST_LIMIT,
   NO_CLIENT,
-  logRefusal,
   runAccountAction,
   statusOf,
 } from "./user-admin-action.service.ts";
+import { isOnlyActiveOwnerSomewhere } from "../../workspaces/services/membership.service.ts";
 import {
-  highestRoleOf,
-  setDefaultWorkspaceRole,
-} from "../../workspaces/services/membership.service.ts";
+  workspaceMembers,
+  workspaces,
+} from "../../workspaces/models/workspace.schema.ts";
 
 /**
- * Account management for the Users page (#218): change a role, deactivate,
- * reactivate, remove, transfer ownership, issue a password reset link
- * (#277). Who may do what lives in
+ * Account management for the Users page (#218): deactivate, reactivate,
+ * remove, transfer the instance, issue a password reset link (#277). Only
+ * the instance owner does any of it (#533): an account reaches every
+ * workspace it belongs to. Roles and removals inside one workspace are its
+ * members' business (`member-admin.service.ts`). Who may do what lives in
  * `user-admin-policy.service.ts`; this module applies it to the live rows.
  *
  * Every action runs in one transaction under the `bunmail:owner` advisory
- * lock (`withOwnerLock`), so two actions never interleave: two admins
- * acting at once, or two ownership transfers racing, are applied one after
- * the other, each against what the previous one committed. Inside it, the
+ * lock (`withOwnerLock`), which membership changes take too, so two
+ * actions never interleave: two ownership transfers racing, or a removal
+ * racing a role change, are applied one after the other, each against what the previous one committed. Inside it, the
  * actor's and the target's rows are read with `FOR NO KEY UPDATE` and the
  * rules are checked against those LIVE values, never against the role the
  * request's session carried. The single-owner index (`users_single_instance_owner`)
@@ -64,20 +63,15 @@ import {
  *   raced the deactivation cannot leave one behind); its API keys stay
  *   disabled (#219: a deactivation usually means a leaver or a suspected
  *   compromise, so the user creates new keys or an admin decides);
- * - admin to member: the open invitations and password reset links the
- *   target issued are revoked (a member can grant or manage nothing), and
- *   every admin API key it created becomes restricted (#219; the keys stay
- *   active, so their sending keeps working);
- *   member to admin: the target's own open reset links are revoked (#277);
  * - password reset (#277): the account's earlier open reset links are
  *   revoked and a new one is minted (`replaceResetToken`); sessions are
  *   untouched until the link is used;
- * - ownership transfer: the previous owner's open `admin` invitations are
- *   revoked (an admin cannot grant admin), and every open owner setup link
- *   too, the open password reset links it issued for admins (#277: an
- *   admin cannot manage an admin) and the new owner's own open reset links,
- *   whoever issued them; the previous owner's templates, domains and
- *   webhooks (and rows with no creator) move to the new owner (#219; API
+ * - ownership transfer: the previous owner becomes an admin of the default
+ *   workspace and the new one its owner; the previous owner's open `admin`
+ *   invitations there are revoked (an admin cannot grant admin), and every
+ *   open owner setup link too, the open password reset links it issued and
+ *   the new owner's own; the previous owner's templates, domains and
+ *   webhooks in that workspace (and rows with no creator) move to the new owner (#219; API
  *   keys stay with their creator, so later account actions on the former
  *   owner still reach its keys);
  *   both accounts stay signed in. Its password check is throttled.
@@ -104,95 +98,51 @@ import {
  */
 export { transferOwnership } from "./user-admin-transfer.service.ts";
 
-/**
- * Every account, oldest first, for the Users page. An unknown stored role
- * (unreachable while `workspace_members_role_check` holds) is skipped, never guessed.
- */
+/** Every account, oldest first, with the workspaces it belongs to, for the Users page. */
 export async function listAccounts(): Promise<AccountSummary[]> {
-  const rows = await withSanitizedErrors(() =>
-    db
-      .select({
-        id: users.id,
-        email: users.email,
-        name: users.name,
-        role: highestRoleOf(users.id),
-        disabledAt: users.disabledAt,
-        createdAt: users.createdAt,
-      })
-      .from(users)
-      .orderBy(asc(users.createdAt), asc(users.id))
-      .limit(ACCOUNT_LIST_LIMIT),
+  const [rows, memberships] = await withSanitizedErrors(() =>
+    Promise.all([
+      db
+        .select({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          isInstanceOwner: users.isInstanceOwner,
+          disabledAt: users.disabledAt,
+          createdAt: users.createdAt,
+        })
+        .from(users)
+        .orderBy(asc(users.createdAt), asc(users.id))
+        .limit(ACCOUNT_LIST_LIMIT),
+      db
+        .select({
+          userId: workspaceMembers.userId,
+          workspaceId: workspaces.id,
+          workspaceName: workspaces.name,
+          role: workspaceMembers.role,
+        })
+        .from(workspaceMembers)
+        .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+        .orderBy(asc(workspaces.name), asc(workspaces.id)),
+    ]),
   );
-  const accounts: AccountSummary[] = [];
-  for (const row of rows) {
-    if (!isUserRole(row.role)) continue;
-    accounts.push({
-      id: row.id,
-      email: row.email,
-      name: row.name,
-      role: row.role,
-      disabled: row.disabledAt !== null,
-      createdAt: row.createdAt,
-    });
+  const byUser = new Map<string, AccountMembership[]>();
+  for (const { userId, role, ...workspace } of memberships) {
+    /** Unknown roles are unreachable while `workspace_members_role_check` holds. */
+    if (!isUserRole(role)) continue;
+    const own = byUser.get(userId) ?? [];
+    own.push({ ...workspace, role });
+    byUser.set(userId, own);
   }
-  return accounts;
-}
-
-/**
- * Changes an account's role between `member` and `admin` (owner only).
- * `rawRole` is the submitted value: `owner` or anything unknown is
- * `invalid_role`. Demoting an admin revokes the open invitations it
- * issued, and the password reset links it issued (#277), and makes every
- * admin API key it created restricted (#219: a member never holds a
- * management-plane key; the keys stay active); promoting a member revokes
- * its own open reset links (#277) and restores no key. The new role
- * applies on the target's next request (the session guard reads it every
- * time).
- */
-export async function changeAccountRole(
-  actorId: string,
-  targetId: string,
-  rawRole: string,
-  client: SessionClient = NO_CLIENT,
-): Promise<AccountActionResult> {
-  if (!isInviteRole(rawRole)) {
-    logRefusal("change_role", actorId, targetId, { reason: "invalid_role" });
-    return { ok: false, reason: "invalid_role" };
-  }
-  const newRole = rawRole;
-  return runAccountAction(
-    "change_role",
-    actorId,
-    targetId,
-    async (tx, _actor, target) => {
-      if (target.role === newRole) return "unchanged";
-      await tx
-        .update(users)
-        .set({ updatedAt: sql`now()` })
-        .where(eq(users.id, target.id));
-      await setDefaultWorkspaceRole(tx, target.id, newRole);
-      if (newRole !== "member") {
-        /**
-         * Promotion: the account's open reset links are revoked (#277). One
-         * issued while it was a member would otherwise come back to life
-         * if it were demoted again within the hour.
-         */
-        const resetLinksRevoked = await revokeResetLinks(tx, { userId: target.id });
-        return { oldRole: target.role, newRole, invitesRevoked: 0, resetLinksRevoked };
-      }
-      const invitesRevoked = await revokeInvitesIssuedBy(tx, target.id);
-      const resetLinksRevoked = await revokeResetLinks(tx, { issuedBy: target.id });
-      const adminKeysDowngraded = await downgradeAdminKeysCreatedBy(tx, target.id);
-      return {
-        oldRole: target.role,
-        newRole,
-        invitesRevoked,
-        resetLinksRevoked,
-        adminKeysDowngraded,
-      };
-    },
-    client,
-  );
+  return rows.map((row) => ({
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    isInstanceOwner: row.isInstanceOwner,
+    disabled: row.disabledAt !== null,
+    createdAt: row.createdAt,
+    memberships: byUser.get(row.id) ?? [],
+  }));
 }
 
 /**
@@ -221,11 +171,9 @@ export async function deactivateAccount(
       const resetLinksRevoked =
         (await revokeResetLinks(tx, { userId: target.id })) +
         (await revokeResetLinks(tx, { issuedBy: target.id }));
-      const keysDisabled = await disableKeysCreatedBy(
-        tx,
-        target.id,
-        "creator_deactivated",
-      );
+      const keysDisabled = await disableKeysCreatedBy(tx, target.id, {
+        reason: "creator_deactivated",
+      });
       return {
         oldStatus: statusOf(target),
         newStatus: "disabled",
@@ -270,13 +218,16 @@ export async function reactivateAccount(
 
 /**
  * Deletes an account for good. `confirm` must be the target's email
- * (trimmed, case-insensitive). The open invitations it issued are revoked
- * and its sessions deleted first (for the counts in the log line), and
- * every active API key it created is disabled (#219, `creator_removed`)
- * before the row delete, which cascades to its credentials and tokens and
- * sets `invited_by` on its past invitations and `created_by_user_id` on
- * its keys, templates, domains and webhooks to NULL (they then belong to
- * the owner; the next boot records that explicitly).
+ * (trimmed, case-insensitive). Refused while it is the only active owner
+ * of a workspace (#533): that workspace needs another owner first.
+ *
+ * The open invitations it issued are revoked and its sessions deleted
+ * first (for the counts in the log line), and every active API key it
+ * created is disabled (#219, `creator_removed`) before the row delete.
+ * The delete cascades to its credentials and tokens and sets `invited_by`
+ * on its past invitations and `created_by_user_id` on its keys, templates,
+ * domains and webhooks to NULL (in the default workspace they then belong
+ * to the owner; the next boot records that explicitly).
  */
 export async function removeAccount(
   actorId: string,
@@ -290,13 +241,16 @@ export async function removeAccount(
     targetId,
     async (tx, _actor, target) => {
       if (!removalConfirmed(confirm, target.email)) return "confirm_mismatch";
+      if (await isOnlyActiveOwnerSomewhere(tx, target.id)) return "last_owner";
       const invitesRevoked = await revokeInvitesIssuedBy(tx, target.id);
       const sessionsRevoked = await revokeAllUserSessions(target.id, tx);
       /** Before the delete: afterwards the keys no longer name their creator. */
-      const keysDisabled = await disableKeysCreatedBy(tx, target.id, "creator_removed");
+      const keysDisabled = await disableKeysCreatedBy(tx, target.id, {
+        reason: "creator_removed",
+      });
       await tx.delete(users).where(eq(users.id, target.id));
       return {
-        oldRole: target.role,
+        oldRole: target.highestRole,
         oldStatus: statusOf(target),
         newStatus: "removed",
         sessionsRevoked,
@@ -311,10 +265,10 @@ export async function removeAccount(
 
 /**
  * Issues a one-time password reset link for an account (#277). The rules
- * (`reset_password` in `accountActionRefusal`: the owner resets admins and
- * members, an admin members; nobody their own account or the owner; not a
- * deactivated account) are checked on the live rows under the owner lock,
- * and the link is minted in the same transaction (`replaceResetToken`:
+ * (`reset_password` in `accountActionRefusal`: the instance owner, for
+ * any other account that is not deactivated) are checked on the live rows
+ * under the owner lock, and the link is minted in the same transaction
+ * (`replaceResetToken`:
  * earlier open links of the account are revoked, the new one lives one
  * hour on the database clock, `invited_by` records the issuer).
  *

@@ -3,7 +3,7 @@ import { maskEmail } from "../../utils/redact.ts";
 import type { CreatorNames } from "../components/created-by.tsx";
 import { roleAtLeast } from "../guards.tsx";
 import { workspaceAdminIds } from "../../modules/workspaces/services/membership.service.ts";
-import * as userAdminService from "../../modules/users/services/user-admin.service.ts";
+import * as memberAdminService from "../../modules/workspaces/services/member-admin.service.ts";
 
 /* ─── Record ownership helpers (#219) ─── */
 
@@ -34,22 +34,23 @@ interface CreatorDirectory {
 }
 
 /**
- * Every account, for the "Created by" columns and the admin toggle
- * (#219). The label is the account's name; without one, admins and the
+ * The members of the current workspace, for the "Created by" columns and
+ * the admin toggle (#219). Accounts of other workspaces are never read
+ * (#533): a creator who left shows as a former member. The label is the account's name; without one, admins and the
  * owner see the email and a member a masked one (`a***@example.com`), so
  * members do not learn teammates' full addresses.
  */
 export async function creatorDirectory(auth: DashboardAuth): Promise<CreatorDirectory> {
-  const [accounts, adminIds] = await Promise.all([
-    userAdminService.listAccounts(),
+  const [members, adminIds] = await Promise.all([
+    memberAdminService.listMembers(auth.workspaceId),
     workspaceAdminIds(auth.workspaceId),
   ]);
   const fullEmails = managesAll(auth);
   return {
     names: new Map(
-      accounts.map((account) => [
-        account.id,
-        account.name ?? (fullEmails ? account.email : maskEmail(account.email)),
+      members.map((member) => [
+        member.id,
+        member.name ?? (fullEmails ? member.email : maskEmail(member.email)),
       ]),
     ),
     adminIds,

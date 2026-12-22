@@ -4,6 +4,7 @@ import {
   getTableName,
   inArray,
   isNull,
+  ne,
   sql,
   type AnyColumn,
   type SQL,
@@ -11,7 +12,7 @@ import {
 import { db } from "../../../db/index.ts";
 import { users } from "../../users/models/user.schema.ts";
 import { workspaceMembers } from "../models/workspace.schema.ts";
-import type { Tx, UserRole } from "../../users/types/user.types.ts";
+import type { DbExecutor, Tx, UserRole } from "../../users/types/user.types.ts";
 import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types.ts";
 
 /**
@@ -35,9 +36,10 @@ export async function setMembership(
 }
 
 /**
- * Sets an account's role in the default workspace (#526), in the
- * transaction that changes it. The Users page manages that workspace's
- * roles until members are managed per workspace (#533).
+ * Sets an account's role in the default workspace (#526): the instance
+ * owner always owns it, so it changes with the owner setup and with a
+ * transfer of the instance. Every other role change goes through the
+ * Members page (`member-admin.service.ts`, #533).
  */
 export async function setDefaultWorkspaceRole(
   tx: Tx,
@@ -73,9 +75,8 @@ export function currentWorkspaceOf(
 
 /**
  * An account's role in the default workspace, as a subquery (#532), or
- * `null` when it is not a member of it. The Users page manages accounts
- * from that workspace until #533, so this is what an account may do there:
- * a role held in another workspace gives no authority over it.
+ * `null` when it is not a member of it: the instance goes only to an
+ * admin or owner of that workspace.
  */
 export function defaultWorkspaceRoleOf(userId: AnyColumn): SQL<string | null> {
   return sql<string | null>`(
@@ -89,14 +90,9 @@ export function defaultWorkspaceRoleOf(userId: AnyColumn): SQL<string | null> {
  * The highest role an account holds in any workspace, as a subquery
  * (#532); `owner` for the instance owner, `member` without a membership.
  * For the rules that protect the account itself rather than one
- * workspace's data: `REQUIRE_2FA`, SSO linking, who may manage an account.
+ * workspace's data: `REQUIRE_2FA` and SSO linking.
  */
 export function highestRoleOf(userId: AnyColumn): SQL<string> {
-  return highestRoleOfId(qualified(userId));
-}
-
-/** {@link highestRoleOf} for a raw SQL expression, such as an aliased table's id. */
-export function highestRoleOfId(userId: SQL): SQL<string> {
   return sql<string>`(
     select case
       when "who"."is_instance_owner" or bool_or("held"."role" = 'owner') then 'owner'
@@ -105,7 +101,7 @@ export function highestRoleOfId(userId: SQL): SQL<string> {
     end
     from "users" as "who"
     left join "workspace_members" as "held" on "held"."user_id" = "who"."id"
-    where "who"."id" = ${userId}
+    where "who"."id" = ${qualified(userId)}
     group by "who"."id"
   )`;
 }
@@ -127,4 +123,60 @@ export async function workspaceAdminIds(workspaceId: string): Promise<Set<string
       ),
     );
   return new Set(rows.map((row) => row.userId));
+}
+
+/** The memberships, joined to accounts, that make a workspace owned: an active owner. */
+const activeOwner = and(eq(workspaceMembers.role, "owner"), isNull(users.disabledAt));
+
+/** Whether a workspace has an active owner (#533). */
+export function hasActiveOwner(
+  executor: DbExecutor,
+  workspaceId: string,
+): Promise<boolean> {
+  return hasOtherActiveOwner(executor, workspaceId, null);
+}
+
+/**
+ * Whether a workspace keeps an active owner without `userId` (#533).
+ * Checked, under the owner lock, before an owner leaves, is removed or is
+ * demoted: an owner whose account is deactivated does not count, since
+ * nobody could then manage the workspace.
+ */
+export async function hasOtherActiveOwner(
+  executor: DbExecutor,
+  workspaceId: string,
+  userId: string | null,
+): Promise<boolean> {
+  const [row] = await executor
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspaceId),
+        userId === null ? undefined : ne(workspaceMembers.userId, userId),
+        activeOwner,
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Whether deleting `userId` would leave a workspace it owns without an
+ * active owner (#533). Deactivating it never asks: a stolen account must
+ * be stoppable at once, and the instance owner can then name another owner.
+ */
+export async function isOnlyActiveOwnerSomewhere(
+  executor: DbExecutor,
+  userId: string,
+): Promise<boolean> {
+  const owned = await executor
+    .select({ workspaceId: workspaceMembers.workspaceId })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.userId, userId), eq(workspaceMembers.role, "owner")));
+  for (const { workspaceId } of owned) {
+    if (!(await hasOtherActiveOwner(executor, workspaceId, userId))) return true;
+  }
+  return false;
 }

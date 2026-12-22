@@ -47,6 +47,7 @@ export {
   type AcceptInvitationResult,
 } from "./invite.types.ts";
 export type {
+  AccountMembership,
   AccountSummary,
   AccountAction,
   AccountRefusal,

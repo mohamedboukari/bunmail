@@ -13,13 +13,12 @@ import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.
 import { users } from "../../src/modules/users/models/user.schema.ts";
 import { findActiveSession } from "../../src/modules/users/services/session.service.ts";
 import {
-  changeAccountRole,
   deactivateAccount,
   issuePasswordReset,
+  reactivateAccount,
   removeAccount,
   transferOwnership,
 } from "../../src/modules/users/services/user-admin.service.ts";
-import { findLivePasswordReset } from "../../src/modules/users/services/password-reset.service.ts";
 import {
   createApiKey,
   setApiKeyAdmin,
@@ -122,16 +121,18 @@ describe("the workspace a session works in (#532)", () => {
   });
 });
 
-describe("authority over accounts (#532)", () => {
-  test("the owner of another workspace has none here, member or not", async () => {
+describe("authority over accounts (#532, #533)", () => {
+  test("only the instance owner has any: no role in any workspace gives it", async () => {
     await seed.owner({ email: "owner@example.com" });
     const admin = await seed.user({ email: "admin@example.com", role: "admin" });
     const target = await seed.user({ email: "target@example.com" });
-    const insider = await seed.user({
-      email: "insider@example.com",
+    /** Owner of this workspace, and of the other one, but not of the instance. */
+    const coOwner = await seed.user({
+      email: "co-owner@example.com",
+      role: "owner",
+      isInstanceOwner: false,
       password: PASSWORD,
     });
-    await seed.role(insider.id, "owner", WS_B);
     const outsider = await seed.user({
       email: "outsider@example.com",
       role: "owner",
@@ -139,40 +140,47 @@ describe("authority over accounts (#532)", () => {
       password: PASSWORD,
     });
 
-    const actors = [
-      { id: insider.id, reason: "role_not_allowed" },
-      { id: outsider.id, reason: "actor_inactive" },
-    ] as const;
-    for (const { id, reason } of actors) {
-      const refused = { ok: false, reason } as const;
-      expect(await changeAccountRole(id, target.id, "admin")).toEqual(refused);
+    const refused = { ok: false, reason: "role_not_allowed" } as const;
+    for (const { id } of [admin, coOwner, outsider]) {
       expect(await deactivateAccount(id, target.id)).toEqual(refused);
+      expect(await reactivateAccount(id, target.id)).toEqual(refused);
       expect(await removeAccount(id, target.id, "target@example.com")).toEqual(refused);
       expect(await issuePasswordReset(id, target.id)).toEqual(refused);
       expect(await transferOwnership(id, admin.id, PASSWORD, NO_LIMIT)).toEqual(refused);
     }
   });
 
-  test("an admin here does not manage an account that is an owner elsewhere", async () => {
-    const admin = await seed.user({ email: "admin@example.com", role: "admin" });
-    const target = await seed.user({ email: "target@example.com" });
-    await seed.role(target.id, "owner", WS_B);
-    const refused = { ok: false, reason: "target_is_owner" } as const;
-    expect(await deactivateAccount(admin.id, target.id)).toEqual(refused);
-    expect(await issuePasswordReset(admin.id, target.id)).toEqual(refused);
+  test("the instance owner manages the owner of a workspace it does not belong to", async () => {
+    const owner = await seed.owner({ email: "owner@example.com" });
+    const outsider = await seed.user({
+      email: "outsider@example.com",
+      role: "owner",
+      workspaceId: WS_B,
+    });
+    expect((await issuePasswordReset(owner.id, outsider.id)).ok).toBe(true);
+    /** The last owner of its workspace: a stolen account must be stoppable. */
+    expect(await deactivateAccount(owner.id, outsider.id)).toEqual({ ok: true });
   });
 
-  test("a reset link dies when its issuer keeps a role only elsewhere", async () => {
-    const admin = await seed.user({ email: "admin@example.com", role: "admin" });
-    await seed.role(admin.id, "owner", WS_B);
-    const target = await seed.user({ email: "target@example.com" });
-    const issued = await issuePasswordReset(admin.id, target.id);
-    if (!issued.ok) throw new Error(issued.reason);
-    const token = new URL(issued.url).searchParams.get("token") ?? "";
-    expect(await findLivePasswordReset(token)).not.toBeNull();
-
-    await seed.role(admin.id, "member");
-    expect(await findLivePasswordReset(token)).toBeNull();
+  test("the instance goes to an admin or owner of the default workspace, not of another", async () => {
+    const owner = await seed.owner({ email: "owner@example.com", password: PASSWORD });
+    const outsider = await seed.user({
+      email: "outsider@example.com",
+      role: "owner",
+      workspaceId: WS_B,
+    });
+    const coOwner = await seed.user({
+      email: "co-owner@example.com",
+      role: "owner",
+      isInstanceOwner: false,
+    });
+    expect(await transferOwnership(owner.id, outsider.id, PASSWORD, NO_LIMIT)).toEqual({
+      ok: false,
+      reason: "not_eligible",
+    });
+    expect(await transferOwnership(owner.id, coOwner.id, PASSWORD, NO_LIMIT)).toEqual({
+      ok: true,
+    });
   });
 });
 

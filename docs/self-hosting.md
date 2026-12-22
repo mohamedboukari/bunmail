@@ -323,7 +323,7 @@ docker compose exec app bun run src/db/reset-owner.ts
 
 The script prints the link to your terminal (not to `docker compose logs`) and revokes every earlier link. It also works after setup, as a password reset and a kill switch: it signs the owner out of every dashboard session at once (#216). The stored owner password stays in place until the new link is completed, so it still signs in until then; completing the link signs every session out again. If `BUNMAIL_OWNER_EMAIL` differs from the stored owner, the script warns and keeps the stored address. It exits `1` when there is no owner and `BUNMAIL_OWNER_EMAIL` is unset.
 
-To hand the instance over, the owner transfers ownership to an active admin from **Users** in the dashboard (#218, confirmed with the owner's password); the previous owner becomes an admin. Then set `BUNMAIL_OWNER_EMAIL` to the new owner's address: until you do, every boot logs that it differs from the stored owner (it never changes anything), and `reset-owner` always acts on the current owner.
+To hand the instance over, its owner transfers it to an active admin or owner of the default workspace from **Users** in the dashboard (#218, confirmed with their password); the previous owner becomes an admin there. Then set `BUNMAIL_OWNER_EMAIL` to the new owner's address: until you do, every boot logs that it differs from the stored owner (it never changes anything), and `reset-owner` always acts on the current owner.
 
 ### Seed your first API key
 
@@ -388,7 +388,7 @@ Open `https://mail.yourdomain.com/dashboard` (through the reverse proxy of secti
 
 Sessions (#216) live in the database: a session expires after 24 hours without use and 7 days after sign-in at the latest, **Log out** ends it on the server, and `reset-owner` signs the owner out everywhere. While you use the dashboard, the session cookie is replaced with a fresh one about once a minute; if an old cookie shows up again later, BunMail treats it as stolen and signs the account out of every session (details in [docs/dashboard.md](dashboard.md#auth-flow)).
 
-The dashboard lets you manage emails, domains, templates, webhooks, API keys and suppressions, and view delivery status. Admins and the owner invite teammates at **Invitations** and manage accounts at **Users** (roles, deactivation, password reset links, ownership transfer); see [docs/dashboard.md](dashboard.md).
+The dashboard lets you manage emails, domains, templates, webhooks, API keys and suppressions, and view delivery status. Admins and owners invite teammates at **Invitations** and manage their workspace at **Members** (roles, owners, removal); the owner of the instance manages accounts at **Users** (deactivation, password reset links, transfer of the instance); see [docs/dashboard.md](dashboard.md).
 
 Every account sees its own signed-in devices at **Active sessions** (#281, in the Account group of the sidebar): browser and system, IP address, signed in at, last active, and, when you set up GeoIP below, an approximate location. A user can sign out one device or every other device from there. With `SYSTEM_MAIL_FROM` set, a sign-in (password, passkey or single sign-on) from a browser the account has not used in the last 30 days also emails the account an alert (#282); BunMail recognizes the browser by a long-lived `bm_device` cookie, so a changing IP does not count as a new device.
 
@@ -400,7 +400,7 @@ Every account can turn on two-factor authentication at **Two-factor** (Account g
 
 Turning it on asks for the current password. With `SYSTEM_MAIL_FROM` set, the account gets an email (no links) when 2FA is turned on or off, its recovery codes are replaced, a reset removes it, or someone passes the first step (the right password, or a linked single sign-on account) and then keeps entering wrong codes (change the password, or secure the provider account, if that was not you).
 
-**Lost phone.** Sign in with a recovery code (each works once). Without one: an admin or the owner issues a **Reset password** link on the Users page; completing it sets a new password and removes the account's 2FA and its single sign-on links (enrol and link again afterwards). For the owner, run `docker compose exec app bun run src/db/reset-owner.ts` and complete the printed link: that removes the owner's 2FA too. Shell access is the trust boundary of that path.
+**Lost phone.** Sign in with a recovery code (each works once). Without one: the owner of the instance issues a **Reset password** link on the Users page; completing it sets a new password and removes the account's 2FA and its single sign-on links (enrol and link again afterwards). For the owner, run `docker compose exec app bun run src/db/reset-owner.ts` and complete the printed link: that removes the owner's 2FA too. Shell access is the trust boundary of that path.
 
 The TOTP secrets are stored encrypted with `DKIM_ENCRYPTION_KEY` (like DKIM keys and webhook secrets). If you rotate that key without re-encrypting, existing authenticator codes stop working (recovery codes still do; reset to re-enrol).
 

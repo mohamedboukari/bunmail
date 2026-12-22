@@ -67,10 +67,21 @@ describe("audit actions", () => {
   });
 
   test("every action is a workspace's or the instance's, by its area (#528)", () => {
+    /** `user.role.changed` is a role in a workspace; the rest of `user.` is not (#533). */
     const areas = (actions: readonly string[]) =>
-      new Set(actions.map((action) => action.split(".")[0]));
+      new Set(
+        actions.map((a) => (a === "user.role.changed" ? a : (a.split(".")[0] ?? ""))),
+      );
     expect(areas(AUDIT_ACTIONS.filter((a) => isWorkspaceAuditAction(a)))).toEqual(
-      new Set(["api_key", "domain", "webhook", "suppression", "export"]),
+      new Set([
+        "api_key",
+        "domain",
+        "webhook",
+        "suppression",
+        "export",
+        "member",
+        "user.role.changed",
+      ]),
     );
     /** A new area must be sorted into one of the two lists. */
     expect(areas(AUDIT_ACTIONS.filter((a) => !isWorkspaceAuditAction(a)))).toEqual(

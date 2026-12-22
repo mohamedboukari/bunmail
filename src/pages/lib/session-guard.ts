@@ -5,7 +5,11 @@ import { setLogContextUser } from "../../utils/log-context.ts";
 import { resolveClientIp } from "../../middleware/login-rate-limit.ts";
 import { readSessionCookie } from "../session.ts";
 import { toDashboardAuth } from "../guards.tsx";
-import { setViewerHasSsoLink, setViewerRole } from "../viewer.ts";
+import {
+  setViewerHasSsoLink,
+  setViewerIsInstanceOwner,
+  setViewerRole,
+} from "../viewer.ts";
 import * as sessionService from "../../modules/users/services/session.service.ts";
 import { isWellFormedToken } from "../../modules/users/services/token.service.ts";
 import {
@@ -68,7 +72,7 @@ const NO_WORKSPACE =
  * 9. The request goes on with `auth` (#222): the account (id, email,
  *    role), the session (id, assurance) and the workspace it works in
  *    (#526), all from the lookup in step 3, so a request costs exactly one session query. Each route's own
- *    `beforeHandle` (`memberGuard`, `adminGuard`, `accountsGuard`, `ownerGuard`
+ *    `beforeHandle` (`memberGuard`, `adminGuard`, `instanceGuard`
  *    from `guards.tsx`) then checks the role held in that workspace (#532).
  *
  * It is a `resolve`, not an `onBeforeHandle`, so the type of `auth`
@@ -224,6 +228,8 @@ export function withSessionGuard(app: PublicDashboard) {
 
     /** The sidebar hides admin-only links from members (#218). */
     setViewerRole(role);
+    /** Only the instance owner sees the Users page (#533). */
+    setViewerIsInstanceOwner(session.isInstanceOwner);
     /** Sign-in methods stays in the sidebar while the account has an SSO link (#224). */
     setViewerHasSsoLink(session.hasSsoLink);
     return { auth: toDashboardAuth(session, { workspaceId, role }) };

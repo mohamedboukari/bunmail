@@ -30,6 +30,12 @@ import type {
   SessionClient,
   UserRole,
 } from "../../src/modules/users/types/user.types.ts";
+import type { MemberActor } from "../../src/modules/workspaces/services/member-admin.service.ts";
+import type {
+  MemberActionResult,
+  MemberSummary,
+  OwnerlessWorkspace,
+} from "../../src/modules/workspaces/types/member.types.ts";
 import type { SignInDeviceEvent } from "../../src/modules/users/services/sign-in-device.service.ts";
 import type {
   SendTwoFactorAlertInput,
@@ -450,7 +456,10 @@ export const ACCOUNTS: AccountSummary[] = [
     id: OWNER.userId,
     email: OWNER.email,
     name: null,
-    role: "owner",
+    isInstanceOwner: true,
+    memberships: [
+      { workspaceId: "ws_default", workspaceName: "<u>Default</u>", role: "owner" },
+    ],
     disabled: false,
     createdAt: new Date(),
   },
@@ -458,7 +467,10 @@ export const ACCOUNTS: AccountSummary[] = [
     id: "usr_admin",
     email: "admin@example.com",
     name: "<b>Ada</b>",
-    role: "admin",
+    isInstanceOwner: false,
+    memberships: [
+      { workspaceId: "ws_default", workspaceName: "<u>Default</u>", role: "admin" },
+    ],
     disabled: false,
     createdAt: new Date(),
   },
@@ -466,11 +478,47 @@ export const ACCOUNTS: AccountSummary[] = [
     id: "usr_member",
     email: "<i>m</i>@example.com",
     name: "Max",
-    role: "member",
+    isInstanceOwner: false,
+    memberships: [
+      { workspaceId: "ws_default", workspaceName: "<u>Default</u>", role: "member" },
+    ],
     disabled: true,
     createdAt: new Date(),
   },
 ];
+
+/** The same accounts, as members of the default workspace (#533). */
+export const MEMBERS: MemberSummary[] = ACCOUNTS.map((account) => ({
+  id: account.id,
+  email: account.email,
+  name: account.name,
+  role: account.memberships[0]?.role ?? "member",
+  isInstanceOwner: account.isInstanceOwner,
+  disabled: account.disabled,
+  joinedAt: account.createdAt,
+}));
+
+/** Workspaces without an active owner, as the Users page lists them. */
+export let ownerlessWorkspaces: OwnerlessWorkspace[] = [];
+export function setOwnerlessWorkspaces(value: OwnerlessWorkspace[]): void {
+  ownerlessWorkspaces = value;
+}
+
+/** What the fake membership actions answer; tests swap it. */
+export let memberResult: MemberActionResult = { ok: true };
+export function setMemberResult(value: MemberActionResult): void {
+  memberResult = value;
+}
+
+/** One fake for every membership action: records the call, answers `memberResult`. */
+export const memberAction = mock(
+  (
+    _actor: MemberActor,
+    _targetId?: string,
+    _input?: string,
+    _limiter?: AttemptLimiter,
+  ): Promise<MemberActionResult> => Promise.resolve(memberResult),
+);
 
 /** What the fake actions answer; tests swap it. */
 export let accountResult: AccountActionResult = { ok: true };
@@ -970,13 +1018,24 @@ export function registerDashboardMocks(): void {
   }));
   void mock.module("../../src/modules/users/services/user-admin.service.ts", () => ({
     listAccounts: mock(() => Promise.resolve(ACCOUNTS)),
-    changeAccountRole: accountAction,
     deactivateAccount: accountAction,
     reactivateAccount: accountAction,
     removeAccount: accountAction,
     transferOwnership: accountAction,
     issuePasswordReset,
   }));
+  void mock.module(
+    "../../src/modules/workspaces/services/member-admin.service.ts",
+    () => ({
+      listMembers: mock(() => Promise.resolve(MEMBERS)),
+      listOwnerlessWorkspaces: mock(() => Promise.resolve(ownerlessWorkspaces)),
+      changeMemberRole: memberAction,
+      makeOwner: memberAction,
+      removeMember: memberAction,
+      leaveWorkspace: memberAction,
+      nameWorkspaceOwner: memberAction,
+    }),
+  );
   /** Every export: mock.module leaks across files. The SQL ones are integration-tested (#532). */
   void mock.module("../../src/modules/workspaces/services/membership.service.ts", () => ({
     setMembership: mock(() => Promise.resolve()),
@@ -984,11 +1043,13 @@ export function registerDashboardMocks(): void {
     currentWorkspaceOf: mock(() => sql`null`),
     defaultWorkspaceRoleOf: mock(() => sql`null`),
     highestRoleOf: mock(() => sql`null`),
-    highestRoleOfId: mock(() => sql`null`),
+    hasActiveOwner: mock(() => Promise.resolve(true)),
+    hasOtherActiveOwner: mock(() => Promise.resolve(true)),
+    isOnlyActiveOwnerSomewhere: mock(() => Promise.resolve(false)),
     workspaceAdminIds: mock(() =>
       Promise.resolve(
         new Set(
-          ACCOUNTS.filter((a) => !a.disabled && a.role !== "member").map((a) => a.id),
+          MEMBERS.filter((m) => !m.disabled && m.role !== "member").map((m) => m.id),
         ),
       ),
     ),

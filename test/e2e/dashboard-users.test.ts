@@ -4,8 +4,10 @@ import {
   accountAction,
   app,
   getWithSession,
+  memberAction,
   seedSession,
   setAccountResult,
+  setOwnerlessWorkspaces,
   useDashboardMocks,
 } from "./dashboard-setup.ts";
 import { flashOfResponse } from "../flash-of.ts";
@@ -47,8 +49,11 @@ describe("Dashboard E2E: users", () => {
       expect(html).not.toContain("<b>Ada</b>");
       expect(html).not.toContain("<i>m</i>");
       expect(html).toContain("(you)");
-      /** The admin row: role change, deactivate, transfer, remove. */
-      expect(html).toContain('action="/dashboard/users/usr_admin/role"');
+      /** Workspace names are escaped; roles change on the Members page (#533). */
+      expect(html).toContain("&lt;u&gt;Default&lt;/u&gt; (admin)");
+      expect(html).not.toContain("<u>Default</u>");
+      expect(html).not.toContain("/dashboard/users/usr_admin/role");
+      /** The admin row: deactivate, transfer, remove. */
       expect(html).toContain('action="/dashboard/users/usr_admin/deactivate"');
       expect(html).toContain('action="/dashboard/users/usr_admin/transfer"');
       expect(html).toContain('action="/dashboard/users/usr_admin/remove"');
@@ -58,71 +63,80 @@ describe("Dashboard E2E: users", () => {
       expect(html).not.toContain('action="/dashboard/users/usr_member/transfer"');
       /** Nothing on the owner's own row. */
       expect(html).not.toContain(`/dashboard/users/${OWNER.userId}/`);
-      expect(html).toContain('href="/dashboard/invitations"');
+      expect(html).not.toContain("have no active owner");
     });
 
-    test("an admin sees member actions only, and no role change", async () => {
-      const admin = seedSession({ userId: "usr_admin", role: "admin" });
-      const html = await (await getWithSession("/dashboard/users", admin)).text();
-      expect(html).not.toContain("/role");
-      expect(html).not.toContain("/transfer");
-      expect(html).not.toContain('action="/dashboard/users/usr_admin/');
-      expect(html).toContain('action="/dashboard/users/usr_member/reactivate"');
-      expect(html).toContain('action="/dashboard/users/usr_member/remove"');
+    test("a workspace without an active owner gets a form listing the active accounts (#533)", async () => {
+      setOwnerlessWorkspaces([{ id: "ws_lost", name: "<b>Lost</b>" }]);
+      try {
+        const html = await (
+          await getWithSession("/dashboard/users", seedSession())
+        ).text();
+        expect(html).toContain("have no active owner");
+        expect(html).toContain("&lt;b&gt;Lost&lt;/b&gt;");
+        expect(html).toContain('action="/dashboard/workspaces/ws_lost/owner"');
+        expect(html).toContain('<option value="usr_admin">');
+        /** Deactivated: not offered. */
+        expect(html).not.toContain('<option value="usr_member">');
+      } finally {
+        setOwnerlessWorkspaces([]);
+      }
     });
 
-    test("a member gets 403 on the page and on every action, and the service is never called", async () => {
-      const member = seedSession({ userId: "usr_member", role: "member" });
-      expect((await getWithSession("/dashboard/users", member)).status).toBe(403);
-      for (const action of ["deactivate", "reactivate", "remove", "role", "transfer"]) {
-        const response = await postWithSession(
-          `/dashboard/users/usr_x/${action}`,
-          member,
-          {
-            role: "admin",
+    test("an admin and a member get 403 on the page and on every action, and no service is called", async () => {
+      memberAction.mockClear();
+      for (const role of ["admin", "member"] as const) {
+        const token = seedSession({ userId: `usr_${role}`, role });
+        expect((await getWithSession("/dashboard/users", token)).status).toBe(403);
+        for (const path of [
+          "/dashboard/users/usr_x/deactivate",
+          "/dashboard/users/usr_x/reactivate",
+          "/dashboard/users/usr_x/remove",
+          "/dashboard/users/usr_x/transfer",
+          "/dashboard/workspaces/ws_x/owner",
+        ]) {
+          const response = await postWithSession(path, token, {
+            userId: "usr_x",
             confirm: "x",
             password: "x",
-          },
-        );
-        expect(response.status).toBe(403);
+          });
+          expect(response.status).toBe(403);
+        }
       }
       expect(accountAction).not.toHaveBeenCalled();
+      expect(memberAction).not.toHaveBeenCalled();
     });
 
     test("an applied action redirects with a success flash", async () => {
       const response = await postWithSession(
-        "/dashboard/users/usr_admin/role",
+        "/dashboard/users/usr_admin/deactivate",
         seedSession(),
-        {
-          role: "member",
-        },
       );
       expect(response.status).toBe(302);
       /** A code in the URL, the message on the page (#421). */
       expect(response.headers.get("location")).toBe(
-        "/dashboard/users?flash=account_role_member",
+        "/dashboard/users?flash=account_deactivated",
       );
       expect(flashOfResponse(response)).toEqual({
-        message: "Role changed to member.",
+        message: "Account deactivated and signed out.",
         type: "success",
       });
       /** The request's client goes along, for the audit log (#221). */
       expect(accountAction).toHaveBeenCalledWith(
         OWNER.userId,
         "usr_admin",
-        "member",
         expect.objectContaining({ ip: expect.any(String) }),
       );
     });
 
     test("a refusal no button leads to gets the 403 page", async () => {
       setAccountResult({ ok: false, reason: "role_not_allowed" });
-      const admin = seedSession({ userId: "usr_admin", role: "admin" });
-      const response = await postWithSession("/dashboard/users/usr_x/role", admin, {
-        role: "admin",
-      });
+      const response = await postWithSession(
+        "/dashboard/users/usr_x/deactivate",
+        seedSession(),
+      );
       expect(response.status).toBe(403);
-      expect(await response.text()).toContain("Your role cannot do this");
+      expect(await response.text()).toContain("Only the owner of this instance");
     });
 
     test("a wrong transfer password is an error flash and never echoes the password", async () => {

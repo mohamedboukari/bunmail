@@ -23,6 +23,7 @@ import { inboundEmails } from "../../src/modules/inbound/models/inbound-email.sc
 import { dmarcReports } from "../../src/modules/dmarc-reports/models/dmarc-report.schema.ts";
 import { emailTombstones } from "../../src/modules/emails/models/email-tombstone.schema.ts";
 import { webhookDeliveries } from "../../src/modules/webhooks/models/webhook-delivery.schema.ts";
+import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { recordAuditEvent } from "../../src/modules/audit/services/audit.service.ts";
 import { getDashboardStats } from "../../src/modules/emails/services/stats.service.ts";
 import { replyHeadersForInbound } from "../../src/modules/inbound/services/reply-threading.service.ts";
@@ -74,7 +75,8 @@ type Kind =
   | "webhooks"
   | "deliveries"
   | "dmarc-reports"
-  | "suppressions";
+  | "suppressions"
+  | "members";
 
 /** Workspace B's rows, by the path segment that names them. */
 const live: Record<Kind, string> = {
@@ -87,6 +89,7 @@ const live: Record<Kind, string> = {
   deliveries: "",
   "dmarc-reports": "dmr_victim",
   suppressions: "",
+  members: "",
 };
 /** The trashed copies: restore, permanent delete and the detail pages reach them. */
 const trashed: Partial<Record<Kind, string>> = { inbound: "inb_victim_trash" };
@@ -94,8 +97,12 @@ const trashed: Partial<Record<Kind, string>> = { inbound: "inb_victim_trash" };
 /** An id of the right shape that matches no row. */
 const MISSING = "x_does_not_exist";
 
-/** Accounts, sessions and invitations: instance-wide until #516, or the caller's own. */
-const INSTANCE_WIDE = /^\/dashboard\/(account|users|invitations|login)\//;
+/**
+ * Accounts, sessions and a workspace left without an owner: the instance
+ * owner's (#533), or the caller's own. Invitations until they belong to a
+ * workspace.
+ */
+const INSTANCE_WIDE = /^\/dashboard\/(account|users|workspaces|invitations|login)\//;
 
 /** A valid form body for the write routes that need one. */
 const BODIES: Record<string, Record<string, string>> = {
@@ -106,6 +113,8 @@ const BODIES: Record<string, Record<string, string>> = {
   "/dashboard/domains/:id/tracking": { trackOpens: "true" },
   "/dashboard/domains/:id/mta-sts": { mode: "none" },
   "/dashboard/templates/:id/edit": { name: "taken over" },
+  "/dashboard/members/:id/role": { role: "admin" },
+  "/dashboard/members/:id/owner": { password: "not checked for an unknown id" },
 };
 
 const tokens = { ownerA: "", adminB: "" };
@@ -181,7 +190,12 @@ async function snapshot(): Promise<unknown> {
       db.select().from(table).where(eq(table.workspaceId, WS_B)).orderBy(table.id),
     ),
   );
-  return { rows, deliveries: await db.select().from(webhookDeliveries) };
+  const members = await db
+    .select()
+    .from(workspaceMembers)
+    .where(eq(workspaceMembers.workspaceId, WS_B))
+    .orderBy(workspaceMembers.userId);
+  return { rows, members, deliveries: await db.select().from(webhookDeliveries) };
 }
 
 beforeAll(async () => {
@@ -195,6 +209,10 @@ beforeAll(async () => {
   });
   tokens.ownerA = (await seed.session({ userId: owner.id })).token;
   tokens.adminB = (await seed.session({ userId: admin.id })).token;
+
+  live.members = (
+    await seed.user({ email: `${MARKER}@example.com`, workspaceId: WS_B })
+  ).id;
 
   const key = await seed.apiKey({ name: MARKER, isAdmin: true, workspaceId: WS_B });
   live["api-keys"] = key.id;

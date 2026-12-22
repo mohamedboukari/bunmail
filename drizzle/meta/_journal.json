@@ -379,6 +379,13 @@
       "when": 1797955053115,
       "tag": "0053_instance_owner_and_workspace_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797956781680,
+      "tag": "0054_members_and_role_events",
+      "breakpoints": true
     }
   ]
 }

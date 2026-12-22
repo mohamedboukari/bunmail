@@ -28,6 +28,7 @@ export const EXPORT_TABLES = [
   "templates",
   "webhooks",
   "users",
+  "members",
   "invitations",
 ] as const;
 

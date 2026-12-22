@@ -45,6 +45,8 @@ const runtimeSecrets: string[] = [];
 
 const ctx = {
   adminToken: "",
+  /** Owns the instance and works in another workspace, so it adds no row here. */
+  ownerToken: "",
   adminId: "",
   keyA: "",
   keyB: "",
@@ -67,6 +69,15 @@ beforeAll(async () => {
   const session = await seed.session({ userId: ctx.adminId });
   ctx.adminToken = session.token;
   runtimeSecrets.push(session.token);
+  await seed.workspace({ id: "ws_elsewhere", slug: "elsewhere" });
+  const owner = await seed.user({
+    email: "owner@example.com",
+    role: "owner",
+    workspaceId: "ws_elsewhere",
+    isInstanceOwner: true,
+  });
+  ctx.ownerToken = (await seed.session({ userId: owner.id })).token;
+  runtimeSecrets.push(ctx.ownerToken);
   const [credential] = await db
     .select({ hash: userCredentials.secretHash })
     .from(userCredentials)
@@ -246,11 +257,12 @@ beforeEach(() => {
   resetExportSlots();
 });
 
-/** Exports `path` as the admin and returns the parsed file and the raw text. */
+/** Exports `path`, as the admin unless told otherwise, and returns the parsed file and the raw text. */
 async function exportAs(
   path: string,
+  token: string = ctx.adminToken,
 ): Promise<{ text: string; csv: ReturnType<typeof parseCsv> }> {
-  const response = await get(path, ctx.adminToken);
+  const response = await get(path, token);
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("text/csv; charset=utf-8");
   const text = await bodyText(response);
@@ -290,7 +302,13 @@ function cols(names: string): string[] {
 }
 
 /** Every table: its route, exact header row, and how many seeded rows it holds. */
-const TABLES: Array<{ path: () => string; header: string[]; rows: number }> = [
+const TABLES: Array<{
+  path: () => string;
+  header: string[];
+  rows: number;
+  /** Whose session, when the admin may not open it. */
+  token?: () => string;
+}> = [
   {
     path: () => "/dashboard/emails/export.csv",
     header: cols(
@@ -384,7 +402,15 @@ const TABLES: Array<{ path: () => string; header: string[]; rows: number }> = [
   },
   {
     path: () => "/dashboard/users/export.csv",
-    header: cols("id email name role disabled disabled_at email_verified_at created_at"),
+    header: cols(
+      "id email name role instance_owner disabled disabled_at email_verified_at created_at",
+    ),
+    rows: 2,
+    token: () => ctx.ownerToken,
+  },
+  {
+    path: () => "/dashboard/members/export.csv",
+    header: cols("id email name role disabled joined_at"),
     rows: 1,
   },
   {
@@ -399,7 +425,7 @@ const TABLES: Array<{ path: () => string; header: string[]; rows: number }> = [
 describe("CSV export columns per table (#430)", () => {
   for (const table of TABLES) {
     test(`${table.path().split("?")[0]}: exact header, seeded rows, no secret`, async () => {
-      const { text, csv } = await exportAs(table.path());
+      const { text, csv } = await exportAs(table.path(), table.token?.());
       expect(csv.bom).toBe(true);
       expect(csv.header).toEqual(table.header);
       expect(csv.header.filter((h) => FORBIDDEN_HEADERS.has(h))).toEqual([]);

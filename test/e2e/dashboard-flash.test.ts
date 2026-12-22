@@ -61,14 +61,12 @@ describe("Dashboard E2E: flash codes (#421)", () => {
   test("an applied action redirects with a code and the next page shows its success banner", async () => {
     setAccountResult({ ok: true });
     const owner = seedSession();
-    const response = await post("/dashboard/users/usr_admin/role", owner, {
-      role: "member",
-    });
+    const response = await post("/dashboard/users/usr_admin/deactivate", owner);
     const location = response.headers.get("location") ?? "";
-    expect(location).toBe("/dashboard/users?flash=account_role_member");
+    expect(location).toBe("/dashboard/users?flash=account_deactivated");
 
     const html = await page(location, owner);
-    expect(html).toContain("Role changed to member.");
+    expect(html).toContain("Account deactivated and signed out.");
     expect(html).toContain(SUCCESS_BANNER);
   });
 

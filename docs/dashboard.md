@@ -66,7 +66,7 @@ The CSV export (#430) is a `GET` and checks `Sec-Fetch-Site` instead (see [CSV e
 
 ### One workspace per request (#527)
 
-Every page, action and CSV export is limited to `auth.workspaceId`, the account's current workspace. The services require it, so a query that forgets it does not compile. A resource of another workspace answers exactly like an id that does not exist: same status, same redirect, same page. The Users page and the invitations are instance-wide until #516. The audit log shows the workspace's events, plus the instance's own (sign-ins, account changes) to the owner only (#528).
+Every page, action and CSV export is limited to `auth.workspaceId`, the account's current workspace. The services require it, so a query that forgets it does not compile. A resource of another workspace answers exactly like an id that does not exist: same status, same redirect, same page. The Users page is the instance owner's and covers every account (#533); invitations are managed in the default workspace for now. The audit log shows the workspace's events, plus the instance's own (sign-ins, account changes) to the owner only (#528).
 
 ### Roles (#222)
 
@@ -94,13 +94,14 @@ The role is the one the account holds in the workspace the session works in (#53
 | Helper | Lets through | Used for |
 |---|---|---|
 | `memberGuard` | any signed-in account | home, change password (form and `POST`, #279), active sessions (the page and both sign-out actions, own sessions only, #281), two-factor authentication (the page and its four actions, own account only, #220), send (form and `POST`), emails and inbound lists and detail pages, restore from trash (single message), inbound reply form, tombstones, templates (view and create; edit and delete of the member's own templates, checked in the service, #219), API keys (#219: the page, create, allowed senders and revoke, scoped in the service to the member's own keys; a member's keys are always restricted), and the view pages (`GET`) of domains, webhooks and their deliveries, DMARC reports and suppressions |
-| `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound. Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
-| `accountsGuard` | admins and the owner, in the default workspace only (#532) | the Invitations page and its actions (#217; which roles an account may grant is checked in the service), the Users page and its actions (#218, including Reset password #277; the owner-only and members-only rules are checked in the service), and both CSV exports. They act on the accounts of the whole instance until members are managed per workspace (#533) |
-| `ownerGuard` | the owner | no route: role changes and ownership transfer (#218) are owner-only inside the account service, which checks the live role in its transaction |
+| `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound, and the Members page and its actions (#533; the owner-only rules are checked in the service). Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
+| `instanceGuard` | the owner of the BunMail instance, whatever its role in the current workspace (#533) | the Users page and its actions (#218, including Reset password #277 and naming a workspace's owner), and the users CSV export: they act on accounts of the whole instance |
+| `invitationsGuard` | admins and owners, in the default workspace only (#532) | the Invitations page, its actions (#217; which roles an account may grant is checked in the service) and its CSV export, until invitations belong to a workspace (#533) |
+| `ownerGuard` | owners | no route: changing roles and making owners (#533) are owner-only inside the member service, which checks the live role in its transaction |
 
 They are thin wrappers of `requireRole(min)`, which ranks owner > admin > member. `requireAssurance(level)` is the same kind of check on the session: `requireAssurance("mfa")` refuses a `password` session. No route uses it: two-factor authentication (#220) is enforced by the login (a `pending` session until the code) and by the `REQUIRE_2FA` policy in the guard, so accounts without a second factor keep working unchanged.
 
-A denial answers `403` with a small "Forbidden" page in the dashboard layout (it names the required and the current role, nothing else) and logs `warn` `Dashboard access denied: role too low` with `userId`, `role`, `required`, `method` and `path` (`Dashboard access denied: session assurance too low` with `userId`, `sessionId`, `assurance`, `required`, `method`, `path` for `requireAssurance`). The navigation is not filtered by role yet: a member still sees links to admin pages and gets the 403 page there. The Invitations page has no sidebar entry for that reason (the shared sidebar does not know the viewer's role); admins and the owner get an **Invite teammates** link on the dashboard home instead.
+A denial answers `403` with a small "Forbidden" page in the dashboard layout (it names the required and the current role, nothing else) and logs `warn` `Dashboard access denied: role too low` with `userId`, `role`, `required`, `method` and `path` (`Dashboard access denied: instance owner only` for `instanceGuard`; `Dashboard access denied: session assurance too low` with `userId`, `sessionId`, `assurance`, `required`, `method`, `path` for `requireAssurance`). The sidebar shows **Members** to admins and owners and **Users** to the instance owner only (#533). That is display only: the guards decide. Invitations has no sidebar entry; it is linked from Members and from the dashboard home (**Invite teammates**).
 
 Deny by default: `test/integration/dashboard-route-access.integration.test.ts` reads every route from the plugin and fails when one is missing from its table, when a protected route does not carry exactly the role guard its table entry names, or when a request gets the wrong answer (no cookie: `302` to the login page; a role too low: `403`; a role high enough: neither). A new dashboard route needs a role guard and a table entry.
 
@@ -133,7 +134,7 @@ After setup the owner signs in at `/dashboard/login` with `BUNMAIL_OWNER_EMAIL` 
 
 ### Invitations (#217)
 
-Admins and the owner invite teammates at **Invitations** (`/dashboard/invitations`, linked from the dashboard home). Internals and the full rules: [docs/users.md](users.md#invitations-217).
+Admins and the owner invite teammates at **Invitations** (`/dashboard/invitations`, linked from Members and the dashboard home). Internals and the full rules: [docs/users.md](users.md#invitations-217).
 
 - **Invite form:** an address and a role. The owner may grant `admin` or `member`, an admin only `member` (the select lists only those). The service re-checks the role against the signed-in account's role: a crafted `role=owner`, or an admin posting `role=admin`, gets `403`. An address that already has an account is refused with an error flash; inviting a pending address replaces its link, except that an admin cannot replace (or downgrade) a pending admin invitation from the owner: that gets the error flash `A pending invitation from a higher role exists for this address.` and nothing changes.
 - **Pending list:** email, role, invited by, created, expires, with **Resend** (a new link for the same address and role; the old one stops working) and **Revoke**. Rows of a role the viewer cannot grant (admin invitations, for an admin) show "Owner only".
@@ -148,25 +149,39 @@ Admins and the owner invite teammates at **Invitations** (`/dashboard/invitation
 
 Every response from the accept handlers sends the same auth-page headers as owner setup (`Cache-Control: no-store`, `Referrer-Policy: strict-origin` plus the meta tag, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`).
 
-### Users (#218)
+### Members (#533)
 
-Admins and the owner manage accounts at **Users** (`/dashboard/users`). Internals, side effects and log lines: [docs/users.md](users.md#account-management-218).
-
-- **List:** every account with name, email, role, status (active or disabled) and creation date; the viewer's own row is marked `(you)`; a button opens Invitations. Every stored value is escaped.
-- **Buttons:** only the actions the viewer may use on that row (`allowedAccountActions`); every action is checked again in the service against the live roles, under the owner lock.
+Admins and owners see who belongs to the current workspace at **Members** (`/dashboard/members`). The rules, side effects and log lines: [docs/workspaces.md](workspaces.md#members-533).
 
 | Action | Route | Who | Confirmation |
 |---|---|---|---|
-| Make admin / Make member | `POST /dashboard/users/:id/role` (`role`) | owner, on any non-owner | none |
-| Deactivate | `POST /dashboard/users/:id/deactivate` | owner on any non-owner, admin on members | browser confirm; signs the account out everywhere |
-| Reactivate | `POST /dashboard/users/:id/reactivate` | same as deactivate | none |
-| Remove | `POST /dashboard/users/:id/remove` (`confirm`) | same as deactivate | type the account's email |
-| Make owner (transfer) | `POST /dashboard/users/:id/transfer` (`password`) | owner, to an active admin | the owner's current password, throttled like login (per account and per client IP, `DASHBOARD_LOGIN_RATE_LIMIT_*`) |
-| Reset password (#277) | `POST /dashboard/users/:id/reset-password` | same as deactivate, active accounts only | browser confirm; shows a one-time link |
+| Make admin / Make member | `POST /dashboard/members/:id/role` (`role`) | an owner, on anyone else | none |
+| Make owner | `POST /dashboard/members/:id/owner` (`password`) | an owner, on an active admin or member | the acting owner's password, throttled like login |
+| Remove | `POST /dashboard/members/:id/remove` | an owner on anyone else, an admin on plain members | browser confirm |
+| Leave workspace | `POST /dashboard/members/leave` | anyone but the last active owner | browser confirm |
 
-Demoting an admin to member makes every admin API key it created restricted (they stay active). Deactivating or removing an account disables every active API key it created (the API keys page shows "Disabled: creator deactivated" or "creator removed"); reactivating does not re-enable them. A transfer moves the old owner's templates, domains and webhooks to the new owner, never its API keys (#219). Only keys of an active admin or the owner (or with no creator) get a **Make admin** button; a crafted promotion of a member's key is refused with a flash. Template and webhook creates attach to the user's own active key (a member without one gets "Create an API key first"). For members, the emails and suppressions key filters and the inbound reply key picker list only their own keys, and "Created by" shows a masked email when the account has no name.
+Only the membership ends: the account and its other workspaces stay, and it stays signed in. The API keys it created in this workspace stop working ("Disabled: creator left the workspace"). Records it created show **Former member**.
 
-Nobody acts on their own account, and the owner is never demoted, deactivated, removed or given a reset link (the owner uses `reset-owner`). A refusal that no button leads to (own account, the owner, a role too low, an unknown role) gets the `403` page; a race or a typo (already changed, wrong confirmation, wrong password, target no longer eligible, account gone) goes back to the page with an error flash, and so does an exhausted transfer budget (`Too many failed attempts, try again later.`, no password check runs). Reactivation also signs the account out of any session left over from a login that raced its deactivation. Every outcome is logged.
+### Users (#218)
+
+The owner of the BunMail instance manages every account at **Users** (`/dashboard/users`), from any workspace (#533). Internals, side effects and log lines: [docs/users.md](users.md#account-management-218).
+
+- **List:** every account with name, email, workspaces (and the role in each), status (active or disabled) and creation date; the viewer's own row is marked `(you)`. Every stored value is escaped.
+- **Buttons:** only the actions that apply to that row (`allowedAccountActions`); every action is checked again in the service on the live rows, under the owner lock.
+- **Workspaces without an active owner** are listed above the table, with a form to name one.
+
+| Action | Route | On | Confirmation |
+|---|---|---|---|
+| Deactivate | `POST /dashboard/users/:id/deactivate` | any other account | browser confirm; signs the account out everywhere |
+| Reactivate | `POST /dashboard/users/:id/reactivate` | a deactivated account | none |
+| Remove | `POST /dashboard/users/:id/remove` (`confirm`) | any other account, unless a workspace would lose its last active owner | type the account's email |
+| Transfer instance | `POST /dashboard/users/:id/transfer` (`password`) | an active admin or owner of the default workspace | the instance owner's current password, throttled like login (per account and per client IP, `DASHBOARD_LOGIN_RATE_LIMIT_*`) |
+| Reset password (#277) | `POST /dashboard/users/:id/reset-password` | any other active account | browser confirm; shows a one-time link |
+| Name an owner (#533) | `POST /dashboard/workspaces/:id/owner` (`userId`, `password`) | a workspace without an active owner | the instance owner's current password, same throttle |
+
+Making an admin a member restricts every admin API key it created in that workspace (they stay active). Deactivating or removing an account disables every active API key it created (the API keys page shows "Disabled: creator deactivated" or "creator removed"); reactivating does not re-enable them. A transfer moves the old owner's templates, domains and webhooks to the new owner, never its API keys (#219). Only keys of an active admin or the owner (or with no creator) get a **Make admin** button; a crafted promotion of a member's key is refused with a flash. Template and webhook creates attach to the user's own active key (a member without one gets "Create an API key first"). For members, the emails and suppressions key filters and the inbound reply key picker list only their own keys, and "Created by" shows a masked email when the account has no name.
+
+Nobody acts on their own account (the instance owner resets its password with `reset-owner`). A refusal that no button leads to (own account, not the instance owner) gets the `403` page; a race or a typo (already changed, wrong confirmation, wrong password, target no longer eligible, account gone) and a workspace's last owner go back to the page with an error flash, and so does an exhausted password budget (`Too many failed attempts, try again later.`, no password check runs). Reactivation also signs the account out of any session left over from a login that raced its deactivation. Every outcome is logged.
 
 ### Password reset (#277)
 
@@ -174,7 +189,7 @@ Nobody acts on their own account, and the owner is never demoted, deactivated, r
 
 **Completing** (public, registered before the session guard like the invitation accept page, with the same auth-page headers):
 
-1. `GET /dashboard/reset?token=...` only reads the token. Missing, malformed, unknown, expired, used and revoked tokens, and links whose account was since disabled, or whose issuer was since deleted, disabled or demoted (or no longer manages the account's role), all get the same `400` "This password reset link is not valid" page, which never echoes the token. A live token renders the form (`200`): the account's address (escaped), a hidden token field, a new password with confirmation (15 to 256 characters, the owner setup policy).
+1. `GET /dashboard/reset?token=...` only reads the token. Missing, malformed, unknown, expired, used and revoked tokens, and links whose account was since disabled, or whose issuer was since deleted, disabled or no longer owns the instance, all get the same `400` "This password reset link is not valid" page, which never echoes the token. A live token renders the form (`200`): the account's address (escaped), a hidden token field, a new password with confirmation (15 to 256 characters, the owner setup policy).
 2. `POST /dashboard/reset` (form fields `token`, `password`, `confirm`) checks same-origin first (`403` and a `warn` log `Password reset POST rejected: cross-origin (possible CSRF)`), then the token (the same `400` page, logged only at `debug`), then the policy (a problem re-renders the form with `200`, no hashing, no write), then, in one transaction, spends the token, replaces the password, signs the account out of every session, revokes its other open tokens and the invitations and reset links it issued (its pending invitations must be sent again), and opens a new session. A login that checked the old password while the reset ran gets the generic invalid email or password answer.
 3. On success the session the browser already presented is revoked (as at login), the new session's cookie is set and the browser goes to `/dashboard`. Logged at `warn` as `Password reset completed` (with `twoFactorRemoved`).
 
@@ -238,7 +253,7 @@ Every account, the owner included, can protect its sign-in with a time-based cod
 
 **Turning it off.** `POST /dashboard/account/two-factor/disable` (form fields `password`, `code`): on an account without 2FA the answer is `Two-factor authentication is off.` at once, before any password work, so the form never says whether a password is right. Otherwise the current password **and** a code (from the app, or a recovery code), under the session's budget; a wrong one gets `The password or the code is incorrect.` The second factor and every recovery code are deleted; sessions are kept. `warn` `Two-factor authentication disabled` (with `method`); the account is emailed. Under `REQUIRE_2FA` the account is then sent back to the page until it enrols again.
 
-**Lost authenticator.** Use a recovery code. Without one: an admin (or the owner) issues a password reset link (#277) for the account, which removes its two-factor authentication when completed; the owner runs `reset-owner`, whose link does the same when completed (issuing it changes nothing). A password change keeps 2FA, and an ownership transfer keeps both accounts' 2FA.
+**Lost authenticator.** Use a recovery code. Without one: the instance owner issues a password reset link (#277) for the account, which removes its two-factor authentication when completed; the owner runs `reset-owner`, whose link does the same when completed (issuing it changes nothing). A password change keeps 2FA, and an ownership transfer keeps both accounts' 2FA.
 
 **Security emails.** Like the new-device alert (#282): from `SYSTEM_MAIL_FROM`, DKIM-signed, never unsigned, **no links**, in the background (never delays or fails the action), each with the masked address, the IP and the time (UTC) and the advice to change the password, check Two-factor and sign out other devices. Sent when 2FA is turned on, turned off, when the recovery codes are replaced, when a completed reset link or `reset-owner` link removed it, and when the second login step's account budget runs out (password right, codes failing: a likely password compromise; at most once per account per 15 minutes, per replica). Logged `warn` `Two-factor security alert sent` (redacted address) or `Two-factor security alert not sent` (`info` with `reason: not_configured` when `SYSTEM_MAIL_FROM` is unset, `warn` otherwise), always with `event` and `userId`.
 
@@ -300,11 +315,11 @@ Redirects are fixed (`/dashboard`, the second step, the login page): no return p
 
 `GET /dashboard/audit-log`, **Audit log** in the sidebar (admins and the owner; `adminGuard`, a member gets the 403 page and no sidebar link). An admin sees the actions of its workspace (API keys, domains, webhooks, suppressions, CSV exports); the owner also sees the instance's own (sign-ins, accounts, two-factor, SSO, retention) (#528). Newest first: time (UTC), actor (an account's email, an API key's name, or BunMail itself for the boot, `reset-owner`, token reuse detection and the retention purge), action, target, outcome (`success`/`failure`) and client (IP and user agent). Filters by action, actor and outcome (unknown values are ignored); 50 per page by default (see [Pagination](#pagination-429)). Read-only and `Cache-Control: no-store`; every value is escaped. What is recorded, how, and the append-only trigger: [docs/audit-log.md](audit-log.md).
 
-Recorded from the dashboard: sign-in (success, each failure with its reason, a lockout once per address and window, the 2FA step and its lock; with a password, a passkey or SSO), sign-out, session revocations and token reuse, two-factor changes, passkey changes, single sign-on links (linked, unlinked, refused), password change, reset links issued and completed, owner setup, invitations, role changes, deactivation, reactivation, removal, ownership transfer (and a wrong-password attempt), API key, domain, webhook and suppression changes. The REST API records its API key, domain, webhook and suppression changes with the calling key as the actor.
+Recorded from the dashboard: sign-in (success, each failure with its reason, a lockout once per address and window, the 2FA step and its lock; with a password, a passkey or SSO), sign-out, session revocations and token reuse, two-factor changes, passkey changes, single sign-on links (linked, unlinked, refused), password change, reset links issued and completed, owner setup, invitations, role changes, members removed or leaving, an owner named, deactivation, reactivation, removal, ownership transfer (and a wrong-password attempt), API key, domain, webhook and suppression changes. The REST API records its API key, domain, webhook and suppression changes with the calling key as the actor.
 
 ### CSV exports (#430)
 
-Every dashboard table can be downloaded as CSV by **admins and the owner** (`adminGuard` on every export route, `accountsGuard` on users and invitations; a member gets the 403 page and sees no link). An **Export CSV** link sits in the page header (on the API keys page, next to the tabs) and carries the page's current filters, so the file holds what the page lists, every page of it, not only the one on screen. Admins see every API key's records: the exports are unscoped, like the lists.
+Every dashboard table can be downloaded as CSV by **admins and the owner** (`adminGuard`; `invitationsGuard` on invitations and `instanceGuard` on users, which only the instance owner exports; a member gets the 403 page and sees no link). An **Export CSV** link sits in the page header (on the API keys page, next to the tabs) and carries the page's current filters, so the file holds what the page lists, every page of it, not only the one on screen. Admins get every API key's records of the current workspace, like the lists.
 
 | Page | Export route | Filters it follows | Columns |
 |------|--------------|--------------------|---------|
@@ -321,13 +336,14 @@ Every dashboard table can be downloaded as CSV by **admins and the owner** (`adm
 | Domains | `GET /dashboard/domains/export.csv` | none | `id`, `name`, `spf_verified`, `dkim_verified`, `dmarc_verified`, `verified_at`, `last_checked_at`, `consecutive_failures`, `dkim_selector`, `dkim_pending_selector`, `dkim_rotated_at`, `notify_email`, `unsubscribe_email`, `track_opens`, `track_clicks`, `created_at`, `created_by_user_id` |
 | Templates | `GET /dashboard/templates/export.csv` | none | `id`, `name`, `subject`, `variables`, `api_key_id`, `created_at`, `updated_at`, `created_by_user_id` |
 | Webhooks | `GET /dashboard/webhooks/export.csv` | none | `id`, `url_origin` (scheme, host and port only, `redactUrl`, the policy of the webhook audit label, #260: Slack, Discord, Teams, Mattermost and Zapier put the secret in the path), `events`, `is_active`, `api_key_id`, `created_at`, `updated_at`, `created_by_user_id` |
-| Users | `GET /dashboard/users/export.csv` | none | `id`, `email`, `name`, `role`, `disabled`, `disabled_at`, `email_verified_at`, `created_at` |
+| Members | `GET /dashboard/members/export.csv` | none | `id`, `email`, `name`, `role` (in this workspace), `disabled`, `joined_at` |
+| Users | `GET /dashboard/users/export.csv` | none | `id`, `email`, `name`, `role` (the highest held in any workspace), `instance_owner`, `disabled`, `disabled_at`, `email_verified_at`, `created_at` |
 | Invitations | `GET /dashboard/invitations/export.csv` | none (pending invitations, like the page) | `id`, `email`, `role`, `invited_by_user_id`, `invited_by_email`, `created_at`, `expires_at` |
 
 - **Metadata only.** Each export selects an explicit column list in the database: message bodies (`html`, `text_content`, `raw_message`, `raw_message_bytes`), custom headers, attachments, the delivery state, key hashes, DKIM key material, template bodies, webhook secrets and payloads, DMARC report XML, token hashes and every credential never leave the database for an export; a webhook URL is exported as its origin only.
 - **Format.** RFC 4180: comma separated, CRLF line ends, a field containing `"`, `,`, CR or LF is quoted with its quotes doubled; a field containing `;` or a tab is quoted too, so Excel set to split on `;` (German, French, Dutch) keeps it in one cell. A timestamp that is not an instant (Postgres `infinity`) is an empty cell. UTF-8 **with a byte order mark**, so Excel opens accents and non-Latin text correctly (LibreOffice, Google Sheets and `pandas` skip it). Timestamps in ISO 8601 UTC, booleans `true` / `false`, lists joined by `; `. Written by the in-repo writer `src/pages/lib/csv.ts` (no dependency).
 - **Formula injection** (OWASP CSV injection): a text cell starting with a tab or a CR, or whose first visible character (after spaces, no-break spaces, U+200B or U+FEFF) is `=`, `+`, `-` or `@`, gets a leading `'`, which spreadsheets show as text and never evaluate. Inside a cell, a `;` or tab followed (after such spaces) by one of those characters gets a `'` before the character too, since a `;` locale starts a new cell there (`x;=cmd|...`). The same goes for a CR or LF inside a cell (#451): Excel in a `;` locale does not see the quotes and starts a new row at the line break (`Hi\n=HYPERLINK(...)`). The line break is kept, so a multi-line value stays intact.
-- **Streaming.** Rows are read in turn, in batches of 500, by keyset pagination on the table's order (timestamp, then id; the cursor keeps Postgres microseconds; `(ts, id)` indexes from migration `0044` serve the emails, trash, suppressions, tombstones and DMARC walks), and written to a streamed body. Bun pulls the stream only as the client reads (a few MB ahead, #447; Bun 1.3.14 buffered the whole file, #456), and a client that stops reading is cancelled by the server's idle timeout (30 s), which frees its slot. The row cap bounds one export, the concurrency limit how many run at once. Newest first, except users (oldest first, like the page).
+- **Streaming.** Rows are read in turn, in batches of 500, by keyset pagination on the table's order (timestamp, then id; the cursor keeps Postgres microseconds; `(ts, id)` indexes from migration `0044` serve the emails, trash, suppressions, tombstones and DMARC walks), and written to a streamed body. Bun pulls the stream only as the client reads (a few MB ahead, #447; Bun 1.3.14 buffered the whole file, #456), and a client that stops reading is cancelled by the server's idle timeout (30 s), which frees its slot. The row cap bounds one export, the concurrency limit how many run at once. Newest first, except users and members (oldest first, like the pages).
 - **Row cap: 50 000 rows per export** (`exportLimits.rowCap` in `src/pages/lib/csv-export.tsx`). The headers are sent before the cap can be known, so a capped file ends with one more row whose first cell reads `Truncated: this export stops at 50000 rows. Narrow the page filters to export the rest.` (the other cells empty). A file of exactly the cap has no such row.
 - **Headers.** `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="bunmail-<table>-<UTC date>.csv"`, `Cache-Control: no-store`.
 - **Concurrency: 2 exports producing at once per process** (`EXPORT_MAX_CONCURRENT`, process memory on purpose: it protects this process's memory). A third gets `429` with `Retry-After: 30`, logged at `warn` (`CSV export refused: too many exports running`), and takes no budget. The slot is given back when the export finishes, fails (also before streaming, the 503) or is cancelled.
@@ -359,7 +375,7 @@ sign-in gives that attempt back. A callback without a `bm_sso` cookie, or
 an embedded one (`Sec-Fetch-Dest` not `document`), is refused without
 counting, so another site cannot spend a visitor's budget.
 The same settings budget the current-password checks of the ownership transfer
-(#218), of the password change (#279) and of the 2FA enrolment start (#220),
+(#218) and of a new workspace owner (#533), of the password change (#279) and of the 2FA enrolment start (#220),
 under keys of their own (`transfer:` and `password:`, per account and per
 client IP), so a stolen session cannot guess faster than a login could. Both
 numbers are validated at boot (1 to 100 attempts, 60 to 86400 seconds; anything
@@ -390,7 +406,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/assets/dashboard.js  | Dashboard script, public, cached 1 year (#255)                    |
 | GET /dashboard/setup             | Owner setup form from the one-time link (standalone, public, #215) |
 | GET /dashboard/invite            | Invitation accept form from the invitation link (standalone, public, #217) |
-| GET /dashboard/reset             | Password reset form from an admin-issued link (standalone, public, #277) |
+| GET /dashboard/reset             | Password reset form from a one-time link (standalone, public, #277) |
 | GET /dashboard                   | Stats overview: outbound, inbound, configuration sections. Outbound shows **Success Rate** (`sent ÷ (sent + failed + bounced)`, #250), **Bounced** and **Bounce Rate** (`bounced ÷ (sent + bounced)`, 0 with neither, #250); above 2% (`BOUNCE_RATE_WARNING_THRESHOLD` in `routes/home.tsx`) the bounce card turns red with a list hygiene hint. For admins and the owner, a **Server identity** card (#248): each sending IP (`MAIL_PUBLIC_IP` or the A/AAAA records of `MAIL_HOSTNAME`) with whether its PTR names `MAIL_HOSTNAME` and resolves back. The result comes from the boot check and refreshes in the background every 10 minutes, so the page never waits on DNS. Next to it, a **Blocklists** card (#250): the latest DNSBL self-check of each sending IP on Spamhaus ZEN, Barracuda and SpamCop (IPv6 on ZEN only), per zone `listed` (with each return code's meaning and a link to the zone's lookup and removal page; a Spamhaus PBL-only listing is shown as a `policy listing` warning), `not listed`, `unavailable` (the zone refused the query, with the public-resolver hint), `unknown`, or "Not checked yet" before the first run, with the time of the last check. Off with `SENDING_IP_DNSBL_CHECK=false`. Information only: a listing never holds mail. Above them, for admins and the owner, a **System health** card (#362): the queue (due now, sending, queued with retries, and a `moving` or `stuck?` badge once the most overdue email has waited over 5 minutes, `QUEUE_STUCK_AFTER_SECONDS`), the webhook backlog (due now, pending) and the active suppressions by reason, from the same cached database snapshot as `/metrics` (refreshed at most every 15 s); an outage shows as such, not as zeros. See [metrics.md](metrics.md#on-the-dashboard) |
 | GET /dashboard/account/password  | Change your own password; signs out every other session (any role, #279) |
 | GET /dashboard/account/sessions  | Your own live sessions: device, IP, approximate location, signed in, last active, this device marked; sign out one or all others (any role, #281) |
@@ -405,7 +421,8 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/emails/tombstones | Post-purge audit snapshots with a Message-ID search (#34)        |
 | GET /dashboard/api-keys          | API keys list + create form: every key with its creator and why it is disabled (admins, owner), or the member's own keys (#219). Two tabs with counts: **Active** (default) and **Revoked** (`?tab=revoked`: revoked keys and keys disabled with their creator); only the open tab's keys are rendered, any other `tab` value opens Active |
 | GET /dashboard/invitations       | Pending invitations + invite form, one-time link reveal (admin, #217) |
-| GET /dashboard/users             | Every account, role and status, with the actions the viewer may take, one-time reset link reveal (admin, #218, #277) |
+| GET /dashboard/members           | Members of the current workspace, with the actions the viewer may take (admin, #533) |
+| GET /dashboard/users             | Every account, its workspaces and status, one-time reset link reveal (instance owner, #218, #277, #533) |
 | GET /dashboard/audit-log         | Security-relevant actions (sign-ins, account, 2FA, API key, domain, webhook, suppression changes), filter by action, actor and outcome; read-only (admin, #221) |
 | GET /dashboard/domains           | Domains list (with who added each, #219) + add form (name, optional DKIM selector, #250) |
 | GET /dashboard/domains/:id       | Domain detail + DNS status + DKIM key panel (rotation, previous selector, #250) + BIMI section (#415): what BIMI needs, the `default._bimi` record to publish, and the last Check BIMI result (verdict and each finding, escaped; the logo is never rendered) |
@@ -526,7 +543,8 @@ src/pages/
 │   ├── emails-detail.plugin.tsx ← Email detail, attachment downloads (#181)
 │   ├── api-keys.plugin.tsx   ← API keys
 │   ├── invitations.plugin.tsx ← Invitations
-│   ├── users.plugin.tsx      ← Accounts: role, status, removal, ownership transfer, reset link
+│   ├── members.plugin.tsx    ← Members of the current workspace: role, owner, remove, leave (#533)
+│   ├── users.plugin.tsx      ← Accounts, for the instance owner: status, removal, transfer, reset link, naming an owner
 │   ├── audit-log.plugin.tsx  ← Audit log page (#221)
 │   ├── passkeys.plugin.tsx   ← Passkey sign-in and second step (public), the Passkeys page (#223); composes the two public groups below, re-exports the Passkeys page (#387)
 │   ├── passkey-sign-in.plugin.tsx ← Passwordless passkey sign-in: options and finish (public)
@@ -583,7 +601,8 @@ src/pages/
 │   ├── setup.tsx             ← Owner setup form and invalid-link page (#215); its shell is shared with invite.tsx and reset.tsx
 │   ├── invite.tsx            ← Invitation accept form, invalid-link and account-exists pages (#217)
 │   ├── invitations.tsx       ← Invitations page: invite form, pending list, one-time link (#217)
-│   ├── users.tsx             ← Users page: accounts, role change, deactivate, remove, transfer (#218), reset link (#277)
+│   ├── members.tsx           ← Members page: roles, owners, removal, leaving (#533)
+│   ├── users.tsx             ← Users page: accounts, deactivate, remove, transfer (#218), reset link (#277), workspaces without an owner (#533)
 │   ├── audit-log.tsx         ← Audit log page: events table, filters (#221)
 │   ├── reset.tsx             ← Password reset form and invalid-link page (#277)
 │   ├── account-password.tsx  ← Change password form for the signed-in user (#279)
@@ -690,10 +709,14 @@ A new flash: add its code (lower snake case, never reused for another meaning) t
 - Invite an address → `POST /dashboard/invitations` (form fields: `email`, `role`)
 - Revoke invitation → `POST /dashboard/invitations/:id/revoke`
 - Resend invitation → `POST /dashboard/invitations/:id/resend`
-- Change an account's role → `POST /dashboard/users/:id/role` (form field: `role`)
+- Change a member's role → `POST /dashboard/members/:id/role` (form field: `role`, #533)
+- Make a member an owner → `POST /dashboard/members/:id/owner` (form field: `password`, your own)
+- Remove a member → `POST /dashboard/members/:id/remove`
+- Leave the workspace → `POST /dashboard/members/leave`
+- Name the owner of a workspace that has none → `POST /dashboard/workspaces/:id/owner` (form fields: `userId`, `password`)
 - Deactivate / reactivate an account → `POST /dashboard/users/:id/deactivate`, `POST /dashboard/users/:id/reactivate`
 - Remove an account → `POST /dashboard/users/:id/remove` (form field: `confirm`, the account's email)
-- Transfer ownership → `POST /dashboard/users/:id/transfer` (form field: `password`, the owner's)
+- Transfer ownership → `POST /dashboard/users/:id/transfer` (form field: `password`, the instance owner's)
 - Issue a password reset link → `POST /dashboard/users/:id/reset-password`
 - Reset a password → `POST /dashboard/reset` (public; form fields: `token`, `password`, `confirm`)
 - Change your own password → `POST /dashboard/account/password` (any role; form fields: `current`, `password`, `confirm`; signs out every other session, #279)

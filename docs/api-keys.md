@@ -52,7 +52,7 @@ Written in the background after a successful auth, at most once a minute per key
 | `last_used_at`| timestamp      | nullable             | Updated on a successful auth, at most once a minute per key (see below) |
 | `created_at`  | timestamp      | NOT NULL, default now | Creation timestamp                       |
 | `created_by_user_id` | varchar(36) | nullable, FK `users(id)` ON DELETE SET NULL, indexed | The dashboard user the key belongs to (#219). NULL = the owner. |
-| `disabled_reason` | varchar(20) | nullable, CHECK `revoked` / `creator_deactivated` / `creator_removed` | Why an inactive key is inactive (#219). NULL on active keys and on keys revoked before #219. |
+| `disabled_reason` | varchar(20) | nullable, CHECK `revoked` / `creator_deactivated` / `creator_removed` / `member_removed` | Why an inactive key is inactive (#219). NULL on active keys and on keys revoked before #219. |
 
 ## Module Layout
 
@@ -118,7 +118,8 @@ Every key records the dashboard user it belongs to in `created_by_user_id`: whoe
 - **Members** see and manage only their own keys on the API keys page: create (always restricted: the admin checkbox is hidden and ignored server-side), set allowed senders, revoke. Anyone else's key answers "not found", exactly like a key that does not exist; the admin toggle is admin-only (403).
 - **Admins and the owner** see every key with its creator, create admin keys and toggle admin.
 - **Deactivating** a user disables every active key they created (`disabled_reason = 'creator_deactivated'`); **removing** one disables them (`creator_removed`) before the delete sets `created_by_user_id` to NULL. **Reactivating** a user does not re-enable their keys: they create new ones. The page shows why a key is disabled. A disabled key is rejected like a revoked one (`401` at the auth middleware, `InactiveApiKeyError` in `createEmail`).
-- **Demoting** an admin to member makes every admin key it created restricted (`is_admin = false`) in the same transaction; the keys stay active, so their sending keeps working, and a later promotion restores none. Logged as `adminKeysDowngraded` on `Account role changed`.
+- **Leaving a workspace**, or being removed from it (#533), disables every active key the user created **there** (`member_removed`). Its keys in other workspaces keep working.
+- **Demoting** an admin to member makes every admin key it created in that workspace restricted (`is_admin = false`) in the same transaction; the keys stay active, so their sending keeps working, and a later promotion restores none. Logged as `adminKeysDowngraded` on `Member role changed`.
 - On the dashboard **send page** a member picks only from its own active keys; a crafted `apiKeyId` of any other key (an admin's, the owner's, another member's) gets the "Selected API key is not available" error flash and nothing is sent. Admins and the owner pick any active key.
 - An **ownership transfer** never moves keys: a key stays attributed to the account that created it (and may hold its secret), so demoting, deactivating or removing the former owner later still reaches its admin keys.
 - **Promotion** (`setApiKeyAdmin(id, true)`) is one conditional `UPDATE`: it applies only to a key with no creator or whose creator is an active admin or the owner (`... AND (created_by_user_id IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = api_keys.created_by_user_id AND role IN ('admin','owner') AND disabled_at IS NULL))`), so it cannot race a demotion. A member's key is refused (flash) and gets no **Make admin** button.

@@ -22,7 +22,7 @@ import {
 } from "../assets/icons.tsx";
 import { config } from "../../config.ts";
 import { PageAssets } from "../static-assets.tsx";
-import { viewerHasSsoLink, viewerIsAdmin } from "../viewer.ts";
+import { viewerHasSsoLink, viewerIsAdmin, viewerIsInstanceOwner } from "../viewer.ts";
 
 /**
  * Props for the base HTML layout shell.
@@ -43,6 +43,7 @@ interface BaseLayoutProps {
     | "inbound"
     | "dmarc-reports"
     | "suppressions"
+    | "members"
     | "users"
     | "audit-log"
     | "account"
@@ -97,12 +98,14 @@ export function BaseLayout({
  * Change password #279), theme toggle, and logout button.
  *
  * Links to admin-only pages (`adminOnly`) are shown to admins and the
- * owner only (#218): the viewer's role comes from the request-scoped
+ * owner only (#218), and the Users page (`instanceOwnerOnly`) to the
+ * instance owner (#533): what the viewer is comes from the request-scoped
  * holder the session guard fills (`viewer.ts`). When it is unknown they
  * are hidden (fail closed). Display only: the routes check the role.
  */
 function Nav({ activeNav }: { activeNav?: string }) {
   const showAdminLinks = viewerIsAdmin();
+  const showInstanceLinks = viewerIsInstanceOwner();
 
   /** Nav items with their labels, paths, and SVG icons */
   const allLinks = [
@@ -137,9 +140,9 @@ function Nav({ activeNav }: { activeNav?: string }) {
       icon: NoEntryIcon,
     },
     {
-      id: "users",
-      label: "Users",
-      href: "/dashboard/users",
+      id: "members",
+      label: "Members",
+      href: "/dashboard/members",
       icon: UsersIcon,
       adminOnly: true,
     },
@@ -150,8 +153,19 @@ function Nav({ activeNav }: { activeNav?: string }) {
       icon: AuditIcon,
       adminOnly: true,
     },
+    {
+      id: "users",
+      label: "Users",
+      href: "/dashboard/users",
+      icon: UsersIcon,
+      instanceOwnerOnly: true,
+    },
   ];
-  const links = allLinks.filter((link) => showAdminLinks || !link.adminOnly);
+  const links = allLinks.filter(
+    (link) =>
+      (showAdminLinks || !link.adminOnly) &&
+      (showInstanceLinks || !link.instanceOwnerOnly),
+  );
 
   return (
     <aside class="w-64 shrink-0 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col">

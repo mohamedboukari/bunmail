@@ -730,7 +730,10 @@ describe("Dashboard page render smoke tests", () => {
             id: "usr_owner",
             email: "owner@example.com",
             name: null,
-            role: "owner",
+            isInstanceOwner: true,
+            memberships: [
+              { workspaceId: "ws_x", workspaceName: "<b>Ops</b>", role: "owner" },
+            ],
             disabled: false,
             createdAt: new Date(),
           },
@@ -738,7 +741,10 @@ describe("Dashboard page render smoke tests", () => {
             id: "usr_admin",
             email: "admin@example.com",
             name: "Ada",
-            role: "admin",
+            isInstanceOwner: false,
+            memberships: [
+              { workspaceId: "ws_x", workspaceName: "<b>Ops</b>", role: "admin" },
+            ],
             disabled: false,
             createdAt: new Date(),
           },
@@ -746,7 +752,10 @@ describe("Dashboard page render smoke tests", () => {
             id: "usr_member",
             email: "member@example.com",
             name: "Max",
-            role: "member",
+            isInstanceOwner: false,
+            memberships: [
+              { workspaceId: "ws_x", workspaceName: "<b>Ops</b>", role: "member" },
+            ],
             disabled: false,
             createdAt: new Date(),
           },
@@ -754,18 +763,24 @@ describe("Dashboard page render smoke tests", () => {
             id: "usr_off",
             email: "off@example.com",
             name: "Off",
-            role: "member",
+            isInstanceOwner: false,
+            memberships: [
+              { workspaceId: "ws_x", workspaceName: "<b>Ops</b>", role: "member" },
+            ],
             disabled: true,
             createdAt: new Date(),
           },
         ],
-        viewer: { id: "usr_admin", role: "admin", disabled: false },
+        viewerId: "usr_owner",
+        ownerless: [],
         revealedResetLink: "https://mail.example.com/dashboard/reset?token=<x>",
       });
       expect(html).toContain('action="/dashboard/users/usr_member/reset-password"');
-      expect(html).not.toContain("/dashboard/users/usr_admin/reset-password");
+      expect(html).toContain("/dashboard/users/usr_admin/reset-password");
       expect(html).not.toContain("/dashboard/users/usr_owner/reset-password");
       expect(html).not.toContain("/dashboard/users/usr_off/reset-password");
+      expect(html).toContain("&lt;b&gt;Ops&lt;/b&gt;");
+      expect(html).not.toContain("<b>Ops</b>");
       expect(html).toContain("token=&lt;x&gt;");
       expect(html).not.toContain("token=<x>");
     });
@@ -1051,6 +1066,13 @@ describe("Record ownership on the pages (#219)", () => {
           createdByUserId: "usr_ann",
         },
         { ...apiKey, id: "key_d", isActive: false, disabledReason: "creator_removed" },
+        {
+          ...apiKey,
+          id: "key_f",
+          isActive: false,
+          disabledReason: "member_removed",
+          createdByUserId: "usr_gone",
+        },
         { ...apiKey, id: "key_e", isActive: false, disabledReason: null },
       ],
       creators: names,
@@ -1062,7 +1084,8 @@ describe("Record ownership on the pages (#219)", () => {
     expect(html).toContain("Ann");
     expect(html).toContain("Disabled: creator deactivated");
     expect(html).toContain("Disabled: creator removed");
-    expect(html).toContain("Removed account");
+    expect(html).toContain("Disabled: creator left the workspace");
+    expect(html).toContain("Former member");
     expect(html).toContain('name="isAdmin"');
   });
 
@@ -1077,8 +1100,8 @@ describe("Record ownership on the pages (#219)", () => {
     });
     expect(html).toContain("/dashboard/templates/tpl_own/delete");
     expect(html).not.toContain("/dashboard/templates/tpl_other/delete");
-    /** An id missing from the accounts reads as a removed account. */
-    expect(html).toContain("Removed account");
+    /** An id missing from the accounts reads as a former member. */
+    expect(html).toContain("Former member");
   });
 
   test("a read-only template detail has no save or delete", async () => {

@@ -6,6 +6,7 @@ import { templates } from "../../templates/models/template.schema.ts";
 import { webhooks } from "../../webhooks/models/webhook.schema.ts";
 import { users } from "../../users/models/user.schema.ts";
 import { highestRoleOf } from "../../workspaces/services/membership.service.ts";
+import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
 import { userTokens } from "../../users/models/user-token.schema.ts";
 import { liveInvite } from "../../users/services/invite-store.service.ts";
 import { redactUrl } from "../../../utils/redact.ts";
@@ -14,7 +15,7 @@ import type { ExportColumn, ExportSource, KeysetRow } from "../types/export.type
 
 /**
  * CSV exports of the settings tables (#430): API keys, domains,
- * templates, webhooks, users and invitations.
+ * templates, webhooks, users, members and invitations.
  *
  * Each `SELECT` names its fields, so a key hash, a DKIM private (or
  * pending private) key, a template body, a webhook secret or an
@@ -283,7 +284,9 @@ interface UserExportRow extends KeysetRow {
   createdAt: Date;
   email: string;
   name: string | null;
+  /** The highest role it holds in any workspace (#532). */
   role: string;
+  isInstanceOwner: boolean;
   disabledAt: Date | null;
   emailVerifiedAt: Date | null;
 }
@@ -294,6 +297,7 @@ const USER_COLUMNS: readonly ExportColumn<UserExportRow>[] = [
   { header: "email", value: (r) => r.email },
   { header: "name", value: (r) => r.name },
   { header: "role", value: (r) => r.role },
+  { header: "instance_owner", value: (r) => r.isInstanceOwner },
   { header: "disabled", value: (r) => r.disabledAt !== null },
   { header: "disabled_at", value: (r) => r.disabledAt },
   { header: "email_verified_at", value: (r) => r.emailVerifiedAt },
@@ -314,12 +318,59 @@ export function usersExport(): ExportSource {
           email: users.email,
           name: users.name,
           role: highestRoleOf(users.id),
+          isInstanceOwner: users.isInstanceOwner,
           disabledAt: users.disabledAt,
           emailVerifiedAt: users.emailVerifiedAt,
           cursorAt: page.cursorAt,
         })
         .from(users)
         .where(page.after)
+        .orderBy(...page.orderBy)
+        .limit(page.limit),
+  });
+}
+
+/* ─── Members ─── */
+
+/** One member of a workspace as an export reads it (#533). */
+interface MemberExportRow extends KeysetRow {
+  joinedAt: Date;
+  email: string;
+  name: string | null;
+  role: string;
+  disabledAt: Date | null;
+}
+
+/** The columns of the members export. */
+const MEMBER_COLUMNS: readonly ExportColumn<MemberExportRow>[] = [
+  { header: "id", value: (r) => r.id },
+  { header: "email", value: (r) => r.email },
+  { header: "name", value: (r) => r.name },
+  { header: "role", value: (r) => r.role },
+  { header: "disabled", value: (r) => r.disabledAt !== null },
+  { header: "joined_at", value: (r) => r.joinedAt },
+];
+
+/** The members of one workspace, first joined first like the Members page (#533). */
+export function membersExport(workspaceId: string): ExportSource {
+  return defineExportSource({
+    table: "members",
+    order: { at: workspaceMembers.createdAt, id: users.id, direction: "asc" },
+    columns: MEMBER_COLUMNS,
+    rows: (page) =>
+      db
+        .select({
+          id: users.id,
+          joinedAt: workspaceMembers.createdAt,
+          email: users.email,
+          name: users.name,
+          role: workspaceMembers.role,
+          disabledAt: users.disabledAt,
+          cursorAt: page.cursorAt,
+        })
+        .from(workspaceMembers)
+        .innerJoin(users, eq(users.id, workspaceMembers.userId))
+        .where(and(eq(workspaceMembers.workspaceId, workspaceId), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });

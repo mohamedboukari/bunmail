@@ -23,7 +23,6 @@ import {
   findLivePasswordReset,
 } from "../../src/modules/users/services/password-reset.service.ts";
 import {
-  changeAccountRole,
   deactivateAccount,
   issuePasswordReset,
   reactivateAccount,
@@ -292,11 +291,11 @@ async function expectDead(
 /* ─── Who may issue a link for whom ─── */
 
 describe("issue rules (service)", () => {
-  test("the owner resets an admin and a member; an admin resets a member", async () => {
+  test("the instance owner resets anyone else", async () => {
     for (const [issuer, target] of [
       ["owner", "admin"],
       ["owner", "member"],
-      ["admin", "member2"],
+      ["owner", "member2"],
     ] as const) {
       const token = await issue(issuer, target);
       expect(await findLivePasswordReset(token)).toEqual({
@@ -315,21 +314,19 @@ describe("issue rules (service)", () => {
     expect((await verifyPasswordLogin("admin@example.com", OLD_PASSWORD)).ok).toBe(true);
   });
 
-  test("refusals: an admin on an admin, anyone on the owner or on themselves, a member, a disabled account", async () => {
+  test("refusals: anyone but the instance owner, its own account, a disabled account", async () => {
     await db
       .update(users)
       .set({ disabledAt: sql`now()` })
       .where(eq(users.id, ids.member2));
     const cases: Array<[Name, Name, AccountRefusal]> = [
       ["admin", "admin2", "role_not_allowed"],
-      ["admin", "owner", "target_is_owner"],
+      ["admin", "member", "role_not_allowed"],
+      ["admin", "owner", "role_not_allowed"],
       ["owner", "owner", "self"],
-      ["admin", "admin", "self"],
-      ["member", "member", "self"],
       ["member", "member2", "role_not_allowed"],
       ["member", "admin", "role_not_allowed"],
       ["owner", "member2", "account_disabled"],
-      ["admin", "member2", "account_disabled"],
     ];
     for (const [issuer, target, reason] of cases) {
       expect(await issuePasswordReset(ids[issuer], ids[target])).toEqual({
@@ -369,7 +366,7 @@ describe("issue rules (service)", () => {
 
   test("a second link revokes the first: one live link per account", async () => {
     const first = await issue("owner", "member");
-    const second = await issue("admin", "member");
+    const second = await issue("owner", "member");
     expect(await findLivePasswordReset(first)).toBeNull();
     expect(await findLivePasswordReset(second)).not.toBeNull();
     expect(await liveResets(ids.member)).toHaveLength(1);
@@ -378,10 +375,10 @@ describe("issue rules (service)", () => {
 });
 
 describe("issue rules (crafted HTTP)", () => {
-  test("a member, an admin on an admin and anyone on the owner get 403; nothing written", async () => {
+  test("anyone but the instance owner, and the owner on itself, get 403; nothing written", async () => {
     const crafted: Array<[Name, Name]> = [
       ["member", "member2"],
-      ["admin", "admin2"],
+      ["admin", "member"],
       ["admin", "owner"],
       ["owner", "owner"],
     ];
@@ -423,13 +420,8 @@ describe("issue rules (crafted HTTP)", () => {
   });
 
   test("the Users page offers the action only where it is allowed", async () => {
-    const asAdmin = await (
-      await call("GET", "/dashboard/users", { token: tokens.admin })
-    ).text();
-    expect(asAdmin).toContain(`/dashboard/users/${ids.member}/reset-password`);
-    expect(asAdmin).not.toContain(`/dashboard/users/${ids.admin2}/reset-password`);
-    expect(asAdmin).not.toContain(`/dashboard/users/${ids.owner}/reset-password`);
-    expect(asAdmin).not.toContain(`/dashboard/users/${ids.admin}/reset-password`);
+    const asAdmin = await call("GET", "/dashboard/users", { token: tokens.admin });
+    expect(asAdmin.status).toBe(403);
     const asOwner = await (
       await call("GET", "/dashboard/users", { token: tokens.owner })
     ).text();
@@ -496,7 +488,7 @@ describe("reveal", () => {
 
 describe("completion", () => {
   test("replaces the password, revokes every session and other open token, opens a session", async () => {
-    const token = await issue("admin", "member");
+    const token = await issue("owner", "member");
     /** More sessions of the member, and a stray open token of it. */
     const extra = (await seed.session({ userId: ids.member })).token;
     const stray = await insertReset({ userId: ids.member, issuedBy: ids.owner });
@@ -512,7 +504,7 @@ describe("completion", () => {
     expect(result).toMatchObject({
       userId: ids.member,
       email: "member@example.com",
-      issuedBy: ids.admin,
+      issuedBy: ids.owner,
       sessionsRevoked: 2,
       tokensRevoked: 1,
     });
@@ -613,7 +605,7 @@ describe("completion", () => {
     });
     expect(await findActiveSession(tokens.owner)).toBeNull();
     expect(await findActiveSession(tokens.admin)).toBeNull();
-    expect((await call("GET", "/dashboard/users", { token: cookie })).status).toBe(200);
+    expect((await call("GET", "/dashboard/members", { token: cookie })).status).toBe(200);
 
     const login = await call("POST", "/dashboard/login", {
       body: { email: "admin@example.com", password: NEW_PASSWORD },
@@ -692,29 +684,30 @@ describe("dead links over HTTP", () => {
 
 describe("the issuer and the account are re-checked at use", () => {
   test("an issuer disabled after issuing", async () => {
-    const token = await issue("admin", "member");
+    const token = await issue("owner", "member");
     await db
       .update(users)
       .set({ disabledAt: sql`now()` })
-      .where(eq(users.id, ids.admin));
+      .where(eq(users.id, ids.owner));
     await expectDead(token, ids.member);
   });
 
-  test("an issuer demoted after issuing (admin to member)", async () => {
-    const token = await issue("admin", "member");
-    await seed.role(ids.admin, "member");
+  test("an issuer that no longer owns the instance, even as an owner of a workspace", async () => {
+    const token = await issue("owner", "member");
+    await db.update(users).set({ isInstanceOwner: false }).where(eq(users.id, ids.owner));
     await expectDead(token, ids.member);
   });
 
-  test("an owner's link for an admin, once the owner is demoted to admin", async () => {
-    const token = await issue("owner", "admin");
-    await seed.role(ids.owner, "admin");
-    await expectDead(token, ids.admin);
+  test("a link an admin issued before only the instance owner could (#533)", async () => {
+    await expectDead(
+      await insertReset({ userId: ids.member, issuedBy: ids.admin }),
+      ids.member,
+    );
   });
 
   test("an issuer deleted after issuing (issued by set to NULL)", async () => {
-    const token = await issue("admin", "member");
-    await db.delete(users).where(eq(users.id, ids.admin));
+    const token = await issue("owner", "member");
+    await db.delete(users).where(eq(users.id, ids.owner));
     const [row] = await db
       .select({ invitedBy: userTokens.invitedBy })
       .from(userTokens)
@@ -732,12 +725,6 @@ describe("the issuer and the account are re-checked at use", () => {
     await expectDead(token, ids.member);
   });
 
-  test("the account promoted beyond the issuer's reach (member to admin, issued by an admin)", async () => {
-    const token = await issue("admin", "member");
-    await seed.role(ids.member, "admin");
-    await expectDead(token, ids.member);
-  });
-
   test("deactivating the account revokes its link, so reactivating it revives nothing", async () => {
     const token = await issue("owner", "member");
     expect(await deactivateAccount(ids.owner, ids.member)).toEqual({ ok: true });
@@ -745,15 +732,8 @@ describe("the issuer and the account are re-checked at use", () => {
     await expectDead(token, ids.member);
   });
 
-  test("deactivating the issuer revokes the links it issued", async () => {
-    const token = await issue("admin", "member");
-    expect(await deactivateAccount(ids.owner, ids.admin)).toEqual({ ok: true });
-    expect(await reactivateAccount(ids.owner, ids.admin)).toEqual({ ok: true });
-    await expectDead(token, ids.member);
-  });
-
   test("an issuer disabled after the pre-check but before the spend: the spend refuses", async () => {
-    const token = await issue("admin", "member");
+    const token = await issue("owner", "member");
     const realHash = Bun.password.hash.bind(Bun.password);
     const hashSpy = spyOn(Bun.password, "hash").mockImplementation(
       async (password, options) => {
@@ -761,7 +741,7 @@ describe("the issuer and the account are re-checked at use", () => {
         await db
           .update(users)
           .set({ disabledAt: sql`now()` })
-          .where(eq(users.id, ids.admin));
+          .where(eq(users.id, ids.owner));
         return realHash(password, options);
       },
     );
@@ -784,7 +764,7 @@ describe("the issuer and the account are re-checked at use", () => {
     expect(await sessionCount(ids.member)).toBe(1);
   });
 
-  test("an ownership transfer revokes the previous owner's links for admins: a round trip revives none", async () => {
+  test("an ownership transfer revokes the previous owner's links: a round trip revives none", async () => {
     /** The owner (A) issues links for admin2 (C), for admin (B, the next owner) and for a member. */
     const forAdmin = await issue("owner", "admin2");
     const forNextOwner = await issue("owner", "admin");
@@ -799,12 +779,12 @@ describe("the issuer and the account are re-checked at use", () => {
         ok: true,
       });
       const line = info.mock.calls.find(([m]) => m === "Ownership transferred");
-      expect(line?.[1]).toMatchObject({ resetLinksRevoked: 2 });
+      expect(line?.[1]).toMatchObject({ resetLinksRevoked: 3 });
     } finally {
       info.mockRestore();
     }
-    /** A is now an admin and still manages members: that link stays usable. */
-    expect(await findLivePasswordReset(forMember)).not.toBeNull();
+    /** A manages no account any more (#533): none of its links is usable. */
+    expect(await findLivePasswordReset(forMember)).toBeNull();
 
     /** B hands ownership back to A within the hour. */
     expect(await transferOwnership(ids.admin, ids.owner, OLD_PASSWORD, NO_LIMIT)).toEqual(
@@ -821,7 +801,7 @@ describe("the issuer and the account are re-checked at use", () => {
     expect(await findLivePasswordReset(forAdmin)).toBeNull();
     expect(await findLivePasswordReset(forNextOwner)).toBeNull();
     await expectDead(forAdmin, ids.admin2);
-    expect(await findLivePasswordReset(forMember)).not.toBeNull();
+    await expectDead(forMember, ids.member);
   });
 });
 
@@ -968,7 +948,8 @@ describe("a completed reset revokes what the account issued", () => {
       "member",
     );
     if (!invited.ok) throw new Error(`expected an invitation, got ${invited.reason}`);
-    const memberLink = await issue("admin", "member");
+    /** From when it owned the instance: only the instance owner issues one (#533). */
+    const memberLink = await insertReset({ userId: ids.member, issuedBy: ids.admin });
     /** Another issuer's invitation is untouched. */
     const ownerInvite = await createInvitation(
       { id: ids.owner, role: "owner" },
@@ -990,16 +971,7 @@ describe("a completed reset revokes what the account issued", () => {
   });
 });
 
-describe("role changes revoke the account's own reset links", () => {
-  test("a member's link dies when it is promoted, so a demotion within the hour revives nothing", async () => {
-    const link = await issue("owner", "member");
-    expect(await changeAccountRole(ids.owner, ids.member, "admin")).toEqual({ ok: true });
-    expect(await changeAccountRole(ids.owner, ids.member, "member")).toEqual({
-      ok: true,
-    });
-    await expectDead(link, ids.member);
-  });
-
+describe("an ownership transfer and the account's own reset links", () => {
   test("an ownership transfer revokes the new owner's own links, whoever issued them", async () => {
     /** A stray link for admin B issued by admin2 (inserted directly: no rule allows it). */
     const stray = await insertReset({ userId: ids.admin, issuedBy: ids.admin2 });

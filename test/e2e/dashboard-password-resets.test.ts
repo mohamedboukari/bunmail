@@ -230,11 +230,10 @@ describe("Dashboard E2E: password resets", () => {
     });
 
     test("refusals: a crafted target gets the 403 page, a disabled account an error flash", async () => {
-      setResetIssueResult({ ok: false, reason: "target_is_owner" });
-      const admin = seedSession({ userId: "usr_admin", role: "admin" });
+      setResetIssueResult({ ok: false, reason: "self" });
       const forbidden = await postWithSession(
         `/dashboard/users/${OWNER.userId}/reset-password`,
-        admin,
+        seedSession(),
       );
       expect(forbidden.status).toBe(403);
 

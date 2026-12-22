@@ -246,28 +246,25 @@ export const FLASH_MESSAGES = {
 
   /* ─── Users (#218, #277) ─── */
   account_actor_inactive: failure("Your account can no longer manage accounts."),
-  account_self: failure("You cannot change the role or status of your own account."),
-  account_target_is_owner: failure(
-    "The owner cannot be demoted, deactivated or removed.",
-  ),
-  account_role_not_allowed: failure("Your role cannot do this to that account."),
-  account_invalid_role: failure("An account can only be made an admin or a member here."),
+  account_self: failure("You cannot change the status of your own account."),
+  account_role_not_allowed: failure("Only the owner of this instance manages accounts."),
   account_not_found: failure("Account not found: it may have been removed."),
-  account_unchanged: failure(
-    "Nothing to change: the account already has that role or status.",
+  account_unchanged: failure("Nothing to change: the account already has that status."),
+  account_last_owner: failure(
+    "This account is the only active owner of a workspace: that workspace needs another owner first.",
   ),
   account_confirm_mismatch: failure(
     "Type the account's email address exactly to remove it.",
   ),
   account_wrong_password: failure("Wrong password: ownership was not transferred."),
-  account_not_eligible: failure("Ownership can only go to an active admin."),
+  account_not_eligible: failure(
+    "Ownership can only go to an active admin or owner of the default workspace.",
+  ),
   account_sso_link_without_second_factor: failure(
-    "That admin has a single sign-on account linked and no second factor: they must set up a second factor before becoming the owner.",
+    "That account has a single sign-on account linked and no second factor: they must set up a second factor before becoming the owner.",
   ),
   account_rate_limited: failure("Too many failed attempts, try again later."),
   account_disabled: failure("Reactivate the account before resetting its password."),
-  account_role_admin: success("Role changed to admin."),
-  account_role_member: success("Role changed to member."),
   account_deactivated: success("Account deactivated and signed out."),
   account_reactivated: success("Account reactivated."),
   account_removed: success("Account removed."),
@@ -279,6 +276,36 @@ export const FLASH_MESSAGES = {
     "Password reset link created. Copy it below and share it privately: it works once, for one hour. APP_BASE_URL is not set, so the link points at localhost.",
   ),
   reset_link_failed: failure("Failed to create the password reset link."),
+
+  /* ─── Members (#533) ─── */
+  member_actor_inactive: failure("You are no longer a member of this workspace."),
+  member_not_found: failure("Member not found: they may have left the workspace."),
+  member_self: failure(
+    "You cannot change your own role or remove yourself. Use Leave workspace instead.",
+  ),
+  member_role_not_allowed: failure("Your role cannot do this to that member."),
+  member_invalid_role: failure("Choose admin or member."),
+  member_unchanged: failure("Nothing to change: the member already has that role."),
+  member_instance_owner: failure(
+    "The owner of this BunMail instance always owns the default workspace.",
+  ),
+  member_last_owner: failure(
+    "You are the only active owner of this workspace: make another member an owner first.",
+  ),
+  member_has_active_owner: failure("That workspace already has an active owner."),
+  member_account_disabled: failure("A deactivated account cannot become an owner."),
+  member_sso_link_without_second_factor: failure(
+    "That account has a single sign-on account linked and no second factor: they must set up a second factor before becoming an owner.",
+  ),
+  member_wrong_password: failure("Wrong password: nothing was changed."),
+  member_rate_limited: failure("Too many failed attempts, try again later."),
+  member_role_admin: success("Role changed to admin."),
+  member_role_member: success("Role changed to member."),
+  member_role_owner: success("Role changed to owner."),
+  member_removed: success(
+    "Member removed. The API keys they created in this workspace are disabled.",
+  ),
+  workspace_owner_named: success("The workspace has an owner again."),
 
   /* ─── Invitations (#217) ─── */
   invite_invalid_email: failure("Enter one valid email address."),

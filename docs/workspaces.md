@@ -11,7 +11,7 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: parts 1, 2 and 3A.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. Nothing creates a second workspace yet: that comes with part 3C. Part 2 is split in three (#520, #521, #522):
+**Status: parts 1, 2, 3A and the members half of 3B.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. Nothing creates a second workspace yet: that comes with part 3C. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
 - **2B (#521), done:** the API and background work.
@@ -22,16 +22,18 @@ The epic ships in four parts:
   - **Rows a key causes** (emails, templates, webhooks, suppressions, tombstones) carry the key's workspace explicitly. A key never changes workspace, so inserts read it from the key (`keyWorkspace(apiKeyId)`).
 - **2C (#522), done:** the dashboard, in three parts:
   - **#526, done:** every account has a membership, and the session guard puts the account's workspace on `auth.workspaceId`.
-  - **#527, done:** every dashboard read, write and export is limited to that workspace. `workspaceId` is a required parameter of the services the dashboard and the REST API share, applied in the query itself. The Users page and invitations stay instance-wide until #533.
+  - **#527, done:** every dashboard read, write and export is limited to that workspace. `workspaceId` is a required parameter of the services the dashboard and the REST API share, applied in the query itself. The Users page is the instance owner's (#533); invitations stay in the default workspace until the second half of 3B.
   - **#528, done:** the audit log by workspace (an admin sees its workspace's events, the owner also the instance's; see [audit-log.md](audit-log.md#who-sees-what-528)), and migration `0051`, which drops the column defaults.
 
 Part 3 is split in three as well (#532, #533, #534):
 
 - **3A (#532), done:** roles per workspace, see [below](#roles-per-workspace-532).
-- **3B (#533):** members and invitations per workspace, one or more owners each; the Users page becomes the instance owner's.
+- **3B (#533):** in two parts.
+  - **Members, done:** the Members page, one or more owners per workspace, the Users page for the instance owner only. See [below](#members-533).
+  - **Invitations:** into the inviter's own workspace, existing accounts included.
 - **3C (#534):** creating workspaces and switching between them.
 
-With only the default workspace, an instance behaves as before, with one difference (#528): admins no longer see sign-ins and account changes in the audit log. Only the owner does.
+With only the default workspace, an instance behaves as before, with two differences. Admins no longer see sign-ins and account changes in the audit log, only the owner does (#528). Admins also no longer deactivate, delete or reset accounts: they remove members from the workspace (#533).
 
 ## Module layout
 
@@ -39,11 +41,14 @@ With only the default workspace, an instance behaves as before, with one differe
 src/modules/workspaces/
   ├── models/workspace.schema.ts   ← workspaces, workspace_members, the workspace_id column helpers
   ├── services/key-workspace.service.ts ← keyWorkspace(apiKeyId): a key's workspace as a subquery (#520)
-  ├── services/membership.service.ts ← setMembership, currentWorkspaceOf (#526), highestRoleOf, defaultWorkspaceRoleOf, workspaceAdminIds (#532)
+  ├── services/membership.service.ts ← setMembership, currentWorkspaceOf (#526), highestRoleOf, defaultWorkspaceRoleOf, workspaceAdminIds (#532), hasOtherActiveOwner, isOnlyActiveOwnerSomewhere (#533)
+  ├── services/member-admin.service.ts ← list, change role, make owner, remove, leave, name an owner (#533)
+  ├── services/member-policy.service.ts ← pure: who may act on which member, which buttons (#533)
+  ├── types/member.types.ts        ← MemberSummary, the actions and refusals (#533)
   └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles
 ```
 
-Routes and pages arrive with parts 3B and 3C.
+The Members page is `src/pages/plugins/members.plugin.tsx` and `src/pages/routes/members.tsx`. Creating and switching workspaces arrive with part 3C.
 
 ## Schema
 
@@ -82,8 +87,8 @@ Child rows (attachments, events, idempotency keys, webhook deliveries, DMARC rec
 
 ## Memberships and the current workspace (#526)
 
-- **Every account has one.** The owner bootstrap and accepting an invitation write the membership in the transaction that creates the account. An invitation names the workspace it invites into (`user_tokens.workspace_id`, the default one until #533); one that names none is refused, never guessed.
-- **The Users page edits the default workspace's roles** until #533: changing a role and transferring ownership write that membership.
+- **Every account has one.** The owner bootstrap and accepting an invitation write the membership in the transaction that creates the account. An invitation names the workspace it invites into (`user_tokens.workspace_id`, the default one until the second half of #533); one that names none is refused, never guessed.
+- **Roles change on the Members page**, one workspace at a time (#533). Transferring the instance also writes the two memberships of the default workspace.
 - **The current workspace** comes back with the session (`currentWorkspaceOf`, a subquery of the single session lookup): the one stored on the session (`sessions.workspace_id`, #532) while the account is still a member of it, else the one it joined first. Exposed as `auth.workspaceId`.
 - **No workspace, no dashboard.** An account without a membership gets `403` on every protected route. It never falls back to the default workspace, which would show it data nobody gave it access to.
 - **Migration `0050`** repairs what was created between `0049` and #526: missing memberships, roles changed since, and invitations without a workspace. Running it twice changes nothing.
@@ -98,13 +103,41 @@ Child rows (attachments, events, idempotency keys, webhook deliveries, DMARC rec
 | May its API key be an admin key? | Its role in the key's workspace (`createApiKey`, `setApiKeyAdmin`, `workspaceAdminIds`) |
 | Does an invitation still count? | The inviter's role in the invitation's workspace |
 | Must it have a second factor (`REQUIRE_2FA`)? May it link an SSO identity? | The highest role it holds in any workspace (`highestRoleOf`): these protect the account, not one workspace's data |
-| May it manage accounts (Users page, reset links)? | Its role in the default workspace (`defaultWorkspaceRoleOf`), against the target's highest role. The Users and Invitations pages answer only in the default workspace (`accountsGuard`) until #533 |
+| May it see or change the members of a workspace? | Its role in that workspace, on the live rows (`member-admin.service.ts`) |
+| May it manage accounts (Users page, reset links)? | `is_instance_owner` (`instanceGuard`), from any workspace (#533) |
+| May it open Invitations? | Its role, in the default workspace only (`invitationsGuard`) until invitations belong to a workspace |
 | Does it see the instance's audit events? | `is_instance_owner` |
 
 Two rules for code that reads a role:
 
 - **Never the highest role for access to a workspace's data**, nor for authority over an account: the owner of one workspace is nobody in another.
 - **Lock first, then read.** These roles are subqueries. Under `READ COMMITTED`, a statement that waited for a row lock still evaluates its subqueries on its old snapshot, so the lock is a statement of its own.
+
+## Members (#533)
+
+Admins and owners see who belongs to the current workspace at **Members** (`/dashboard/members`): name, email, role, joined date, and only the buttons the viewer may use (`allowedMemberActions`).
+
+| Action | Owner | Admin | Member |
+|---|---|---|---|
+| Make admin / make member | anyone else, other owners included | no | no |
+| Make owner (their own password confirms it) | an active member or admin | no | no |
+| Remove from the workspace | anyone else | plain members | no |
+| Leave | yes, unless the last active owner | yes | yes |
+
+- **Only the membership changes.** The account, its password and its other workspaces are out of reach: deactivating, removing or resetting an account is the instance owner's ([users.md](users.md#account-management-218)).
+- **A member of another workspace does not exist here.** The workspace comes from the session, never from the request, and such an id gets the same "not found" as an unknown one.
+- **What goes with a role, in that workspace only.** Leaving or being removed disables the API keys the member created there (`member_removed`) and revokes the invitations it issued there. Becoming a member restricts its admin keys and revokes its invitations. Going from owner to admin revokes its `admin` invitations.
+- **The instance owner always owns the default workspace:** it cannot leave it, or be demoted in or removed from it (`instance_owner`).
+
+**Always an active owner.** An owner whose account is deactivated does not count. The last active one cannot leave, be removed or be demoted (`last_owner`), and its account cannot be deleted. Every member and account action runs under one advisory lock (`bunmail:owner`), so two owners who leave, or remove each other, at the same moment are applied one after the other, and one of them is refused.
+
+**When the last owner's account is deactivated,** the Users page lists the workspace, and the instance owner names one of the active accounts its owner, confirmed with their password. This is the only way they reach a workspace they do not belong to, it works only while it has no active owner, and it is recorded in that workspace's audit log (`member.owner_named`).
+
+**Making an owner needs a password** because an owner can remove the others: a stolen session alone must not create one. It shares the budget of the instance transfer (`transfer:user:<id>`, `transfer:ip:<ip>`). An account with an SSO link and no second factor is refused, as for the instance owner (#224).
+
+**Refusals.** `MemberRefusal`: `actor_inactive`, `self`, `role_not_allowed` and `invalid_role` get the `403` page (no button leads there); `not_found`, `unchanged`, `instance_owner`, `last_owner`, `has_active_owner`, `account_disabled`, `sso_link_without_second_factor`, `wrong_password` and `rate_limited` go back to the page with an error flash.
+
+**Logs.** One line per action: `info` `Member role changed` / `Member made owner` / `Member removed from the workspace` / `Member left the workspace` / `Workspace owner named`, or `warn` `Member action refused` with the `reason`. All carry `workspaceId`, `actorId` and `targetUserId`, never an email or a password.
 
 ## Migration `0049` (part 1)
 
@@ -131,6 +164,12 @@ Files the workspace events recorded before #528 under the workspace of the API k
 - Makes sure each membership holds the account's role (the two statements of `0050` again), then drops `users.role` with its index and check. Every account keeps the access it had.
 - **Rolling back past it means restoring a backup:** older versions read `users.role`, which no longer exists.
 
+## Migration `0054` (#533)
+
+- Allows `member_removed` as an API key's `disabled_reason`.
+- Files past `user.role.changed` events under the default workspace, the only one they could be about. The append-only trigger is off for that update only, in one transaction.
+- **After upgrading,** open password reset links issued by an admin stop working: only the instance owner issues them now.
+
 ## Decisions (#508)
 
 - `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.
@@ -145,6 +184,7 @@ Files the workspace events recorded before #528 under the workspace of the API k
 - `test/integration/workspaces-schema.integration.test.ts`: the default workspace exists; every owning table's column is NOT NULL without a default and with a RESTRICT foreign key; the mixed tables' columns are nullable; the TLS tables have none; a row that names no workspace is refused.
 - `test/integration/workspace-memberships.integration.test.ts` (#526): the membership of every created account and changed role, and the `403` without one.
 - `test/integration/workspace-roles.integration.test.ts` (#532): the workspace a session works in, authority over accounts, admin keys, reset links, and migration `0053` replayed from the previous schema. `dashboard-route-access.integration.test.ts` runs every guarded route with accounts that hold a different role in each of two workspaces.
+- `test/integration/workspace-members.integration.test.ts` (#533): members of another workspace on every route, the side effects of each action limited to one workspace, an active owner kept through five races, naming an owner, and migration `0054`. The pure rules: `test/unit/member-policy.test.ts`. The page: `test/e2e/dashboard-members.test.ts`.
 - `test/integration/dashboard-workspace-isolation.integration.test.ts` (#527): every dashboard route with an id answers for another workspace's resource exactly as for a missing one; no list, page or export shows it; a new route that is not covered fails.
 - `test/integration/audit-log-workspaces.integration.test.ts` (#528): who sees which audit events, and the workspace stored with each.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

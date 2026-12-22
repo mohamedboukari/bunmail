@@ -43,7 +43,6 @@ import { ApiKeyCreatorInactiveError } from "../../src/modules/api-keys/errors.ts
 import { inboundEmails } from "../../src/modules/inbound/models/inbound-email.schema.ts";
 import { hashApiKey } from "../../src/utils/crypto.ts";
 import {
-  changeAccountRole,
   deactivateAccount,
   reactivateAccount,
   removeAccount,
@@ -54,6 +53,7 @@ import type {
   AttemptLimiter,
   UserRole,
 } from "../../src/modules/users/types/user.types.ts";
+import { changeMemberRole } from "../../src/modules/workspaces/services/member-admin.service.ts";
 import { logger } from "../../src/utils/logger.ts";
 import { flashOfResponse } from "../flash-of.ts";
 
@@ -101,6 +101,11 @@ async function seedAccounts(): Promise<void> {
     ids[name] = id;
     tokens[name] = (await seed.session({ userId: id })).token;
   }
+}
+
+/** Changes a member's role in the default workspace (#533). */
+function changeRole(actorId: string, targetId: string, role: string) {
+  return changeMemberRole({ workspaceId: "ws_default", userId: actorId }, targetId, role);
 }
 
 /** A same-origin dashboard request as `name`, with an optional form body. */
@@ -582,7 +587,7 @@ describe("Account lifecycle and API keys (#219)", () => {
     const info = spyOn(logger, "info");
     info.mockClear();
     try {
-      expect(await deactivateAccount(ids.admin, ids.member)).toEqual({ ok: true });
+      expect(await deactivateAccount(ids.owner, ids.member)).toEqual({ ok: true });
       const line = info.mock.calls.find(([message]) => message === "Account deactivated");
       expect(line?.[1]).toMatchObject({ targetUserId: ids.member, keysDisabled: 1 });
     } finally {
@@ -603,7 +608,7 @@ describe("Account lifecycle and API keys (#219)", () => {
     expect(html).toContain("Disabled: creator deactivated");
 
     /** Reactivation does not re-enable the keys. */
-    expect(await reactivateAccount(ids.admin, ids.member)).toEqual({ ok: true });
+    expect(await reactivateAccount(ids.owner, ids.member)).toEqual({ ok: true });
     expect(await keyRow(live.id)).toMatchObject({
       isActive: false,
       disabledReason: "creator_deactivated",
@@ -704,7 +709,7 @@ describe("Ownership transfer moves records (#219)", () => {
     });
 
     /** The new owner demotes the former owner (now an admin). */
-    expect(await changeAccountRole(ids.admin, ids.owner, "member")).toEqual({ ok: true });
+    expect(await changeRole(ids.admin, ids.owner, "member")).toEqual({ ok: true });
     expect(await keyRow(key.id)).toMatchObject({ isAdmin: false, isActive: true });
 
     expect(await deactivateAccount(ids.admin, ids.owner)).toEqual({ ok: true });
@@ -740,12 +745,10 @@ describe("Demotion restricts the user's admin keys (#219)", () => {
     const info = spyOn(logger, "info");
     info.mockClear();
     try {
-      expect(await changeAccountRole(ids.owner, ids.admin, "member")).toEqual({
+      expect(await changeRole(ids.owner, ids.admin, "member")).toEqual({
         ok: true,
       });
-      const line = info.mock.calls.find(
-        ([message]) => message === "Account role changed",
-      );
+      const line = info.mock.calls.find(([message]) => message === "Member role changed");
       expect(line?.[1]).toMatchObject({
         targetUserId: ids.admin,
         newRole: "member",
@@ -782,8 +785,8 @@ describe("Demotion restricts the user's admin keys (#219)", () => {
       isAdmin: true,
       createdByUserId: ids.admin,
     });
-    await changeAccountRole(ids.owner, ids.admin, "member");
-    await changeAccountRole(ids.owner, ids.admin, "admin");
+    await changeRole(ids.owner, ids.admin, "member");
+    await changeRole(ids.owner, ids.admin, "admin");
     expect((await keyRow(key.id)).isAdmin).toBe(false);
 
     const ownerKey = await seed.apiKey({

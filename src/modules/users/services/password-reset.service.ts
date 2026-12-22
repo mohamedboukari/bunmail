@@ -1,23 +1,19 @@
-import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { generateId } from "../../../utils/id.ts";
 import { withSanitizedErrors } from "../errors.ts";
 import { users } from "../models/user.schema.ts";
 import { userCredentials } from "../models/user-credential.schema.ts";
 import { userTokens } from "../models/user-token.schema.ts";
-import {
-  USER_ROLES,
-  literals,
-  type CompletePasswordResetResult,
-  type DbExecutor,
-  type IssuedPasswordReset,
-  type PasswordResetTarget,
-  type SessionClient,
-  type TokenPurpose,
-  type Tx,
-  type UserRole,
+import type {
+  CompletePasswordResetResult,
+  DbExecutor,
+  IssuedPasswordReset,
+  PasswordResetTarget,
+  SessionClient,
+  TokenPurpose,
+  Tx,
 } from "../types/user.types.ts";
-import { grantableRoles } from "./invite-policy.service.ts";
 import { revokeInvitesIssuedBy } from "./invite.service.ts";
 import { withOwnerLock } from "./owner.service.ts";
 import { PASSWORD_RESET_TTL_MINUTES } from "./password-reset-policy.service.ts";
@@ -25,12 +21,6 @@ import { hashPassword } from "./password.service.ts";
 import { createSession, revokeAllUserSessions } from "./session.service.ts";
 import { removeSecondFactors, removedAny } from "./two-factor.service.ts";
 import { lockAccountRow, removeSsoLinks } from "./sso-link.service.ts";
-import {
-  highestRoleOf,
-  highestRoleOfId,
-} from "../../workspaces/services/membership.service.ts";
-import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
-import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
 import { locateSession } from "./session-location.service.ts";
 import { sessionIp } from "./session-policy.service.ts";
 import { hashToken, mintToken } from "./token.service.ts";
@@ -39,8 +29,7 @@ import { recordAuditEvent } from "../../audit/services/audit.service.ts";
 /**
  * Admin-issued password reset links (#277).
  *
- * An admin or the owner issues a link for an account it may manage from
- * the Users page (`issuePasswordReset` in `user-admin.service.ts` checks
+ * The instance owner issues a link for another account from the Users page (`issuePasswordReset` in `user-admin.service.ts` checks
  * the rules on the live rows under the `bunmail:owner` lock and calls
  * `replaceResetToken` here). The link is a `user_tokens` row of purpose
  * `password_reset`: `user_id` is the account, `invited_by` records who
@@ -51,7 +40,7 @@ import { recordAuditEvent } from "../../audit/services/audit.service.ts";
  * Completing it (`/dashboard/reset`) spends the token with a conditional
  * `UPDATE` that re-checks, on the live rows, that the account still
  * exists and is enabled, and that the issuer still exists, is enabled and
- * may still manage the account's current role. It then replaces the
+ * still owns the instance (#533). It then replaces the
  * password (every session bound to the old credential goes with it, by
  * cascade), signs the account out everywhere, revokes its other open
  * tokens and the invitations and reset links it issued, and opens a fresh
@@ -81,23 +70,13 @@ function openReset(): SQL | undefined {
 
 /**
  * The issuer may still manage the account: `invited_by` names an
- * existing, enabled account other than the target, the target still
- * exists and is enabled, and the issuer's current role manages the
- * target's current role (`grantableRoles`, the same table as the Users
- * page's `canManage`: the owner manages admins and members, an admin
- * members; nobody manages the owner). The issuer counts by its role in the
- * default workspace, the target by its highest role anywhere (#532), as on
- * the Users page. Literal value lists (code
- * constants). A link whose issuer was deleted (`invited_by` set to NULL),
- * disabled or demoted, or whose account was disabled or promoted beyond
- * the issuer's reach, can no longer be used.
+ * existing, enabled account other than the target that owns the instance
+ * (#533), and the target still exists and is enabled. A link whose issuer
+ * was deleted (`invited_by` set to NULL), disabled or handed the instance
+ * over, or whose account was disabled, can no longer be used.
  */
 function issuerStillManages(): SQL {
-  const clauses = USER_ROLES.filter((role) => grantableRoles(role).length > 0).map(
-    (role) =>
-      sql`(issuer_role.role = ${sql.raw(`'${role}'`)} AND target_role.role IN (${literals(grantableRoles(role))}))`,
-  );
-  return sql`EXISTS (SELECT 1 FROM ${users} AS issuer JOIN ${workspaceMembers} AS issuer_role ON issuer_role.user_id = issuer.id AND issuer_role.workspace_id = ${DEFAULT_WORKSPACE_ID}, ${users} AS target, LATERAL (SELECT ${highestRoleOfId(sql`target.id`)} AS role) AS target_role WHERE issuer.id = ${userTokens.invitedBy} AND target.id = ${userTokens.userId} AND issuer.id <> target.id AND issuer.disabled_at IS NULL AND target.disabled_at IS NULL AND (${sql.join(clauses, sql` OR `)}))`;
+  return sql`EXISTS (SELECT 1 FROM ${users} AS issuer, ${users} AS target WHERE issuer.id = ${userTokens.invitedBy} AND target.id = ${userTokens.userId} AND issuer.id <> target.id AND issuer.is_instance_owner AND issuer.disabled_at IS NULL AND target.disabled_at IS NULL)`;
 }
 
 /**
@@ -109,40 +88,15 @@ function usableReset(): SQL | undefined {
   return and(openReset(), gt(userTokens.expiresAt, sql`now()`), issuerStillManages());
 }
 
-/** Which open reset links `revokeResetLinks` revokes. */
-type ResetLinkMatch =
-  | { userId: string }
-  | {
-      issuedBy: string;
-      /** Only links whose account currently has this role. */
-      targetRole?: UserRole;
-    };
-
-/** The `WHERE` clause (besides "open") for a `ResetLinkMatch`. */
-function resetLinkMatch(match: ResetLinkMatch): SQL | undefined {
-  if ("userId" in match) return eq(userTokens.userId, match.userId);
-  const { targetRole } = match;
-  return and(
-    eq(userTokens.invitedBy, match.issuedBy),
-    targetRole === undefined
-      ? undefined
-      : inArray(
-          userTokens.userId,
-          db
-            .select({ id: users.id })
-            .from(users)
-            .where(eq(highestRoleOf(users.id), targetRole)),
-        ),
-  );
-}
+/** Which open reset links `revokeResetLinks` revokes: an account's own, or those it issued. */
+type ResetLinkMatch = { userId: string } | { issuedBy: string };
 
 /**
  * Revokes open reset links: those for the account `userId`, or those the
- * account `issuedBy` issued (only for accounts of `targetRole`, when
- * given). Housekeeping for deactivation, demotion and ownership transfer
- * (#218): `usableReset` already refuses those links, but a link must not
- * come back to life when the account is reactivated or promoted again, or
- * ownership comes back, within the hour.
+ * account `issuedBy` issued. Housekeeping for deactivation and ownership
+ * transfer (#218): `usableReset` already refuses those links, but a link
+ * must not come back to life when the account is reactivated, or ownership
+ * comes back, within the hour.
  *
  * @returns how many links were revoked.
  */
@@ -153,7 +107,14 @@ export async function revokeResetLinks(
   const rows = await executor
     .update(userTokens)
     .set({ revokedAt: sql`now()` })
-    .where(and(openReset(), resetLinkMatch(match)))
+    .where(
+      and(
+        openReset(),
+        "userId" in match
+          ? eq(userTokens.userId, match.userId)
+          : eq(userTokens.invitedBy, match.issuedBy),
+      ),
+    )
     .returning({ id: userTokens.id });
   return rows.length;
 }

@@ -774,7 +774,7 @@ describe("Passkeys as a second factor in the policy (#223)", () => {
     const browser = await fullSession(ids.member);
     const authenticator = await addPasskey(browser.token);
     await addPasskey(browser.token, { name: "Second" });
-    const issued = await issuePasswordReset(ids.admin, ids.member);
+    const issued = await issuePasswordReset(ids.owner, ids.member);
     if (!issued.ok) throw new Error(issued.reason);
     const alerts = spyAlerts();
     try {

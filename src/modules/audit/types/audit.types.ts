@@ -243,11 +243,17 @@ export interface AuditMetadataByAction {
   "user.invitation.resent": { role: AuditRole; previousInvitationId: string };
   "user.invitation.revoked": { role: AuditRole };
   "user.invitation.accepted": { role: AuditRole; invitedBy: string | null };
-  "user.role.changed": { from: AuditRole; to: AuditRole };
+  /** A role in one workspace. `reason` with a refused password (`to: "owner"` asks for it, #533). */
+  "user.role.changed": { from: AuditRole; to: AuditRole; reason?: "wrong_password" };
   "user.deactivated": { sessionsRevoked: number; keysDisabled: number };
   "user.reactivated": null;
   "user.removed": { role: AuditRole; keysDisabled: number };
   "user.ownership.transferred": { reason?: "wrong_password" };
+  /** Removed from the workspace by another member (#533): its keys there are disabled. */
+  "member.removed": { role: AuditRole; keysDisabled: number };
+  "member.left": { role: AuditRole; keysDisabled: number };
+  /** The instance owner named an owner for a workspace without an active one (#533). */
+  "member.owner_named": { from: AuditRole | null; reason?: "wrong_password" };
   "api_key.created": { isAdmin: boolean; allowedSenders: number };
   "api_key.updated": { fields: string[]; allowedSenders?: number };
   "api_key.admin_changed": { isAdmin: boolean };
@@ -333,6 +339,9 @@ export const AUDIT_ACTION_LABELS: { readonly [A in AuditAction]: string } = {
   "user.reactivated": "Account reactivated",
   "user.removed": "Account removed",
   "user.ownership.transferred": "Ownership transferred",
+  "member.removed": "Member removed from the workspace",
+  "member.left": "Member left the workspace",
+  "member.owner_named": "Workspace owner named by the instance owner",
   "api_key.created": "API key created",
   "api_key.updated": "API key updated",
   "api_key.admin_changed": "API key admin flag changed",
@@ -364,7 +373,7 @@ export const AUDIT_ACTIONS: readonly AuditAction[] =
 
 /**
  * The actions that happen inside one workspace (#528): changes to its keys,
- * domains, webhooks and suppressions, and CSV downloads. Every other
+ * domains, webhooks, suppressions and members (#533), and CSV downloads. Every other
  * action is about an account or the instance (sign-ins, two-factor, SSO,
  * users, retention) and belongs to no workspace.
  */
@@ -374,11 +383,13 @@ export type WorkspaceAuditAction = Extract<
   | `domain.${string}`
   | `webhook.${string}`
   | `suppression.${string}`
+  | `member.${string}`
+  | "user.role.changed"
   | "export.downloaded"
 >;
 
 const WORKSPACE_ACTION_RE =
-  /^(?:api_key|domain|webhook|suppression)\.|^export\.downloaded$/;
+  /^(?:api_key|domain|webhook|suppression|member)\.|^(?:user\.role\.changed|export\.downloaded)$/;
 
 /** Whether `action` belongs to a workspace; the runtime side of {@link WorkspaceAuditAction}. */
 export function isWorkspaceAuditAction(

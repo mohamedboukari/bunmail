@@ -5,16 +5,17 @@ import { consumeRevealSecret, stashRevealSecret } from "../reveal-store.ts";
 import type {
   AccountActionResult,
   AccountRefusal,
-  AttemptLimiter,
   DashboardAuth,
   IssuePasswordResetResult,
 } from "../../modules/users/types/user.types.ts";
-import { resolveClientIp, rateLimitBucket } from "../../middleware/login-rate-limit.ts";
-import { loginBudgetLimiter } from "../lib/password-limiter.ts";
+import { resolveClientIp } from "../../middleware/login-rate-limit.ts";
+import { ownershipLimiter } from "../lib/password-limiter.ts";
 import { UsersPage } from "../routes/users.tsx";
 import { ForbiddenPage } from "../routes/forbidden.tsx";
-import { accountsGuard } from "../guards.tsx";
+import { instanceGuard } from "../guards.tsx";
 import * as userAdminService from "../../modules/users/services/user-admin.service.ts";
+import * as memberAdminService from "../../modules/workspaces/services/member-admin.service.ts";
+import { MEMBER_REFUSAL_FLASH } from "./members.plugin.tsx";
 import { redirect, setNoStore } from "../lib/responses.ts";
 import { errorMessage } from "../lib/error-message.ts";
 import { revealOwnerOf } from "../lib/reveal-owner.ts";
@@ -35,11 +36,10 @@ import type { FlashCode } from "../lib/flash-codes.ts";
 const ACCOUNT_REFUSAL_FLASH: Record<AccountRefusal, FlashCode> = {
   actor_inactive: "account_actor_inactive",
   self: "account_self",
-  target_is_owner: "account_target_is_owner",
   role_not_allowed: "account_role_not_allowed",
-  invalid_role: "account_invalid_role",
   not_found: "account_not_found",
   unchanged: "account_unchanged",
+  last_owner: "account_last_owner",
   confirm_mismatch: "account_confirm_mismatch",
   wrong_password: "account_wrong_password",
   not_eligible: "account_not_eligible",
@@ -52,26 +52,8 @@ const ACCOUNT_REFUSAL_FLASH: Record<AccountRefusal, FlashCode> = {
 const ACCOUNT_REFUSAL_FORBIDDEN: ReadonlySet<AccountRefusal> = new Set<AccountRefusal>([
   "actor_inactive",
   "self",
-  "target_is_owner",
   "role_not_allowed",
-  "invalid_role",
 ]);
-
-/**
- * Failed-attempt budget for the ownership transfer password check (#218):
- * the login limiter's primitives and settings (`DASHBOARD_LOGIN_RATE_LIMIT_*`),
- * with keys of its own, one per actor and one per client IP, so neither a
- * stolen session nor one address can guess faster than a login could.
- * The `transfer:` prefix keeps them apart from the login keys: a
- * successful login never clears them. No-op when the limiter is off.
- */
-function transferLimiter(actorId: string, ip: string): AttemptLimiter {
-  /** IPv6 clients by /64, like the login (#256). */
-  return loginBudgetLimiter([
-    `transfer:user:${actorId}`,
-    `transfer:ip:${rateLimitBucket(ip)}`,
-  ]);
-}
 
 /** 302 back to the Users page with a flash code (never a link or token). */
 function usersRedirect(set: Context["set"], code: FlashCode, reveal?: string): string {
@@ -123,23 +105,27 @@ async function answerPasswordReset(
 }
 
 /**
- * Account management pages (#291): the Users list and its role, status,
- * removal, ownership transfer and password reset actions.
+ * Account management pages (#291), for the instance owner only (#533): the
+ * Users list and its status, removal, transfer and password reset actions,
+ * and naming the owner of a workspace left without an active one.
  */
 export function userPages(app: GuardedDashboard) {
   return (
     app
       /**
        * GET /dashboard/users
-       * Every account with its role and status (#218). Admins and the owner;
-       * each row shows only the actions the viewer may take, and every action
-       * route checks the rules again in the service.
+       * Every account with its workspaces and status (#218). Each row shows
+       * only the actions the viewer may take, and every action route checks
+       * the rules again in the service.
        */
       .get(
         "/users",
         async ({ query, auth, set }) => {
           setNoStore(set);
-          const accounts = await userAdminService.listAccounts();
+          const [accounts, ownerless] = await Promise.all([
+            userAdminService.listAccounts(),
+            memberAdminService.listOwnerlessWorkspaces(),
+          ]);
           const flash = toFlash(query.flash, query.flashN);
           /** One-time reveal of a reset link (#277), bound to this user and session (#280). */
           const revealedResetLink = await consumeRevealSecret(
@@ -150,14 +136,15 @@ export function userPages(app: GuardedDashboard) {
           return (
             <UsersPage
               accounts={accounts}
-              viewer={{ id: auth.user.id, role: auth.user.role, disabled: false }}
+              viewerId={auth.user.id}
+              ownerless={ownerless}
               flash={flash}
               revealedResetLink={revealedResetLink}
             />
           );
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: instanceGuard,
           query: t.Object({
             ...FLASH_QUERY,
             reveal: t.Optional(t.String()),
@@ -166,39 +153,9 @@ export function userPages(app: GuardedDashboard) {
       )
 
       /**
-       * POST /dashboard/users/:id/role
-       * Makes an account an admin or a member (#218). Owner only, never to or
-       * from owner, never the actor's own account: checked by the service
-       * against the live rows. Demoting an admin revokes its open invitations.
-       */
-      .post(
-        "/users/:id/role",
-        async ({ params, body, set, auth, request, server }) => {
-          const result = await userAdminService.changeAccountRole(
-            auth.user.id,
-            params.id,
-            body.role,
-            dashboardClient(request, server),
-          );
-          /** A success means the role was `admin` or `member` (else `invalid_role`). */
-          return answerAccountAction(
-            set,
-            result,
-            body.role === "admin" ? "account_role_admin" : "account_role_member",
-          );
-        },
-        {
-          beforeHandle: accountsGuard,
-          params: t.Object({ id: t.String({ maxLength: 64 }) }),
-          body: t.Object({ role: t.String({ maxLength: 20 }) }),
-        },
-      )
-
-      /**
        * POST /dashboard/users/:id/deactivate
        * Deactivates an account (#218): no login, every session revoked, its
-       * open invitations revoked. The owner may target admins and members, an
-       * admin members only.
+       * open invitations revoked, its API keys disabled, in every workspace.
        */
       .post(
         "/users/:id/deactivate",
@@ -211,7 +168,7 @@ export function userPages(app: GuardedDashboard) {
           return answerAccountAction(set, result, "account_deactivated");
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: instanceGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )
@@ -232,7 +189,7 @@ export function userPages(app: GuardedDashboard) {
           return answerAccountAction(set, result, "account_reactivated");
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: instanceGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
         },
       )
@@ -240,7 +197,8 @@ export function userPages(app: GuardedDashboard) {
       /**
        * POST /dashboard/users/:id/remove
        * Deletes an account for good (#218), confirmed by typing its email.
-       * Same rules as deactivation. Sessions and credentials go with it.
+       * Refused while it is the only active owner of a workspace (#533).
+       * Sessions and credentials go with it.
        */
       .post(
         "/users/:id/remove",
@@ -254,7 +212,7 @@ export function userPages(app: GuardedDashboard) {
           return answerAccountAction(set, result, "account_removed");
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: instanceGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
           body: t.Object({ confirm: t.String({ maxLength: 320 }) }),
         },
@@ -262,10 +220,10 @@ export function userPages(app: GuardedDashboard) {
 
       /**
        * POST /dashboard/users/:id/transfer
-       * Hands ownership to an active admin (#218), confirmed with the owner's
-       * current password. Owner only (checked in the service). The password
+       * Hands the instance to an active admin or owner of the default
+       * workspace (#218), confirmed with the owner's current password. The password
        * check is throttled per actor and per client IP with the login limits
-       * (`transferLimiter`). The owner becomes an admin; both stay signed in.
+       * (`ownershipLimiter`). The owner becomes an admin there; both stay signed in.
        */
       .post(
         "/users/:id/transfer",
@@ -279,13 +237,13 @@ export function userPages(app: GuardedDashboard) {
             auth.user.id,
             params.id,
             body.password,
-            transferLimiter(auth.user.id, ip),
+            ownershipLimiter(auth.user.id, ip),
             { ip, userAgent: request.headers.get("user-agent") },
           );
           return answerAccountAction(set, result, "ownership_transferred");
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: instanceGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
           body: t.Object({ password: t.String({ maxLength: 1024 }) }),
         },
@@ -293,10 +251,8 @@ export function userPages(app: GuardedDashboard) {
 
       /**
        * POST /dashboard/users/:id/reset-password
-       * Issues a one-time password reset link for an account (#277): the
-       * owner for admins and members, an admin for members; never the actor's
-       * own account, never the owner (who uses `reset-owner`), never a
-       * deactivated account. Checked by the service against the live rows.
+       * Issues a one-time password reset link for an account (#277): never the
+       * actor's own (who uses `reset-owner`), never a deactivated one. Checked by the service against the live rows.
        * The link is revealed once to this user and session on the Users page;
        * it is never emailed, and never in a URL, a flash message or a log.
        */
@@ -319,8 +275,38 @@ export function userPages(app: GuardedDashboard) {
           }
         },
         {
-          beforeHandle: accountsGuard,
+          beforeHandle: instanceGuard,
           params: t.Object({ id: t.String({ maxLength: 64 }) }),
+        },
+      )
+
+      /**
+       * POST /dashboard/workspaces/:id/owner
+       * Names an active account the owner of a workspace that has no active
+       * one (#533), confirmed with the instance owner's password.
+       */
+      .post(
+        "/workspaces/:id/owner",
+        async ({ params, body, set, auth, request, server }) => {
+          const client = dashboardClient(request, server);
+          const result = await memberAdminService.nameWorkspaceOwner(
+            { workspaceId: params.id, userId: auth.user.id, client },
+            body.userId,
+            body.password,
+            ownershipLimiter(auth.user.id, client.ip ?? "unknown"),
+          );
+          return usersRedirect(
+            set,
+            result.ok ? "workspace_owner_named" : MEMBER_REFUSAL_FLASH[result.reason],
+          );
+        },
+        {
+          beforeHandle: instanceGuard,
+          params: t.Object({ id: t.String({ maxLength: 36 }) }),
+          body: t.Object({
+            userId: t.String({ maxLength: 64 }),
+            password: t.String({ maxLength: 1024 }),
+          }),
         },
       )
   );
