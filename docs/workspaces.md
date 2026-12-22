@@ -20,7 +20,10 @@ The epic ships in four parts:
   - **Admin-only events** (`email.received`, `domain.verified`, `domain.verification_failed`) reach only that workspace's admin webhooks.
   - **DMARC reports** go to the reported domain's workspace, else to the one whose address received them, else to the default one.
   - **Rows a key causes** (emails, templates, webhooks, suppressions, tombstones) carry the key's workspace explicitly. A key never changes workspace, so inserts read it from the key (`keyWorkspace(apiKeyId)`).
-- **2C (#522):** the dashboard, then the migration that drops the column defaults.
+- **2C (#522):** the dashboard, in three parts:
+  - **#526, done:** every account has a membership, and the session guard puts the account's workspace on `auth.workspaceId`. Nothing is filtered by it yet.
+  - **#527:** every dashboard read, write and export limited to that workspace.
+  - **#528:** the audit log by workspace, then the migration that drops the column defaults.
 
 With only the default workspace, an instance behaves exactly as before.
 
@@ -30,6 +33,7 @@ With only the default workspace, an instance behaves exactly as before.
 src/modules/workspaces/
   ├── models/workspace.schema.ts   ← workspaces, workspace_members, the workspace_id column helpers
   ├── services/key-workspace.service.ts ← keyWorkspace(apiKeyId): a key's workspace as a subquery (#520)
+  ├── services/membership.service.ts ← setMembership, setInstanceRoleMembership, currentWorkspaceOf (#526)
   └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles
 ```
 
@@ -70,12 +74,20 @@ Child rows (attachments, events, idempotency keys, webhook deliveries, DMARC rec
 
 `emails`, `templates`, `suppressions` and `webhooks` carry the column directly, even though their API key already names the workspace: every scoped query then filters on its own column, which is faster and a second line of defence against a query that forgets the join.
 
+## Memberships and the current workspace (#526)
+
+- **Every account has one.** The owner bootstrap and accepting an invitation write the membership in the transaction that creates the account. An invitation names the workspace it invites into (`user_tokens.workspace_id`, the default one until #516); one that names none is refused, never guessed.
+- **Roles stay in step.** Changing a role and transferring ownership write the new role to the default workspace's membership in the same transaction. The dashboard still checks `users.role` until #516.
+- **The current workspace** comes back with the session (`currentWorkspaceOf`, a subquery of the single session lookup): the workspace the account joined first, exposed as `auth.workspaceId`.
+- **No workspace, no dashboard.** An account without a membership gets `403` on every protected route. It never falls back to the default workspace, which would show it data nobody gave it access to.
+- **Migration `0050`** repairs what was created between `0049` and #526: missing memberships, roles changed since, and invitations without a workspace. Running it twice changes nothing.
+
 ## Migration `0049` (part 1)
 
 - Creates `workspaces` and `workspace_members`, then the default workspace (`ws_default`, slug `default`), before any foreign key is added so each one validates.
 - Adds `workspace_id` with the constant default `ws_default` and `NOT NULL`. PostgreSQL 11+ stores a constant default in the catalog, so existing rows read it **without a table rewrite**: checked on 200,000 emails (73 ms, the table's file node unchanged).
 - Makes every existing account a member of the default workspace with the role it has today; `users.role` itself is unchanged until part 3 decides what it becomes.
-- Files pending invitations under the default workspace; other tokens and every existing audit event stay null.
+- Files every invitation (used and expired ones included) under the default workspace; other tokens and every existing audit event stay null.
 
 The column defaults are deliberate and temporary: no insert path had to change in part 1. Part 2 (#515) drops them, which makes `workspace_id` required on every insert in TypeScript, so each insert site is fixed when it gets scoped and nothing can silently fall into the default workspace.
 
@@ -90,4 +102,5 @@ The column defaults are deliberate and temporary: no insert path had to change i
 ## Tests
 
 - `test/integration/workspaces-schema.integration.test.ts`: the default workspace exists; every owning table's column is NOT NULL with the default and a RESTRICT foreign key; the mixed tables' columns are nullable; the TLS tables have none; a row inserted without a workspace lands in the default one.
+- `test/integration/workspace-memberships.integration.test.ts` (#526): the membership of every created account and changed role, the `403` without one, and migration `0050` on an account that has none.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

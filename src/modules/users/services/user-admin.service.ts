@@ -30,6 +30,7 @@ import {
   runAccountAction,
   statusOf,
 } from "./user-admin-action.service.ts";
+import { setInstanceRoleMembership } from "../../workspaces/services/membership.service.ts";
 
 /**
  * Account management for the Users page (#218): change a role, deactivate,
@@ -166,6 +167,7 @@ export async function changeAccountRole(
         .update(users)
         .set({ role: newRole, updatedAt: sql`now()` })
         .where(eq(users.id, target.id));
+      await setInstanceRoleMembership(tx, target.id, newRole);
       if (newRole !== "member") {
         /**
          * Promotion: the account's open reset links are revoked (#277). One

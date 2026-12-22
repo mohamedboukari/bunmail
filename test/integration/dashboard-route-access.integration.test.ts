@@ -546,8 +546,8 @@ const probe = new Elysia({ prefix: "/probe" })
   .resolve(async ({ request, status }) => {
     const token = readSessionCookie(request.headers.get("cookie"));
     const session = token ? await sessionService.findActiveSession(token) : null;
-    if (!session) return status(401, "no session");
-    return { auth: toDashboardAuth(session) };
+    if (!session?.workspaceId) return status(401, "no session");
+    return { auth: toDashboardAuth(session, session.workspaceId) };
   })
   .get("/mfa", ({ auth }) => `ok ${auth.session.assurance}`, {
     beforeHandle: requireAssurance("mfa"),
@@ -601,8 +601,10 @@ describe("auth context (#222)", () => {
     const session = await seed.session({ userId: id, assurance: "mfa" });
     const found = await sessionService.findActiveSession(session.token);
     expect(found).not.toBeNull();
-    if (!found) return;
-    expect(toDashboardAuth(found)).toEqual({
+    expect(found?.workspaceId).toBe("ws_default");
+    if (!found?.workspaceId) return;
+    expect(toDashboardAuth(found, found.workspaceId)).toEqual({
+      workspaceId: "ws_default",
       user: { id, email: "context@example.com", role: "admin" },
       session: { id: session.id, assurance: "mfa" },
     });

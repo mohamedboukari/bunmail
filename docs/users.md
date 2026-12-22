@@ -594,7 +594,7 @@ Every write for an address runs in a transaction under its `bunmail:invite:<emai
 - `revokeInvitesIssuedBy(executor, inviterId, role?): Promise<number>`: revokes the open invitations an account issued (only those granting `role` when given); shared by account management and a completed password reset (#277).
 - `listPendingInvitations(): Promise<PendingInvitation[]>`: open and unexpired, newest first, with the inviter's name or email.
 - `findLiveInvitation(token): Promise<InviteTarget | null>`: read-only lookup for the accept form (live, and the inviter re-check).
-- `acceptInvitation(token, { name, password }, client?): Promise<AcceptInvitationResult>`: the acceptance transaction above.
+- `acceptInvitation(token, { name, password }, client?): Promise<AcceptInvitationResult>`: the acceptance transaction above. It also makes the account a member of the invitation's workspace (#526); an invitation that names no workspace is `invalid`.
 
 ### user-admin-policy.service.ts
 
@@ -655,7 +655,7 @@ Every write runs in a transaction under the `bunmail:owner` advisory lock (`with
 Split by concern (#387): the interval literal, the live-session predicate and the sliding expiry are in `session-predicates.service.ts`, the Active sessions page functions in `session-list.service.ts`, the two-factor steps and the session locks in `session-two-factor.service.ts`; `session.service.ts` keeps the rest and re-exports them, so every function below is imported from it.
 
 - `createSession(input, executor?): Promise<CreatedSession>`: mints the token, inserts the row (`ip` and `user_agent` cleaned with `sessionIp` and `clampUserAgent`), returns `{ sessionId, token }`.
-- `findActiveSession(token): Promise<ActiveSession | null>`: the guard's single lookup described above. `ActiveSession` is `{ sessionId, userId, email, role, assurance, matched, rotationDue, graceOver }`.
+- `findActiveSession(token): Promise<ActiveSession | null>`: the guard's single lookup described above. `ActiveSession` is `{ sessionId, userId, email, role, assurance, workspaceId, matched, rotationDue, graceOver }`; `workspaceId` (#526) is the workspace the account works in, `null` when it belongs to none (the guard then answers `403`).
 - `rotateSession(sessionId, presentedToken): Promise<RotatedSession | null>`: the conditional rotation; `null` when another request rotated first.
 - `revokeSessionByToken(token): Promise<{ sessionId, userId } | null>`: deletes the session whose current or previous hash matches; returns its `ses_` id and its user (for the audit log, #221).
 - `revokeAllUserSessions(userId, executor?): Promise<number>`: deletes every session of a user.
@@ -715,7 +715,7 @@ Never logs; database errors leave it as `UserStoreError`. The second login step,
 
 ## Roles enforcement (#222)
 
-Three roles, ranked owner > admin > member. The dashboard session guard (`src/pages/lib/session-guard.ts`, mounted by `src/pages/pages.plugin.tsx`) exposes the signed-in account to every protected handler as `auth: DashboardAuth` (`{ user: { id, email, role }, session: { id, assurance } }`, type in `user.types.ts`), and each route carries one check from `src/pages/guards.tsx`:
+Three roles, ranked owner > admin > member. The dashboard session guard (`src/pages/lib/session-guard.ts`, mounted by `src/pages/pages.plugin.tsx`) exposes the signed-in account to every protected handler as `auth: DashboardAuth` (`{ workspaceId, user: { id, email, role }, session: { id, assurance } }`, type in `user.types.ts`), and each route carries one check from `src/pages/guards.tsx`:
 
 | Role | Can do |
 |---|---|

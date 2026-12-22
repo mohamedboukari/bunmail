@@ -5,8 +5,9 @@ import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts"
  * Splits the envelope recipients of a received message by the workspace
  * that owns each recipient's domain (#521), keeping their order. A message
  * sent to addresses of two workspaces was received by both: each gets its
- * own copy, listing only its own recipients, so neither learns who else the
- * message went to.
+ * own copy, listing only its own recipients, so a BCC recipient never shows
+ * to the other workspace. The message's own `To:` and `Cc:` headers stay
+ * readable in both, as in any copy of an email.
  *
  * A recipient on a domain that is not registered (accepted only with
  * `SMTP_RECIPIENT_VALIDATION` off) belongs to the default workspace, as

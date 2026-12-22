@@ -26,6 +26,7 @@ import {
 } from "./session-policy.service.ts";
 import { hashToken, mintToken } from "./token.service.ts";
 import { liveSession, seconds, slidingExpiry } from "./session-predicates.service.ts";
+import { currentWorkspaceOf } from "../../workspaces/services/membership.service.ts";
 
 /**
  * Server-side dashboard sessions (#216): the only code outside
@@ -130,8 +131,8 @@ export async function createSession(
  * protected page. The same row carries the account's email and role, the
  * session's assurance (#222) and whether the account has a second factor
  * (#220, #223, for the `REQUIRE_2FA` policy) and whether it has an SSO link
- * (#224, for the sidebar): the guard builds the handlers'
- * `auth` from it without a second query.
+ * (#224, for the sidebar), and the workspace the account works in (#526):
+ * the guard builds the handlers' `auth` from it without a second query.
  */
 export async function findActiveSession(token: string): Promise<ActiveSession | null> {
   const tokenHash = hashToken(token);
@@ -143,6 +144,7 @@ export async function findActiveSession(token: string): Promise<ActiveSession | 
         email: users.email,
         role: users.role,
         assurance: sessions.assurance,
+        workspaceId: currentWorkspaceOf(sessions.userId),
         hasSecondFactor: hasSecondFactor(sessions.userId),
         hasSsoLink: hasSsoLink(sessions.userId),
         isCurrent: sql<boolean>`${sessions.tokenHash} = ${tokenHash}`,
@@ -175,6 +177,7 @@ export async function findActiveSession(token: string): Promise<ActiveSession | 
     email: row.email,
     role: row.role,
     assurance: row.assurance,
+    workspaceId: row.workspaceId,
     hasSecondFactor: row.hasSecondFactor,
     hasSsoLink: row.hasSsoLink,
     matched: row.isCurrent ? "current" : "previous",

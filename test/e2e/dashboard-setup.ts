@@ -227,6 +227,7 @@ export const findActiveSession = mock((token: string): Promise<ActiveSession | n
       email: s.email,
       role: s.role,
       assurance: s.assurance,
+      workspaceId: "ws_default",
       /** No second factor (#220, #223): its SQL and the 2FA flows are integration-tested. */
       hasSecondFactor: false,
       /** No SSO link (#224): integration-tested. */

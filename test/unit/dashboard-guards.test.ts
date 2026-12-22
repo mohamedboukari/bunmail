@@ -39,6 +39,7 @@ function ctx(
 } {
   return {
     auth: {
+      workspaceId: "ws_default",
       user: { id: "usr_1", email: "someone@example.com", role },
       session: { id: "ses_1", assurance },
     },
@@ -131,19 +132,24 @@ describe("requireAssurance", () => {
 describe("toDashboardAuth", () => {
   test("maps the session lookup to the auth context", () => {
     expect(
-      toDashboardAuth({
-        sessionId: "ses_9",
-        userId: "usr_9",
-        email: "a@example.com",
-        role: "admin",
-        assurance: "mfa",
-        hasSecondFactor: true,
-        hasSsoLink: false,
-        matched: "current",
-        rotationDue: false,
-        graceOver: false,
-      }),
+      toDashboardAuth(
+        {
+          sessionId: "ses_9",
+          userId: "usr_9",
+          email: "a@example.com",
+          role: "admin",
+          assurance: "mfa",
+          workspaceId: "ws_9",
+          hasSecondFactor: true,
+          hasSsoLink: false,
+          matched: "current",
+          rotationDue: false,
+          graceOver: false,
+        },
+        "ws_9",
+      ),
     ).toEqual({
+      workspaceId: "ws_9",
       user: { id: "usr_9", email: "a@example.com", role: "admin" },
       session: { id: "ses_9", assurance: "mfa" },
     });
