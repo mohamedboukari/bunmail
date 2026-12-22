@@ -39,7 +39,7 @@ import { parseBounce } from "../../src/modules/bounces/services/bounce-parser.se
 import { mintReturnPath } from "../../src/modules/bounces/services/return-path.ts";
 import { unsubscribe } from "../../src/modules/suppressions/services/unsubscribe.service.ts";
 import { handleInboundFeedbackReport } from "../../src/modules/inbound/services/feedback-handler.service.ts";
-import { storeInboundEmail } from "../../src/modules/inbound/services/smtp-receiver.service.ts";
+import { storeInboundEmails } from "../../src/modules/inbound/services/smtp-receiver.service.ts";
 import { inboundEmails } from "../../src/modules/inbound/models/inbound-email.schema.ts";
 import { webhookDeliveries } from "../../src/modules/webhooks/models/webhook-delivery.schema.ts";
 import type { WebhookEventType } from "../../src/modules/webhooks/types/webhook.types.ts";
@@ -364,14 +364,17 @@ const CASES: Case[] = [
     adminOnly: true,
     emailStatus: "sent",
     run: (ctx) =>
-      storeInboundEmail({
-        id: ctx.inboundId,
-        fromAddress: "someone@example.net",
-        toAddress: "inbox@example.com",
-        subject: "Hello",
-        textContent: "Hello",
-        rawMessage: "Subject: Hello\r\n\r\nHello",
-      }),
+      storeInboundEmails([
+        {
+          workspaceId: "ws_default",
+          id: ctx.inboundId,
+          fromAddress: "someone@example.net",
+          toAddress: "inbox@example.com",
+          subject: "Hello",
+          textContent: "Hello",
+          rawMessage: "Subject: Hello\r\n\r\nHello",
+        },
+      ]),
     throwsOnFailure: true,
     failureLog: "Inbound email not stored: transaction rolled back",
     enqueueFailure: "rollback",

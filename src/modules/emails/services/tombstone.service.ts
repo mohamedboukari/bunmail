@@ -61,6 +61,7 @@ export async function deleteEmailsWithTombstones(
       .select({
         id: emails.id,
         apiKeyId: emails.apiKeyId,
+        workspaceId: emails.workspaceId,
         messageId: emails.messageId,
         fromAddress: emails.fromAddress,
         toAddress: emails.toAddress,
@@ -84,6 +85,8 @@ export async function deleteEmailsWithTombstones(
       rows.map((r) => ({
         id: r.id,
         apiKeyId: r.apiKeyId,
+        /** The email's own workspace (#521). */
+        workspaceId: r.workspaceId,
         messageId: r.messageId,
         fromAddress: r.fromAddress,
         toAddress: r.toAddress,

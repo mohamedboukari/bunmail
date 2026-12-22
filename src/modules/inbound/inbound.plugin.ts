@@ -51,7 +51,7 @@ export const inboundPlugin = new Elysia({
    */
   .get(
     "/",
-    async ({ query }) => {
+    async ({ query, apiKeyWorkspaceId }) => {
       const limit = query.limit ?? 20;
 
       /**
@@ -78,6 +78,7 @@ export const inboundPlugin = new Elysia({
         });
         const { data, nextAfter } = await inboundService.listInboundAfter({
           limit,
+          workspaceId: apiKeyWorkspaceId,
           after: query.after,
           since: query.since === undefined ? undefined : new Date(query.since),
         });
@@ -91,7 +92,11 @@ export const inboundPlugin = new Elysia({
       const page = query.page ?? 1;
       logger.info("GET /api/v1/inbound", { page, limit });
 
-      const { data, total } = await inboundService.listInboundEmails({ page, limit });
+      const { data, total } = await inboundService.listInboundEmails({
+        page,
+        limit,
+        workspaceId: apiKeyWorkspaceId,
+      });
 
       return {
         success: true,
@@ -125,13 +130,14 @@ export const inboundPlugin = new Elysia({
    */
   .get(
     "/trash",
-    async ({ query }) => {
+    async ({ query, apiKeyWorkspaceId }) => {
       const page = query.page ?? 1;
       const limit = query.limit ?? 20;
 
       logger.info("GET /api/v1/inbound/trash", { page, limit });
 
       const { data, total } = await inboundService.listTrashedInboundEmails({
+        workspaceId: apiKeyWorkspaceId,
         page,
         limit,
       });
@@ -159,10 +165,13 @@ export const inboundPlugin = new Elysia({
 
   .get(
     "/:id",
-    async ({ params, set }) => {
+    async ({ params, set, apiKeyWorkspaceId }) => {
       logger.info("GET /api/v1/inbound/:id", { id: params.id });
 
-      const email = await inboundService.getInboundEmailById(params.id);
+      const email = await inboundService.getInboundEmailById(
+        params.id,
+        apiKeyWorkspaceId,
+      );
 
       if (!email) {
         set.status = 404;
@@ -191,8 +200,11 @@ export const inboundPlugin = new Elysia({
    */
   .get(
     "/:id/attachments",
-    async ({ params, set }) => {
-      const email = await inboundService.getInboundEmailById(params.id);
+    async ({ params, set, apiKeyWorkspaceId }) => {
+      const email = await inboundService.getInboundEmailById(
+        params.id,
+        apiKeyWorkspaceId,
+      );
       if (!email) {
         logger.warn("Inbound attachments: email not found", {
           inboundEmailId: params.id,
@@ -227,12 +239,12 @@ export const inboundPlugin = new Elysia({
    */
   .get(
     "/:id/attachments/:position",
-    async ({ params, set }) => {
+    async ({ params, set, apiKeyWorkspaceId }) => {
       const position = parseAttachmentPosition(params.position);
       const email =
         position === null
           ? undefined
-          : await inboundService.getInboundEmailById(params.id);
+          : await inboundService.getInboundEmailById(params.id, apiKeyWorkspaceId);
       const attachment =
         email === undefined || position === null
           ? undefined
@@ -280,8 +292,11 @@ export const inboundPlugin = new Elysia({
    */
   .get(
     "/:id/raw",
-    async ({ params, set }) => {
-      const email = await inboundService.getInboundEmailById(params.id);
+    async ({ params, set, apiKeyWorkspaceId }) => {
+      const email = await inboundService.getInboundEmailById(
+        params.id,
+        apiKeyWorkspaceId,
+      );
       const raw = email ? rawMessageBytesOf(email) : null;
       if (!email || raw === null) {
         logger.warn("Inbound raw message: not found", {
@@ -323,10 +338,10 @@ export const inboundPlugin = new Elysia({
    */
   .delete(
     "/:id",
-    async ({ params, set }) => {
+    async ({ params, set, apiKeyWorkspaceId }) => {
       logger.info("DELETE /api/v1/inbound/:id", { id: params.id });
 
-      const email = await inboundService.trashInboundEmail(params.id);
+      const email = await inboundService.trashInboundEmail(params.id, apiKeyWorkspaceId);
 
       if (!email) {
         set.status = 404;
@@ -352,10 +367,13 @@ export const inboundPlugin = new Elysia({
    */
   .post(
     "/bulk-delete",
-    async ({ body }) => {
+    async ({ body, apiKeyWorkspaceId }) => {
       logger.info("POST /api/v1/inbound/bulk-delete", { count: body.ids.length });
 
-      const deleted = await inboundService.trashInboundEmails(body.ids);
+      const deleted = await inboundService.trashInboundEmails(
+        body.ids,
+        apiKeyWorkspaceId,
+      );
 
       return { success: true, deleted };
     },
@@ -378,10 +396,13 @@ export const inboundPlugin = new Elysia({
    */
   .post(
     "/:id/restore",
-    async ({ params, set }) => {
+    async ({ params, set, apiKeyWorkspaceId }) => {
       logger.info("POST /api/v1/inbound/:id/restore", { id: params.id });
 
-      const email = await inboundService.restoreInboundEmail(params.id);
+      const email = await inboundService.restoreInboundEmail(
+        params.id,
+        apiKeyWorkspaceId,
+      );
 
       if (!email) {
         set.status = 404;
@@ -407,10 +428,13 @@ export const inboundPlugin = new Elysia({
    */
   .delete(
     "/:id/permanent",
-    async ({ params, set }) => {
+    async ({ params, set, apiKeyWorkspaceId }) => {
       logger.info("DELETE /api/v1/inbound/:id/permanent", { id: params.id });
 
-      const email = await inboundService.permanentDeleteInboundEmail(params.id);
+      const email = await inboundService.permanentDeleteInboundEmail(
+        params.id,
+        apiKeyWorkspaceId,
+      );
 
       if (!email) {
         set.status = 404;
@@ -436,10 +460,10 @@ export const inboundPlugin = new Elysia({
    */
   .post(
     "/trash/empty",
-    async () => {
+    async ({ apiKeyWorkspaceId }) => {
       logger.info("POST /api/v1/inbound/trash/empty");
 
-      const deleted = await inboundService.emptyInboundTrash();
+      const deleted = await inboundService.emptyInboundTrash(apiKeyWorkspaceId);
 
       return { success: true, deleted };
     },

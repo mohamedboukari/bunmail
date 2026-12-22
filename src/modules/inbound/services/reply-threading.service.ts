@@ -1,5 +1,5 @@
 import { simpleParser } from "mailparser";
-import { DrizzleQueryError, eq, inArray } from "drizzle-orm";
+import { DrizzleQueryError, and, eq, inArray } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { emails } from "../../emails/models/email.schema.ts";
 import { inboundEmails } from "../models/inbound-email.schema.ts";
@@ -64,11 +64,13 @@ function domainOf(address: string): string | null {
  * The id of the email BunMail sent that `candidates` (most direct first)
  * name by Message-ID, among emails whose sender domain is one of
  * `recipientDomains`: one tenant's inbound mail never links to another
- * tenant's outbound mail. `null` when none matches.
+ * tenant's outbound mail. Only emails of `workspaceId` count (#521).
+ * `null` when none matches.
  */
 export async function findRepliedEmailId(
   candidates: readonly string[],
   recipientDomains: ReadonlySet<string>,
+  workspaceId: string,
 ): Promise<string | null> {
   if (candidates.length === 0 || recipientDomains.size === 0) return null;
   /** The queue stores `<id@host>`; older rows may hold the bare form. */
@@ -80,7 +82,7 @@ export async function findRepliedEmailId(
       fromAddress: emails.fromAddress,
     })
     .from(emails)
-    .where(inArray(emails.messageId, forms));
+    .where(and(inArray(emails.messageId, forms), eq(emails.workspaceId, workspaceId)));
 
   for (const candidate of candidates) {
     const bare = candidate.slice(1, -1);
@@ -97,12 +99,14 @@ export async function findRepliedEmailId(
 /**
  * The threading columns of a received message, from its raw header lines,
  * and the email of ours it replies to, scoped to the domains it was
- * received for (`recipients`, the envelope recipients). A failed link
+ * received for (`recipients`, the envelope recipients) and to the workspace
+ * the row is stored in (`workspaceId`, #521). A failed link
  * lookup is logged and leaves the link empty: the message is still stored.
  */
 export async function threadingColumnsFor(
   headerLines: readonly RawHeaderLine[],
   recipients: readonly string[],
+  workspaceId: string,
 ): Promise<InboundThreadingColumns> {
   const ids = threadingIdsFromHeaderLines(headerLines);
   const domains = new Set(
@@ -111,7 +115,11 @@ export async function threadingColumnsFor(
 
   let inReplyToEmailId: string | null = null;
   try {
-    inReplyToEmailId = await findRepliedEmailId(replyCandidates(ids), domains);
+    inReplyToEmailId = await findRepliedEmailId(
+      replyCandidates(ids),
+      domains,
+      workspaceId,
+    );
   } catch (error) {
     logger.warn("Inbound reply link lookup failed", { sqlState: sqlStateOf(error) });
   }

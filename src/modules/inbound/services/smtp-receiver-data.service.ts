@@ -1,6 +1,10 @@
 import type { SMTPServerOptions } from "smtp-server";
 import { simpleParser } from "mailparser";
-import { storeInboundEmail } from "./smtp-receiver-store.service.ts";
+import {
+  storeInboundEmails,
+  type NewInboundEmail,
+} from "./smtp-receiver-store.service.ts";
+import { groupRecipientsByWorkspace } from "./recipient-workspaces.service.ts";
 import { normalizeEnvelopeRecipients } from "./envelope-recipients.ts";
 import { generateId } from "../../../utils/id.ts";
 import { resolveUnsubscribeRecipient } from "./smtp-receiver-handlers.service.ts";
@@ -266,6 +270,7 @@ export function receiverDataHandler({
                   rawMessage,
                   attachments,
                   typeof parsed.text === "string" ? parsed.text : null,
+                  normalizeEnvelopeRecipients(otherRecipients),
                 );
                 if (
                   dmarcResult.outcome === "stored" ||
@@ -301,85 +306,102 @@ export function receiverDataHandler({
                  */
                 const deliveredTo = normalizeEnvelopeRecipients(otherRecipients);
 
-                const id = generateId("inb");
-
                 /**
-                 * Threading ids (#192), validated, and the email of ours this
-                 * replies to, scoped to the envelope recipients' domains
-                 * (never the spoofable `To:` header).
+                 * One row per workspace the message was received for (#521),
+                 * each with only that workspace's recipients. The threading
+                 * ids (#192) are validated, and the email of ours the message
+                 * replies to is looked up per workspace, scoped to its
+                 * recipients' domains (never the spoofable `To:` header).
                  */
-                const threading = await threadingColumnsFor(
-                  parsed.headerLines,
-                  otherRecipients,
-                );
-
-                await storeInboundEmail({
-                  id,
-                  fromAddress: from,
-                  toAddress: to,
-                  envelopeRecipients: deliveredTo,
-                  subject: parsed.subject ?? null,
-                  html: typeof parsed.html === "string" ? parsed.html : null,
-                  textContent: parsed.text ?? null,
-                  /** The bytes as received, not a UTF-8 decoding of them (#493). */
-                  rawMessageBytes: rawBytes,
-                  ...threading,
-                });
-
-                /**
-                 * No subject or body: they are message content (#250). The
-                 * subject's length is enough to tell messages apart while
-                 * investigating.
-                 */
-                logger.info("Inbound email received and stored", {
-                  id,
-                  from: redactEmail(from),
-                  to: redactEmail(to),
-                  envelopeRecipients: deliveredTo.length,
-                  bytes: rawBytes.length,
-                });
-                logger.debug("Inbound email subject", {
-                  id,
-                  subjectLength: parsed.subject?.length ?? 0,
-                });
-
-                /**
-                 * Send the per-domain inbound notification (#106), fire-and-forget.
-                 * Sits after the feedback/bounce/DMARC early-returns, so ARF
-                 * reports, DSNs and DMARC reports never trigger it. NOT
-                 * awaited: a slow notification
-                 * (DNS/MX resolution) must never delay the SMTP ack below, which
-                 * would risk the upstream MTA timing out and redelivering.
-                 *
-                 * Domain resolution keys off the **envelope** RCPT TO (the
-                 * addresses actually validated + accepted in `onRcptTo`), not the
-                 * spoofable `To:` header, so BCC / list mail still notifies the
-                 * domain it was received for, and a forged header can't steer
-                 * the signing identity. `notifyInboundReceived` never throws; the
-                 * `.catch` is a redundant belt.
-                 */
-                if (config.inboundNotify.enabled) {
-                  void notifyInboundReceived(
-                    {
-                      inboundId: id,
-                      from,
-                      /** Without the unsubscribe addresses handled above (#249). */
-                      recipients: otherRecipients,
-                      subject: parsed.subject ?? null,
-                      text: parsed.text ?? null,
-                      /** For the automatic-mail check (#250). */
-                      headerLines: parsed.headerLines,
-                      returnPath:
-                        mailFrom && typeof mailFrom === "object" ? mailFrom.address : "",
-                      sizeBytes: rawBytes.length,
-                    },
-                    notifyDeps,
-                  ).catch((err) => {
-                    logger.error("Inbound notification dispatch failed", {
-                      id,
-                      error: loggableError(err),
-                    });
+                const rows: NewInboundEmail[] = [];
+                for (const [workspaceId, recipients] of await groupRecipientsByWorkspace(
+                  deliveredTo,
+                )) {
+                  rows.push({
+                    id: generateId("inb"),
+                    workspaceId,
+                    fromAddress: from,
+                    toAddress: to,
+                    envelopeRecipients: recipients,
+                    subject: parsed.subject ?? null,
+                    html: typeof parsed.html === "string" ? parsed.html : null,
+                    textContent: parsed.text ?? null,
+                    /** The bytes as received, not a UTF-8 decoding of them (#493). */
+                    rawMessageBytes: rawBytes,
+                    ...(await threadingColumnsFor(
+                      parsed.headerLines,
+                      recipients,
+                      workspaceId,
+                    )),
                   });
+                }
+
+                await storeInboundEmails(rows);
+
+                for (const {
+                  id,
+                  workspaceId,
+                  envelopeRecipients: recipients = [],
+                } of rows) {
+                  /**
+                   * No subject or body: they are message content (#250). The
+                   * subject's length is enough to tell messages apart while
+                   * investigating.
+                   */
+                  logger.info("Inbound email received and stored", {
+                    id,
+                    workspaceId,
+                    from: redactEmail(from),
+                    to: redactEmail(to),
+                    envelopeRecipients: recipients.length,
+                    bytes: rawBytes.length,
+                  });
+                  logger.debug("Inbound email subject", {
+                    id,
+                    subjectLength: parsed.subject?.length ?? 0,
+                  });
+
+                  /**
+                   * Send the per-domain inbound notification (#106), fire-and-forget,
+                   * for each stored row, so a notification links to the copy of its
+                   * own workspace. Sits after the feedback/bounce/DMARC
+                   * early-returns, so ARF reports, DSNs and DMARC reports never
+                   * trigger it. NOT awaited: a slow notification (DNS/MX
+                   * resolution) must never delay the SMTP ack below, which would
+                   * risk the upstream MTA timing out and redelivering.
+                   *
+                   * Domain resolution keys off the **envelope** RCPT TO (the
+                   * addresses actually validated + accepted in `onRcptTo`), not the
+                   * spoofable `To:` header, so BCC / list mail still notifies the
+                   * domain it was received for, and a forged header can't steer
+                   * the signing identity. `notifyInboundReceived` never throws; the
+                   * `.catch` is a redundant belt.
+                   */
+                  if (config.inboundNotify.enabled) {
+                    void notifyInboundReceived(
+                      {
+                        inboundId: id,
+                        from,
+                        /** Without the unsubscribe addresses handled above (#249). */
+                        recipients,
+                        subject: parsed.subject ?? null,
+                        text: parsed.text ?? null,
+                        /** For the automatic-mail check (#250). */
+                        headerLines: parsed.headerLines,
+                        returnPath:
+                          mailFrom && typeof mailFrom === "object"
+                            ? mailFrom.address
+                            : "",
+                        sizeBytes: rawBytes.length,
+                      },
+                      notifyDeps,
+                    ).catch((err) => {
+                      logger.error("Inbound notification dispatch failed", {
+                        id,
+                        error: loggableError(err),
+                      });
+                    });
+                  }
                 }
 
                 done();

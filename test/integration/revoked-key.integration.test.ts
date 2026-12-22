@@ -71,9 +71,9 @@ describe("webhook dispatch skips revoked keys", () => {
 
     await revoke(revoked.id);
 
-    expect(await enqueuedFor("email.received", { adminOnly: true })).toEqual([
-      activeHook,
-    ]);
+    expect(
+      await enqueuedFor("email.received", { adminOnly: true, workspaceId: "ws_default" }),
+    ).toEqual([activeHook]);
   });
 });
 

@@ -81,6 +81,8 @@ export async function truncateAll(): Promise<void> {
       tlsrpt_destination_sends,
       tlsrpt_results,
       tlsrpt_reports,
+      dmarc_records,
+      dmarc_reports,
       audit_events,
       user_devices,
       user_recovery_codes,

@@ -13,6 +13,7 @@ import type {
   SetApiKeyAdminResult,
   UpdateApiKeyInput,
 } from "../types/api-key.types.ts";
+import { DEFAULT_WORKSPACE_ID } from "../../workspaces/types/workspace.types.ts";
 
 /** Roles whose keys may be admin keys (#219). */
 const ADMIN_ROLES = ["admin", "owner"];
@@ -32,10 +33,16 @@ function managesAllKeys(actor: KeyActor): boolean {
  * owner, or when there is no actor (REST management plane, admin keys
  * only). A key a member does not own then matches no row, exactly like a
  * key that does not exist, so its existence never leaks.
+ *
+ * `workspaceId` (#521) limits it to one workspace's keys: the REST API
+ * passes the calling key's, since an admin key is admin of its own
+ * workspace only. The dashboard passes none until it is scoped (#522).
  */
-function keyScope(actor: KeyActor | undefined): SQL | undefined {
-  if (!actor || managesAllKeys(actor)) return undefined;
-  return eq(apiKeys.createdByUserId, actor.id);
+function keyScope(actor: KeyActor | undefined, workspaceId?: string): SQL | undefined {
+  return and(
+    workspaceId === undefined ? undefined : eq(apiKeys.workspaceId, workspaceId),
+    !actor || managesAllKeys(actor) ? undefined : eq(apiKeys.createdByUserId, actor.id),
+  );
 }
 
 /**
@@ -101,6 +108,8 @@ export async function createApiKey(
     keyPrefix: prefix,
     allowedSenders: normaliseAllowedSenders(input.allowedSenders),
     createdByUserId,
+    /** Omitted: the default workspace, until the dashboard is scoped (#522). */
+    workspaceId: input.workspaceId ?? DEFAULT_WORKSPACE_ID,
   };
 
   let apiKey: ApiKey | undefined;
@@ -175,6 +184,7 @@ export async function findDashboardKeyFor(actor: KeyActor): Promise<ApiKey | und
  * @param id - The API key ID to update
  * @param input - Fields to change (all optional)
  * @param actor - The signed-in dashboard account, if any
+ * @param workspaceId - Only a key of this workspace (#521)
  * @returns The updated row, or undefined if no key with that ID exists
  *          (or the actor may not see it)
  */
@@ -182,6 +192,7 @@ export async function updateApiKey(
   id: string,
   input: UpdateApiKeyInput,
   actor?: KeyActor,
+  workspaceId?: string,
 ): Promise<ApiKey | undefined> {
   const set: Partial<typeof apiKeys.$inferInsert> = {};
   if (input.name !== undefined) set.name = input.name;
@@ -194,7 +205,7 @@ export async function updateApiKey(
     const [current] = await db
       .select()
       .from(apiKeys)
-      .where(and(eq(apiKeys.id, id), keyScope(actor)));
+      .where(and(eq(apiKeys.id, id), keyScope(actor, workspaceId)));
     return current;
   }
 
@@ -203,7 +214,7 @@ export async function updateApiKey(
   const [apiKey] = await db
     .update(apiKeys)
     .set(set)
-    .where(and(eq(apiKeys.id, id), keyScope(actor)))
+    .where(and(eq(apiKeys.id, id), keyScope(actor, workspaceId)))
     .returning();
 
   if (!apiKey) {
@@ -222,12 +233,16 @@ export async function updateApiKey(
  * serializer strips keyHash from the response so no secrets are leaked.
  *
  * @param actor - The signed-in dashboard account, if any
+ * @param workspaceId - Only this workspace's keys (#521)
  * @returns Array of API key rows
  */
-export async function listApiKeys(actor?: KeyActor): Promise<ApiKey[]> {
+export async function listApiKeys(
+  actor?: KeyActor,
+  workspaceId?: string,
+): Promise<ApiKey[]> {
   logger.debug("Listing API keys", { actorId: actor?.id });
 
-  const keys = await db.select().from(apiKeys).where(keyScope(actor));
+  const keys = await db.select().from(apiKeys).where(keyScope(actor, workspaceId));
 
   logger.debug("API keys listed", { count: keys.length });
 
@@ -246,12 +261,14 @@ export async function listApiKeys(actor?: KeyActor): Promise<ApiKey[]> {
  *
  * @param id - The API key ID to revoke (e.g. "key_a1b2c3...")
  * @param actor - The signed-in dashboard account, if any
+ * @param workspaceId - Only a key of this workspace (#521)
  * @returns The updated API key row, or undefined if not found (or the
  *          actor may not see it)
  */
 export async function revokeApiKey(
   id: string,
   actor?: KeyActor,
+  workspaceId?: string,
 ): Promise<ApiKey | undefined> {
   logger.info("Revoking API key", { id, actorId: actor?.id });
 
@@ -261,7 +278,7 @@ export async function revokeApiKey(
       isActive: false,
       disabledReason: sql`COALESCE(${apiKeys.disabledReason}, 'revoked')`,
     })
-    .where(and(eq(apiKeys.id, id), keyScope(actor)))
+    .where(and(eq(apiKeys.id, id), keyScope(actor, workspaceId)))
     .returning();
 
   if (!apiKey) {

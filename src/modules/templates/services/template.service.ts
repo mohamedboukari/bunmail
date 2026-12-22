@@ -11,6 +11,7 @@ import type {
   TemplateChangeResult,
   UpdateTemplateInput,
 } from "../types/template.types.ts";
+import { keyWorkspace } from "../../workspaces/services/key-workspace.service.ts";
 
 /** Largest rendered html or text body (same cap as an inline send body). */
 export const MAX_RENDERED_BODY_LENGTH = 5 * 1024 * 1024;
@@ -96,6 +97,7 @@ export async function createTemplate(
     .values({
       id,
       apiKeyId,
+      workspaceId: keyWorkspace(apiKeyId),
       name: input.name,
       subject: input.subject,
       html: input.html ?? null,

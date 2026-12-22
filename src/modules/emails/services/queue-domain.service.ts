@@ -6,7 +6,7 @@ import { loggableError } from "../../../utils/db-error.ts";
 import { decryptSecret, isEncryptedSecret } from "../../../utils/crypto.ts";
 import { config } from "../../../config.ts";
 import { domainNameIs } from "../../domains/services/domain.service.ts";
-import { keyWorkspace } from "./sender-domain.service.ts";
+import { keyWorkspace } from "../../workspaces/services/key-workspace.service.ts";
 
 /**
  * Subset of the `domains` row used by the queue's DKIM + unsubscribe

@@ -22,9 +22,9 @@ import {
  * state, the check time and result and the next check, and enqueues the
  * webhook event of a flip or a recovery through the outbox (#184): the
  * state change and its event commit together or not at all. Both events go
- * to admin keys' webhooks only (`{ adminOnly: true }`): a domain has no
- * owning API key and managing domains is admin-only (#130), like
- * `email.received`.
+ * to the webhooks of the domain's workspace's admin keys only (#521): a
+ * domain has no owning API key and managing domains is admin-only (#130),
+ * like `email.received`.
  */
 
 /** A stored check: the updated row and what changed. */
@@ -85,14 +85,14 @@ export async function applyDomainCheck(
           failedChecks: transition.failedChecks,
           checkedAt: result.checkedAt,
         },
-        { adminOnly: true },
+        { adminOnly: true, workspaceId: row.workspaceId },
       );
     } else if (transition.event === "verified") {
       await enqueueEvent(
         tx,
         "domain.verified",
         { domainId, domain: row.name, checkedAt: result.checkedAt },
-        { adminOnly: true },
+        { adminOnly: true, workspaceId: row.workspaceId },
       );
     }
     return { domain: updated, transition };
