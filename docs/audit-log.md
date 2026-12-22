@@ -15,7 +15,7 @@ Every event is either a **workspace** event or an **instance** event, decided by
 
 - **The workspace is recorded, not guessed.** `workspaceId` is a required field of a workspace event, so an action that forgets it does not compile. It is the calling key's workspace over REST and the session's current one on the dashboard. Passed with an instance action, it is not stored.
 - **One rule for every view.** The page, its actor filter and the CSV export all go through the same `AuditViewer` (`auditViewerOf(auth)`: the workspace, and whether instance events are included), applied in the query.
-- **Events from before the upgrade** name no workspace, and the append-only log is not rewritten, so only the owner sees them.
+- **Events from before the upgrade** were filed once by migration `0052`: under the workspace of the API key that acted, else under the default one. Instance events still name none.
 - **Admins no longer see sign-ins and account changes.** An account can belong to several workspaces, so where it signed in from is not one workspace's business.
 
 ## Module layout
@@ -52,7 +52,7 @@ Indexes: `(occurred_at DESC, id DESC)` (the page and the purge), `(action, occur
 
 **No foreign keys to users, keys or domains** (only `workspace_id` references `workspaces`, #514). Actor and target are snapshots: deleting a user, an API key or a domain never deletes, blocks or rewrites its history. A label left out by the caller is read from the live row in the same `INSERT` (users: email, API keys: name, domains: name); a deleted row's label is passed explicitly (a removed account keeps its email in `target_label`).
 
-**Append-only.** The application inserts and, for retention only, deletes. Migration `0028` adds a statement-level trigger, `audit_events_no_update`, that raises `audit_events is append-only: UPDATE is not allowed` (SQLSTATE `42501`) on any `UPDATE` of the table, from any connection: a bug or an injected query through the application cannot rewrite an entry. `DELETE` stays allowed for the retention purge. A database superuser (or the table owner, who can drop the trigger) can still alter or delete rows; nothing is shipped off the host.
+**Append-only.** The application inserts and, for retention only, deletes. Migration `0028` adds a statement-level trigger, `audit_events_no_update`, that raises `audit_events is append-only: UPDATE is not allowed` (SQLSTATE `42501`) on any `UPDATE` of the table, from any connection: a bug or an injected query through the application cannot rewrite an entry. One migration did, once: `0052` (#528) switches the trigger off to fill in `workspace_id`, and no other column, on past events, and back on in the same transaction, with the table locked against other writes. `DELETE` stays allowed for the retention purge. A database superuser (or the table owner, who can drop the trigger) can still alter or delete rows; nothing is shipped off the host.
 
 ## Writing events
 
@@ -144,5 +144,5 @@ Not recorded (yet): SMTP submission AUTH failures and REST requests with an inva
 
 - `test/integration/audit-log.integration.test.ts`: labels resolved from the live rows and kept after a delete; IP, user agent and metadata cleaning; an unknown account stored without id or label; a transaction rollback dropping the record with the change; a record refused by the database rolling an account deactivation back; a best-effort failure logged and swallowed; the `UPDATE` trigger (ORM and raw SQL) with `DELETE` still working; retention boundaries across batches and the purge recording itself; a login flood writing `max + 1` rows per address; the page (admins and the owner, a member's 403, the sidebar link, the filters, escaping, paging).
 - `test/integration/audit-events.integration.test.ts`: every wired action, table-driven through the real dashboard and REST plugins (or the service for `boot` and `reset-owner`), with its actor, target, outcome, metadata, IP and user agent; and a sweep proving no password, session token, API key, webhook secret or URL path, invitation or reset token, or TOTP code ever lands in a row.
-- `test/integration/audit-log-workspaces.integration.test.ts` (#528): what the owner and each workspace's admin see on the page, in the actor filter and in the CSV export; a filter that names another workspace's actor finds nothing; the workspace stored by REST and dashboard actions, and none for instance actions.
+- `test/integration/audit-log-workspaces.integration.test.ts` (#528): what the owner and each workspace's admin see on the page, in the actor filter and in the CSV export; a filter that names another workspace's actor finds nothing; the workspace stored by REST and dashboard actions, and none for instance actions; migration `0052` on past events, with the log append-only again afterwards.
 - `test/unit/audit-log.test.ts` (retention bounds, the action list) and `test/unit/login-rate-limit.test.ts` (`shouldAuditLockout`).

@@ -97,6 +97,10 @@ The column defaults were temporary: no insert path had to change in part 1.
 - Adds the index `(workspace_id, occurred_at DESC, id DESC)` on `audit_events`.
 - **Rolling back to 0.14.0 or earlier needs the defaults restored first:** the inserts of those versions name no workspace, so PostgreSQL would refuse them.
 
+## Migration `0052` (#528)
+
+Files the workspace events recorded before #528 under the workspace of the API key that acted, else under the default one, so admins keep their history. The audit log's append-only trigger is off for that one update only, in one transaction. Running it twice changes nothing.
+
 ## Decisions (#508)
 
 - `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.

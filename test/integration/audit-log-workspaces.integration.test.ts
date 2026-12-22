@@ -9,15 +9,22 @@
  * - The page, its actor filter and the CSV export agree.
  * - An action is stored with the workspace of the key or session that did
  *   it, whichever plane it came through.
+ * - Migration `0052` files the past workspace events, changes nothing else
+ *   and leaves the log append-only.
  */
 import { describe, test, expect, beforeEach } from "bun:test";
+import { join } from "path";
 import { Elysia } from "elysia";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
 import { exportBudgetMap, resetExportSlots } from "../../src/pages/lib/export-limiter.ts";
 import { apiPlugins } from "../../src/modules/api-plugins.ts";
 import { auditEvents } from "../../src/modules/audit/models/audit-event.schema.ts";
 import { recordAuditEvent } from "../../src/modules/audit/services/audit.service.ts";
+import {
+  AUDIT_ACTIONS,
+  isWorkspaceAuditAction,
+} from "../../src/modules/audit/types/audit.types.ts";
 import { truncateAll, seed, db } from "./_helpers.ts";
 
 const dashboard = new Elysia().use(pagesPlugin);
@@ -186,5 +193,66 @@ describe("the workspace stored with an event (#528)", () => {
     expect(await stored("auth.logout")).toEqual([
       { workspaceId: null, actorId: memberId },
     ]);
+  });
+});
+
+describe("migration 0052: past events (#528)", () => {
+  /** Runs the migration file the way the runner does: one transaction, split at breakpoints. */
+  async function runMigration(): Promise<void> {
+    const file = join(import.meta.dir, "../../drizzle/0052_audit_workspace_backfill.sql");
+    const statements = (await Bun.file(file).text()).split("--> statement-breakpoint");
+    await db.transaction(async (tx) => {
+      for (const statement of statements) await tx.execute(sql.raw(statement));
+    });
+  }
+
+  /** Every event, whole, by id. */
+  function allRows() {
+    return db.select().from(auditEvents).orderBy(auditEvents.id);
+  }
+
+  test("files workspace events, by the acting key or the default; twice is once", async () => {
+    const past = (id: string, action: string, actorType: string, actorId: string) => ({
+      id,
+      action,
+      actorType,
+      actorId,
+      outcome: "success",
+    });
+    await db
+      .insert(auditEvents)
+      .values([
+        ...AUDIT_ACTIONS.map((action, i) => past(`aud_${i}`, action, "user", memberId)),
+        past("aud_key_a", "domain.created", "api_key", keys.a.id),
+        past("aud_key_b", "domain.created", "api_key", keys.b.id),
+        past("aud_key_gone", "domain.created", "api_key", "key_deleted"),
+      ]);
+    /** Already filed: never moved. */
+    await db
+      .insert(auditEvents)
+      .values({ ...past("aud_filed", "domain.created", "user", "u"), workspaceId: WS_B });
+    const before = await allRows();
+
+    await runMigration();
+    await runMigration();
+
+    const expected: Record<string, string> = { aud_key_b: WS_B, aud_filed: WS_B };
+    const inWorkspace = new Set<string>(AUDIT_ACTIONS.filter(isWorkspaceAuditAction));
+    for (const row of before) {
+      row.workspaceId = inWorkspace.has(row.action) ? (expected[row.id] ?? WS_A) : null;
+    }
+    /** Everything but the workspace is exactly as recorded. */
+    expect(await allRows()).toEqual(before);
+  });
+
+  test("the log is append-only again afterwards", async () => {
+    await seedEvents();
+    await runMigration();
+    const rewrite = db.update(auditEvents).set({ outcome: "failure" });
+    const error: unknown = await rewrite.then(
+      () => undefined,
+      (e: unknown) => (e instanceof Error ? (e.cause ?? e) : e),
+    );
+    expect(error).toMatchObject({ errno: "42501" });
   });
 });
