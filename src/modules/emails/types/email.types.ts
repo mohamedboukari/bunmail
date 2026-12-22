@@ -192,7 +192,7 @@ export interface ListEmailsFilters {
   /**
    * Filter by the sending API key (#137). Dashboard-only: the public
    * `listEmails` is already scoped to the calling key, so this is applied
-   * by the unscoped `listAllEmails` path the dashboard uses.
+   * by the unscoped `listWorkspaceEmails` path the dashboard uses.
    */
   apiKeyId?: string;
 

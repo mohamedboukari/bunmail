@@ -496,6 +496,7 @@ describe("the job with the real store", () => {
     const key = await seed.apiKey();
     await db.insert(suppressions).values({
       id: generateId("sup"),
+      workspaceId: "ws_default",
       apiKeyId: key.id,
       email: "tls-reports@example.net",
       reason: "manual",
@@ -620,12 +621,14 @@ describe("suppression check for BunMail's own mail", () => {
     await db.insert(suppressions).values([
       {
         id: generateId("sup"),
+        workspaceId: "ws_default",
         apiKeyId: key.id,
         email: "gone@example.org",
         reason: "bounce",
       },
       {
         id: generateId("sup"),
+        workspaceId: "ws_default",
         apiKeyId: key.id,
         email: "soft@example.org",
         reason: "bounce",

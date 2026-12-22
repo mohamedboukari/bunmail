@@ -282,6 +282,7 @@ describe("abuse reports", () => {
     ],
   ])("%s on file becomes a permanent complaint", async (_name, existing) => {
     await db.insert(suppressions).values({
+      workspaceId: "ws_default",
       id: `sup_${crypto.randomUUID().slice(0, 20)}`,
       apiKeyId,
       email: RECIPIENT,
@@ -300,6 +301,7 @@ describe("abuse reports", () => {
 
   test("a permanent complaint on file is left as it is, nothing fired", async () => {
     await db.insert(suppressions).values({
+      workspaceId: "ws_default",
       id: "sup_existing_complaint",
       apiKeyId,
       email: RECIPIENT,
@@ -458,6 +460,7 @@ describe("late bounces never weaken a permanent suppression", () => {
   ): Promise<string> {
     const id = `sup_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
     await db.insert(suppressions).values({
+      workspaceId: "ws_default",
       id,
       apiKeyId,
       email: RECIPIENT,

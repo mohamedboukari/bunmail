@@ -113,8 +113,8 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  *
  * Roles (#222): the session guard puts the signed-in account on `auth`,
  * and every protected route carries a role check from `guards.tsx` as its
- * own `beforeHandle`: `memberGuard` (any signed-in account), `adminGuard`
- * or `ownerGuard`. A new route needs one of them and an entry in the
+ * own `beforeHandle`: `memberGuard` (any signed-in account), `adminGuard`,
+ * `accountsGuard` or `ownerGuard`. A new route needs one of them and an entry in the
  * route table of `dashboard-route-access.integration.test.ts`.
  *
  * Layout (#291): the routes live in one functional plugin per area under

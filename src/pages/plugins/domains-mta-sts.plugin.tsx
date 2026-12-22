@@ -30,9 +30,13 @@ export function domainMtaStsPages(app: GuardedDashboard) {
       .post(
         "/domains/:id/mta-sts",
         async ({ params, body, set, auth, request, server }) => {
-          const updated = await domainService.updateDomainSettings(params.id, {
-            mtaStsMode: body.mode,
-          });
+          const updated = await domainService.updateDomainSettings(
+            params.id,
+            auth.workspaceId,
+            {
+              mtaStsMode: body.mode,
+            },
+          );
           set.status = 302;
           if (!updated) {
             set.headers["location"] = flashUrl("/dashboard/domains", "domain_not_found");

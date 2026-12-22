@@ -32,7 +32,7 @@ export const suppressionsPlugin = new Elysia({
 
   .post(
     "/",
-    async ({ body, apiKeyId, apiKeyName, request, server }) => {
+    async ({ body, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       logger.info("POST /api/v1/suppressions", {
         apiKeyId,
         email: redactEmail(body.email),
@@ -52,7 +52,7 @@ export const suppressionsPlugin = new Elysia({
         expiresAt,
       });
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "suppression.created",
         target: { type: "suppression", id: row.id, label: row.email },
         metadata: { reason: row.reason },
@@ -135,7 +135,7 @@ export const suppressionsPlugin = new Elysia({
 
   .delete(
     "/:id",
-    async ({ params, apiKeyId, apiKeyName, set, request, server }) => {
+    async ({ params, apiKeyId, apiKeyName, apiKeyWorkspaceId, set, request, server }) => {
       logger.info("DELETE /api/v1/suppressions/:id", { apiKeyId, id: params.id });
 
       const row = await suppressionService.deleteSuppression(params.id, apiKeyId);
@@ -144,7 +144,7 @@ export const suppressionsPlugin = new Elysia({
         return { success: false, error: "Suppression not found" };
       }
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "suppression.deleted",
         target: { type: "suppression", id: row.id, label: row.email },
       });

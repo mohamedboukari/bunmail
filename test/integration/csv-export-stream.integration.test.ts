@@ -235,7 +235,14 @@ describe("CSV export response (#430)", () => {
         source,
         filters: [],
         auth: {
-          user: { id: ids.admin, email: "admin@example.com", role: "admin" },
+          workspaceId: "ws_default",
+          user: {
+            id: ids.admin,
+            email: "admin@example.com",
+            role: "admin",
+            highestRole: "admin",
+            isInstanceOwner: false,
+          },
           session: { id: "ses_x", assurance: "password" },
         },
         request: new Request("http://localhost/dashboard/emails/export.csv"),

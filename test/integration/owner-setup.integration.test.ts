@@ -11,6 +11,7 @@ import { join } from "path";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, seed, sessions, truncateAll } from "./_helpers.ts";
 import { users } from "../../src/modules/users/models/user.schema.ts";
+import { workspaceMembers } from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { userCredentials } from "../../src/modules/users/models/user-credential.schema.ts";
 import { userTokens } from "../../src/modules/users/models/user-token.schema.ts";
 import {
@@ -31,12 +32,13 @@ beforeEach(async () => {
   await truncateAll();
 });
 
-/** Every owner row. */
+/** Every owner of the instance, with its role in the default workspace. */
 function owners(): Promise<Array<{ id: string; email: string; role: string }>> {
   return db
-    .select({ id: users.id, email: users.email, role: users.role })
+    .select({ id: users.id, email: users.email, role: workspaceMembers.role })
     .from(users)
-    .where(eq(users.role, "owner"));
+    .innerJoin(workspaceMembers, eq(workspaceMembers.userId, users.id))
+    .where(eq(users.isInstanceOwner, true));
 }
 
 /** Live `owner_setup` tokens (unspent, unrevoked, unexpired by the DB clock). */
@@ -205,11 +207,7 @@ describe("restart before setup", () => {
 
   test("a pending owner never takes an email another account holds", async () => {
     await freshOwnerToken();
-    await db.insert(users).values({
-      id: generateId("usr"),
-      email: "member@example.com",
-      role: "member",
-    });
+    await seed.user({ email: "member@example.com" });
 
     expect((await bootstrapOwner("member@example.com")).kind).toBe("email-taken");
     expect((await owners())[0]?.email).toBe(OWNER_EMAIL);
@@ -382,7 +380,7 @@ describe("expiry, single use, disabled owner", () => {
     await db
       .update(users)
       .set({ disabledAt: sql`now()` })
-      .where(eq(users.role, "owner"));
+      .where(eq(users.isInstanceOwner, true));
 
     expect(await findLiveOwnerSetup(token)).toBeNull();
     expect(await completeOwnerSetup(token, PASSWORD)).toBeNull();
@@ -404,7 +402,7 @@ describe("expiry, single use, disabled owner", () => {
       await db
         .update(users)
         .set({ disabledAt: sql`now()` })
-        .where(eq(users.role, "owner"));
+        .where(eq(users.isInstanceOwner, true));
 
       lock.release();
       await lock.done;
@@ -452,17 +450,14 @@ describe("after setup", () => {
   });
 
   test("no owner and a member holding the email: email-taken, no promotion", async () => {
-    await db.insert(users).values({
-      id: generateId("usr"),
-      email: OWNER_EMAIL,
-      role: "member",
-    });
+    await seed.user({ email: OWNER_EMAIL });
 
     expect((await bootstrapOwner(OWNER_EMAIL)).kind).toBe("email-taken");
     expect(await owners()).toHaveLength(0);
     const [member] = await db
-      .select({ role: users.role })
-      .from(users)
+      .select({ role: workspaceMembers.role })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(users.id, workspaceMembers.userId))
       .where(eq(users.email, OWNER_EMAIL));
     expect(member?.role).toBe("member");
     expect(await tokenCount()).toBe(0);

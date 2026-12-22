@@ -12,7 +12,7 @@ Revoking a key (`DELETE /api/v1/api-keys/:id`) only disables it, so its suppress
 
 ### Shared hard suppressions (`SUPPRESSIONS_SHARED_HARD`, #250)
 
-Every key sends from the same IP and signs with DKIM domains on the same server, so one key mailing a bad list damages delivery for all of them. With `SUPPRESSIONS_SHARED_HARD=true` (default `false`, strictly `true` or `false`) the send gate also refuses an address that **any** key holds one of these for:
+Every key sends from the same IP and signs with DKIM domains on the same server, so one key mailing a bad list damages delivery for all of them. With `SUPPRESSIONS_SHARED_HARD=true` (default `false`, strictly `true` or `false`) the send gate also refuses an address that **any** key holds one of these for: It is shared across workspaces too (#521), since they all send from that IP.
 
 - a permanent hard bounce written by the bounce paths (`reason = 'bounce'`, `bounce_type = 'hard'`, `expires_at IS NULL`: the inline 5xx, or a DSN);
 - a permanent complaint from a **verified** feedback-loop report (`reason = 'complaint'`, `complaint_verified = true`, `expires_at IS NULL`): the report came from one of the operator's `FEEDBACK_LOOP_SENDERS` and carried a passing DKIM signature of one of `FEEDBACK_LOOP_DOMAINS` aligned with its `From` (see [feedback-loops.md](feedback-loops.md#3-optional-list-the-providers-feedback-loop-signers-and-senders-feedback_loop_domains-feedback_loop_senders)).
@@ -33,7 +33,7 @@ src/modules/suppressions/
 ├── errors.ts                       ← SuppressedRecipientError (422 RECIPIENT_SUPPRESSED)
 ├── services/
 │   ├── suppression.service.ts      ← Send gate (isSuppressed), CRUD, addFromBounce / addFromUnsubscribe / addFromComplaint
-│   ├── suppression-unscoped.service.ts ← Dashboard-only reads and deletes across every key (#89)
+│   ├── suppression-workspace.service.ts ← Dashboard-only reads and deletes across the workspace's keys (#89, #527)
 │   ├── unsubscribe-token.ts        ← Per-recipient unsubscribe token: HMAC mint, parse, verify (#249)
 │   └── unsubscribe.service.ts      ← Verify a token against its email, suppress, fire email.unsubscribed (#249)
 ├── dtos/
@@ -73,7 +73,7 @@ The DB column is plain `text` for forward compatibility: a finer split (e.g. `bo
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `varchar(36)` PK | `sup_<24 hex>` |
-| `workspace_id` | `varchar(36)` | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| `workspace_id` | `varchar(36)` | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | `api_key_id` | `varchar(36)` FK → `api_keys(id)` | `ON DELETE CASCADE` |
 | `email` | `varchar(255)` | Stored lower-case, trimmed |
 | `reason` | `text` | One of `bounce | complaint | manual | unsubscribe` (validated at API boundary) |
@@ -112,16 +112,16 @@ The API surface is per-key, but auto-suppressions are filed under whichever key 
 
 The page renders the owning key's name + truncated id beside each row so the operator can see which key trapped the recipient. The `/dashboard/send` page now has an explicit "Sending as" key picker so future auto-suppressions get filed under a key the operator chose, not whichever happened to be first in the list.
 
-Underneath these are two new service methods that mirror the unscoped pattern used elsewhere in the codebase:
+Underneath these are two new service methods that mirror the workspace-wide pattern used elsewhere in the codebase:
 
 ```ts
 import {
-  listAllSuppressions,
-  deleteSuppressionByIdUnscoped,
-} from "src/modules/suppressions/services/suppression-unscoped.service.ts";
+  listWorkspaceSuppressions,
+  deleteWorkspaceSuppression,
+} from "src/modules/suppressions/services/suppression-workspace.service.ts";
 ```
 
-Both ignore `apiKeyId` and trust the dashboard session for authorisation, the same way the unscoped emails/domains/etc. variants do.
+Both reach every API key **of one workspace**: `workspaceId` is required (#527), the dashboard passes the session's (`auth.workspaceId`), and another workspace's suppression reads as missing.
 
 ## Behaviour at `POST /api/v1/emails/send`
 

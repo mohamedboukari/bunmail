@@ -57,6 +57,7 @@ beforeEach(async () => {
 
   inboundId = generateId("inb");
   await db.insert(inboundEmails).values({
+    workspaceId: "ws_default",
     id: inboundId,
     fromAddress: "sender@example.org",
     toAddress: "support@example.com",

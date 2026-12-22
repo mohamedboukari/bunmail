@@ -302,7 +302,11 @@ describe("DKIM selector on create (#250)", () => {
   test("the service refuses a bad selector too (the dashboard path)", async () => {
     let caught: unknown;
     try {
-      await createDomain({ name: "acme.io", dkimSelector: "Not Valid" });
+      await createDomain({
+        workspaceId: "ws_default",
+        name: "acme.io",
+        dkimSelector: "Not Valid",
+      });
     } catch (error) {
       caught = error;
     }
@@ -536,7 +540,7 @@ describe("the publish check (#250)", () => {
   test("a pending key that does not decrypt cannot be completed", async () => {
     const created = await call("POST", "", { name: "acme.io" });
     const id = created.data!.id;
-    const started = await startDkimRotation(id, systemAudit);
+    const started = await startDkimRotation(id, "ws_default", systemAudit);
     await db
       .update(domains)
       .set({
@@ -553,7 +557,7 @@ describe("the publish check (#250)", () => {
 
     let caught: unknown;
     try {
-      await completeDkimRotation(id, systemAudit);
+      await completeDkimRotation(id, "ws_default", systemAudit);
     } catch (error) {
       caught = error;
     }
@@ -663,7 +667,7 @@ describe("DKIM rotation from the dashboard (#250)", () => {
     expect(start.status).toBe(403);
     expect((await row(id)).dkimPendingSelector).toBeNull();
 
-    await startDkimRotation(id, systemAudit);
+    await startDkimRotation(id, "ws_default", systemAudit);
     const pending = await row(id);
     publish(
       `${pending.dkimPendingSelector}._domainkey.acme.io`,

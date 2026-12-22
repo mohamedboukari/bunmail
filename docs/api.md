@@ -19,7 +19,7 @@ Authorization: Bearer bm_live_<your-api-key>
 
 API keys are managed via the `/api/v1/api-keys` endpoints. The first key is created using the seed script (`bun run src/db/seed.ts`).
 
-Changes made through the API (API keys created, updated or revoked; domains added, updated, verified or deleted, and DKIM key rotations started, completed or cancelled; webhooks created or deleted; suppressions added or removed) are recorded in the audit log (#221) with the calling key as the actor, its name, the client IP and the user agent. Admins and the owner read it on the dashboard; see [docs/audit-log.md](audit-log.md).
+Changes made through the API (API keys created, updated or revoked; domains added, updated, verified or deleted, and DKIM key rotations started, completed or cancelled; webhooks created or deleted; suppressions added or removed) are recorded in the audit log (#221) with the calling key as the actor, its name, the client IP and the user agent. The event belongs to the calling key's workspace (#528). That workspace's admins and the owner read it on the dashboard; see [docs/audit-log.md](audit-log.md).
 
 > **Sending over SMTP instead of REST?** Besides this HTTP API, BunMail can run an SMTP **submission** server (#120) so apps that only speak SMTP send *through* BunMail: the same `bm_live_…` key is used as the SMTP password. It has no REST endpoints of its own; see [docs/smtp-submission.md](smtp-submission.md).
 
@@ -781,7 +781,7 @@ Register a new webhook endpoint.
 
 Allowed events: `email.queued`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.received`, `email.unsubscribed` (#249), `email.opened`, `email.clicked` (#187), `domain.verification_failed`, `domain.verified` (#250)
 
-Events are delivered only for the requesting key's own emails. `email.received` (inbound mail) and the domain events are admin-only: a restricted key subscribing to one gets `403` with `code: "INBOUND_EVENTS_REQUIRE_ADMIN"`.
+Events are delivered only for the requesting key's own emails. `email.received` (inbound mail) and the domain events are admin-only, and reach only admin keys of the workspace that received the mail or owns the domain (#521): a restricted key subscribing to one gets `403` with `code: "INBOUND_EVENTS_REQUIRE_ADMIN"`.
 
 A key may have at most `WEBHOOKS_MAX_PER_API_KEY` webhooks (default 10, #258). One more gets `422` with `code: "WEBHOOK_LIMIT_REACHED"`; webhooks that already exceed the cap are kept.
 
@@ -824,6 +824,8 @@ At most 5 replays per delivery per hour (#258): one more gets `429` with a `Retr
 ### Inbound
 
 All inbound endpoints are prefixed with `/api/v1/inbound`.
+
+**Workspaces (#521).** A key sees and changes only its own workspace's received mail: another workspace's email is `404`, its id as `after` is `CURSOR_NOT_FOUND`, and the bulk and empty-trash routes skip it. Mail belongs to the workspace that owns the recipient's domain; a message sent to two workspaces is a separate email in each, listing only that workspace's `envelopeRecipients`.
 
 #### `GET /api/v1/inbound`
 
@@ -928,7 +930,7 @@ Permanently delete every trashed inbound email. Returns `{ "success": true, "del
 
 DMARC aggregate (`rua`) reports parsed from inbound XML attachments. See [docs/dmarc-reports.md](dmarc-reports.md) for the ingest pipeline.
 
-> **Admin-only.** Reports cover every registered domain (sending IPs, volumes, authentication results), so a restricted key gets `403 ADMIN_REQUIRED`, like `/api/v1/domains` and `/api/v1/inbound`.
+> **Admin-only.** Reports cover whole domains (sending IPs, volumes, authentication results), so a restricted key gets `403 ADMIN_REQUIRED`, like `/api/v1/domains` and `/api/v1/inbound`. An admin key sees its own workspace's reports only (#521); another's is `404`.
 
 #### `GET /api/v1/dmarc-reports`
 
@@ -977,7 +979,7 @@ The response includes `allowedSenders`, and `createdByUserId` (the calling key's
 
 #### `GET /api/v1/api-keys`
 
-List all API keys (active and revoked). Key hashes are never exposed.
+List the API keys of the calling key's workspace (active and revoked). Key hashes are never exposed. An admin key is admin of its own workspace only (#521): `PATCH` and `DELETE` on another workspace's key are `404`, and a created key belongs to the caller's workspace.
 
 ---
 

@@ -4,7 +4,7 @@ import { getLogContext, runWithLogContext } from "../../utils/log-context.ts";
 import { loggableError } from "../../utils/db-error.ts";
 import { recordAuditEvent } from "../../modules/audit/services/audit.service.ts";
 import type {
-  AuditContext,
+  WorkspaceAuditContext,
   AuditOutcome,
 } from "../../modules/audit/types/audit.types.ts";
 import type {
@@ -107,7 +107,7 @@ const FOREIGN_FETCH_SITES = new Set(["cross-site", "same-site"]);
 
 /** Records an export refused before it started (`rows: 0`). */
 async function recordRefusal(
-  auditContext: AuditContext,
+  auditContext: WorkspaceAuditContext,
   input: CsvExportRequest,
   reason: "rate_limited" | "busy",
 ): Promise<void> {

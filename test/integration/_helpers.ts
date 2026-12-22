@@ -13,13 +13,18 @@
  * violations, and transactional semantics that mocked-DB tests can't.
  */
 
-import { sql as drizzleSql, type SQL } from "drizzle-orm";
+import { eq, sql as drizzleSql, type SQL } from "drizzle-orm";
 import { hashApiKey, generateApiKey, encryptSecret } from "../../src/utils/crypto.ts";
 import { generateId } from "../../src/utils/id.ts";
 import { db } from "../../src/db/index.ts";
 import { apiKeys } from "../../src/modules/api-keys/models/api-key.schema.ts";
 import { domains } from "../../src/modules/domains/models/domain.schema.ts";
-import { workspaces } from "../../src/modules/workspaces/models/workspace.schema.ts";
+import { keyWorkspace } from "../../src/modules/workspaces/services/key-workspace.service.ts";
+import { setMembership } from "../../src/modules/workspaces/services/membership.service.ts";
+import {
+  workspaceMembers,
+  workspaces,
+} from "../../src/modules/workspaces/models/workspace.schema.ts";
 import { emails } from "../../src/modules/emails/models/email.schema.ts";
 import { suppressions } from "../../src/modules/suppressions/models/suppression.schema.ts";
 import { templates } from "../../src/modules/templates/models/template.schema.ts";
@@ -81,6 +86,8 @@ export async function truncateAll(): Promise<void> {
       tlsrpt_destination_sends,
       tlsrpt_results,
       tlsrpt_reports,
+      dmarc_records,
+      dmarc_reports,
       audit_events,
       user_devices,
       user_recovery_codes,
@@ -150,7 +157,7 @@ export const seed = {
       createdByUserId: opts.createdByUserId ?? null,
       isActive: opts.isActive ?? true,
       disabledReason: opts.disabledReason ?? null,
-      ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
+      workspaceId: opts.workspaceId ?? "ws_default",
     });
     return { id, rawKey: raw, keyPrefix: prefix };
   },
@@ -197,7 +204,7 @@ export const seed = {
       createdByUserId: opts.createdByUserId ?? null,
       trackOpens: opts.trackOpens ?? false,
       trackClicks: opts.trackClicks ?? false,
-      ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
+      workspaceId: opts.workspaceId ?? "ws_default",
     });
     return { id, name };
   },
@@ -232,6 +239,8 @@ export const seed = {
     await db.insert(emails).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       domainId: opts.domainId ?? null,
       fromAddress: opts.fromAddress ?? "hello@example.com",
       toAddress: opts.toAddress ?? "user@example.com",
@@ -266,6 +275,8 @@ export const seed = {
     await db.insert(webhooks).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       url: opts.url,
       events: opts.events,
       /** Encrypted at rest like `createWebhook` (#259); the plaintext is returned. */
@@ -294,6 +305,8 @@ export const seed = {
     await db.insert(templates).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       name: opts.name ?? "test-template",
       subject: opts.subject ?? "Hi {{name}}",
       html: opts.html ?? "<p>Hi {{name}}</p>",
@@ -320,6 +333,8 @@ export const seed = {
     await db.insert(suppressions).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       email: opts.email.trim().toLowerCase(),
       reason: opts.reason ?? "manual",
       bounceType: opts.bounceType ?? null,
@@ -346,14 +361,27 @@ export const seed = {
     role?: UserRole;
     password?: string;
     disabledAt?: Date;
+    /** The workspace it belongs to (#526); `null` = none, omitted = the default one. */
+    workspaceId?: string | null;
+    /** Owner of the whole instance (#532); by default an `owner` of the default workspace is. */
+    isInstanceOwner?: boolean;
   }): Promise<{ id: string }> {
     const id = generateId("usr");
     await db.insert(users).values({
       id,
       email: opts.email.trim().toLowerCase(),
-      role: opts.role ?? "member",
+      isInstanceOwner:
+        opts.isInstanceOwner ??
+        (opts.role === "owner" && (opts.workspaceId ?? "ws_default") === "ws_default"),
       disabledAt: opts.disabledAt ?? null,
     });
+    if (opts.workspaceId !== null) {
+      await db.insert(workspaceMembers).values({
+        workspaceId: opts.workspaceId ?? "ws_default",
+        userId: id,
+        role: opts.role ?? "member",
+      });
+    }
     if (opts.password !== undefined) {
       await db.insert(userCredentials).values({
         id: generateId("crd"),
@@ -363,6 +391,26 @@ export const seed = {
       });
     }
     return { id };
+  },
+
+  /**
+   * Makes an account a member of one more workspace, or changes its role
+   * there (#532). In the default workspace `owner` also carries the
+   * instance-owner flag, as in the app.
+   */
+  async role(
+    userId: string,
+    role: UserRole,
+    workspaceId: string = "ws_default",
+  ): Promise<void> {
+    await db.transaction(async (tx) => {
+      await setMembership(tx, { workspaceId, userId, role });
+      if (workspaceId !== "ws_default") return;
+      await tx
+        .update(users)
+        .set({ isInstanceOwner: role === "owner" })
+        .where(eq(users.id, userId));
+    });
   },
 
   /**
@@ -380,6 +428,8 @@ export const seed = {
     previousToken?: string | null;
     /** `user_credentials.id` the session is bound to (#277); none by default. */
     credentialId?: string | null;
+    /** The workspace it was working in (#532); none by default. */
+    workspaceId?: string | null;
   }): Promise<{ id: string; token: string }> {
     const { token, hash } = mintToken();
     const id = generateId("ses");
@@ -394,6 +444,7 @@ export const seed = {
       createdAt: opts.createdAt ?? drizzleSql`now()`,
       rotatedAt: opts.rotatedAt ?? null,
       credentialId: opts.credentialId ?? null,
+      workspaceId: opts.workspaceId ?? null,
       previousTokenHash:
         opts.previousToken === undefined || opts.previousToken === null
           ? null

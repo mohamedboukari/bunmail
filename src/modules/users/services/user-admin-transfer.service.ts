@@ -18,13 +18,15 @@ import { moveOwnerRecords } from "./record-ownership.service.ts";
 import { ssoLinkWithoutSecondFactor } from "./sso-owner-rule.service.ts";
 import { accountActionRefusal } from "./user-admin-policy.service.ts";
 import {
-  ACCOUNT_COLUMNS,
+  ACTOR_COLUMNS,
+  TARGET_COLUMNS,
   NO_CLIENT,
   logRefusal,
   runAccountAction,
   toAccountRow,
   type AccountRow,
 } from "./user-admin-action.service.ts";
+import { setDefaultWorkspaceRole } from "../../workspaces/services/membership.service.ts";
 
 /**
  * Ownership transfer (#218): the early checks, the throttled password
@@ -47,9 +49,12 @@ async function passwordHashOf(userId: string): Promise<string | null> {
 }
 
 /** Reads an account without locking it, for the checks before argon2id. */
-async function readAccount(id: string): Promise<AccountRow | null> {
+async function readAccount(
+  id: string,
+  columns: typeof ACTOR_COLUMNS | typeof TARGET_COLUMNS,
+): Promise<AccountRow | null> {
   const [row] = await withSanitizedErrors(() =>
-    db.select(ACCOUNT_COLUMNS).from(users).where(eq(users.id, id)).limit(1),
+    db.select(columns).from(users).where(eq(users.id, id)).limit(1),
   );
   return toAccountRow(row);
 }
@@ -96,8 +101,8 @@ export async function transferOwnership(
 ): Promise<AccountActionResult> {
   const action: AccountAction = "transfer_ownership";
   const [actor, target] = await Promise.all([
-    readAccount(actorId),
-    readAccount(targetId),
+    readAccount(actorId, ACTOR_COLUMNS),
+    readAccount(targetId, TARGET_COLUMNS),
   ]);
   if (!actor || actor.disabled) {
     logRefusal(action, actorId, targetId, { reason: "actor_inactive" });
@@ -168,12 +173,14 @@ export async function transferOwnership(
         (await revokeResetLinks(tx, { userId: newOwner.id }));
       await tx
         .update(users)
-        .set({ role: "admin", updatedAt: sql`now()` })
+        .set({ isInstanceOwner: false, updatedAt: sql`now()` })
         .where(eq(users.id, owner.id));
       await tx
         .update(users)
-        .set({ role: "owner", updatedAt: sql`now()` })
+        .set({ isInstanceOwner: true, updatedAt: sql`now()` })
         .where(eq(users.id, newOwner.id));
+      await setDefaultWorkspaceRole(tx, owner.id, "admin");
+      await setDefaultWorkspaceRole(tx, newOwner.id, "owner");
       const invitesRevoked = await revokeInvitesIssuedBy(tx, owner.id, "admin");
       const setupLinks = await tx
         .update(userTokens)

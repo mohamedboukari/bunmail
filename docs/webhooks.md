@@ -52,7 +52,7 @@ Table: `webhooks`
 | Column      | Type           | Constraints                  |
 |-------------|----------------|------------------------------|
 | id          | varchar(36)    | PK, prefixed `whk_`         |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | api_key_id  | varchar(36)    | FK → api_keys, NOT NULL, indexed (#173) |
 | url         | text           | NOT NULL                     |
 | events      | jsonb          | NOT NULL, default `[]`       |
@@ -107,8 +107,8 @@ The list lives once, as `WEBHOOK_EVENT_TYPES` in `types/webhook.types.ts` (#425)
 Events are scoped to the API key that owns the webhook:
 
 - `email.queued`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.unsubscribed`, `email.opened`, `email.clicked`: delivered only to webhooks owned by the API key that sent the email. Another key's webhooks never see them, even if they subscribe to the same event type.
-- `email.received`: inbound mail has no owning key, so it is delivered only to webhooks owned by **admin** keys, matching the admin-only inbound API (#130). A restricted key that tries to subscribe to it gets `403` with `code: "INBOUND_EVENTS_REQUIRE_ADMIN"`.
-- `domain.verification_failed`, `domain.verified` (#250): domains have no owning key and managing them is admin-only, so these too go to **admin** keys' webhooks only, and a restricted key that subscribes gets the same `403 INBOUND_EVENTS_REQUIRE_ADMIN`.
+- `email.received`: inbound mail has no owning key, so it is delivered only to webhooks owned by **admin** keys of the workspace that received it (#521), matching the admin-only inbound API (#130). A message for addresses of two workspaces is one event in each, with only that workspace's `envelopeRecipients`. A restricted key that tries to subscribe to it gets `403` with `code: "INBOUND_EVENTS_REQUIRE_ADMIN"`.
+- `domain.verification_failed`, `domain.verified` (#250): domains have no owning key and managing them is admin-only, so these too go only to webhooks of **admin** keys of the domain's workspace (#521), and a restricted key that subscribes gets the same `403 INBOUND_EVENTS_REQUIRE_ADMIN`.
 - Webhooks of a **revoked** key receive nothing, and deliveries already queued for them are marked `failed` instead of sent.
 - Before dispatch was scoped, events could reach other keys' webhooks. Migration `0014` deletes any such deliveries left over in `webhook_deliveries` on upgrade.
 
@@ -500,7 +500,7 @@ Single-webhook lookup scoped to an API key. Used by the deliveries endpoint to d
 ### webhook-dispatch.service.ts
 
 #### `enqueueEvent(tx, event, data, scope): Promise<number>`
-The outbox insert (#184): in the caller's transaction `tx`, one `INSERT ... SELECT` writes a `pending` `webhook_deliveries` row for every active webhook of an active key subscribed to `event`, limited by `scope` (`DispatchScope`): `{ apiKeyId }` for an email's own events (only that key's webhooks), or `{ adminOnly: true }` for `email.received` and the domain events (only admin keys' webhooks). Owner and event are matched in SQL. Returns the number of rows; zero is success. Throws `WebhookEnqueueError` (SQLSTATE only) when the insert fails. See [Transactional outbox](#transactional-outbox-184).
+The outbox insert (#184): in the caller's transaction `tx`, one `INSERT ... SELECT` writes a `pending` `webhook_deliveries` row for every active webhook of an active key subscribed to `event`, limited by `scope` (`DispatchScope`): `{ apiKeyId }` for an email's own events (only that key's webhooks), or `{ adminOnly: true, workspaceId }` for `email.received` and the domain events (only webhooks of that workspace's admin keys; the workspace is required, #521). Owner and event are matched in SQL. Returns the number of rows; zero is success. Throws `WebhookEnqueueError` (SQLSTATE only) when the insert fails. See [Transactional outbox](#transactional-outbox-184).
 
 #### `signPayload(timestamp, body, secret): string`
 HMAC-SHA256 over `<timestamp>.<body>`. Called once per attempt by `performHttpAttempt` (`webhook-delivery-attempt.service.ts`).

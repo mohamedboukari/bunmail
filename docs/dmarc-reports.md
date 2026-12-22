@@ -125,11 +125,11 @@ Indexed on `(domain, date_end DESC)`: the dashboard's hot path is "show me the l
 
 ### Scoping
 
-DMARC aggregate reports describe authentication outcomes for a whole domain, not per API key, so they are not scoped to a key. They belong to a **workspace** (#508): `dmarc_reports.workspace_id` (#514) is the workspace of the reported domain. Every report sits in the default workspace until part 2 (#515) files new reports under their domain's workspace. The `domain` column stays plain text, not a FK to `domains`: receivers send reports for whatever you publish in `_dmarc`, including domains you've since removed.
+DMARC aggregate reports describe authentication outcomes for a whole domain, not per API key, so they are not scoped to a key. They belong to a **workspace** (#508): `dmarc_reports.workspace_id` (#514) is the workspace that owns the reported domain (#521). When that domain is not registered (a policy published on `example.com` while the sender is `mail.example.com`), the report goes to the workspace whose address received it; the default workspace is the last resort. The `domain` column stays plain text, not a FK to `domains`: receivers send reports for whatever you publish in `_dmarc`, including domains you've since removed.
 
 ## Read API
 
-REST endpoints under `/api/v1/dmarc-reports/` (Bearer auth + rate limit, **admin keys only**: a restricted key gets `403 ADMIN_REQUIRED`, since reports are operator-level data covering every domain):
+REST endpoints under `/api/v1/dmarc-reports/` (Bearer auth + rate limit, **admin keys only**: a restricted key gets `403 ADMIN_REQUIRED`, since reports cover whole domains; an admin key sees its own workspace's reports, #521):
 
 | Verb | Path                            | Description                           |
 | ---- | ------------------------------- | ------------------------------------- |

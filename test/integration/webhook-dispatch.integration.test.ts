@@ -306,7 +306,7 @@ describe("dispatch is scoped to the owning API key", () => {
       events: ["email.received"],
     });
 
-    await enqueue("email.received", {}, { adminOnly: true });
+    await enqueue("email.received", {}, { adminOnly: true, workspaceId: "ws_default" });
     expect(await deliveredTo("email.received")).toEqual([adminHook]);
   });
 });

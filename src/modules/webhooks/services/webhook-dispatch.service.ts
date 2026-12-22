@@ -40,19 +40,22 @@ export function signPayload(timestamp: string, body: string, secret: string): st
  * - `{ apiKeyId }`: an event about one API key's email (`email.sent`,
  *   `email.failed`, `email.bounced`, `email.complained`,
  *   `email.unsubscribed`). Only that key's webhooks receive it.
- * - `{ adminOnly: true }`: an event with no owning key (`email.received`,
- *   `domain.verified`, `domain.verification_failed`: domains and inbound
- *   mail aren't owned by a key). Only webhooks owned by admin keys receive
- *   it, matching the admin-only inbound and domains APIs (#130, #250).
+ * - `{ adminOnly: true, workspaceId }`: an event with no owning key
+ *   (`email.received`, `domain.verified`, `domain.verification_failed`:
+ *   domains and inbound mail aren't owned by a key). Only webhooks owned by
+ *   admin keys **of that workspace** receive it (#521), matching the
+ *   admin-only inbound and domains APIs (#130, #250). The workspace is
+ *   required, so no caller can broadcast across the instance.
  */
-export type DispatchScope = { apiKeyId: string } | { adminOnly: true };
+export type DispatchScope =
+  { apiKeyId: string } | { adminOnly: true; workspaceId: string };
 
 /**
  * The webhooks that receive `event` in `scope`, as a `WHERE` condition on
  * `webhooks` joined to its `api_keys` row: active webhooks of an active
  * key (revoking a leaked key also cuts off the event feed its holder
  * registered), subscribed to the event, owned by the scope's key or by an
- * admin key. The event is matched in SQL (#173): `events` holds real JSON
+ * admin key of the scope's workspace. The event is matched in SQL (#173): `events` holds real JSON
  * since #261, and the array is built from a plain parameter (see
  * `src/db/jsonb.ts`). The owner filter is served by
  * `webhooks_api_key_id_idx` (#313).
@@ -61,7 +64,7 @@ function matchingWebhooks(event: WebhookEventType, scope: DispatchScope): SQL {
   const owner =
     "apiKeyId" in scope
       ? sql`${webhooks.apiKeyId} = ${scope.apiKeyId}`
-      : sql`${apiKeys.isAdmin} = true`;
+      : sql`${apiKeys.isAdmin} = true AND ${apiKeys.workspaceId} = ${scope.workspaceId}`;
   return sql`${webhooks.isActive} = true
     AND ${apiKeys.isActive} = true
     AND ${webhooks.events} @> jsonb_build_array(${event}::text)

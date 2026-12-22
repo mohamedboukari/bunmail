@@ -221,6 +221,9 @@ describe("authorizeSsoLink", () => {
   });
 });
 
+/** What the statement locking the account row answers (#532): it reads nothing else. */
+const LOCKED = [{ id: USER_ID }];
+
 describe("linkSsoIdentity", () => {
   test("no live session, another session, or a reused token: session_changed, no transaction", async () => {
     for (const session of [
@@ -244,6 +247,7 @@ describe("linkSsoIdentity", () => {
 
   test("the previous token inside its grace period is still the session", async () => {
     queues.select.push(
+      LOCKED,
       [{ role: "member", hasSecondFactor: false }],
       [{ id: "ses_1" }],
       [],
@@ -255,7 +259,7 @@ describe("linkSsoIdentity", () => {
   });
 
   test("the session row must still be live under the lock", async () => {
-    queues.select.push([{ role: "member", hasSecondFactor: false }], []);
+    queues.select.push(LOCKED, [{ role: "member", hasSecondFactor: false }], []);
     expect(await linkWith()).toEqual({
       ok: false,
       reason: "session_changed",
@@ -264,7 +268,11 @@ describe("linkSsoIdentity", () => {
   });
 
   test("the user row is locked first, then the session row; the owner rule is checked again", async () => {
-    queues.select.push([{ role: "owner", hasSecondFactor: false }], [{ id: "ses_1" }]);
+    queues.select.push(
+      LOCKED,
+      [{ role: "owner", hasSecondFactor: false }],
+      [{ id: "ses_1" }],
+    );
     expect(await linkWith()).toEqual({
       ok: false,
       reason: "second_factor_required",
@@ -274,7 +282,11 @@ describe("linkSsoIdentity", () => {
 
   test("an identity of another account: already_linked; of this one, or another identity at the provider: provider_already_linked", async () => {
     const lockedMember = (): void => {
-      queues.select.push([{ role: "member", hasSecondFactor: false }], [{ id: "ses_1" }]);
+      queues.select.push(
+        LOCKED,
+        [{ role: "member", hasSecondFactor: false }],
+        [{ id: "ses_1" }],
+      );
     };
     lockedMember();
     queues.select.push([{ userId: "usr_2", sub: "sub-1" }]);
@@ -297,6 +309,7 @@ describe("linkSsoIdentity", () => {
 
   test("stores the row keyed by issuer and subject, no secret, and records the link", async () => {
     queues.select.push(
+      LOCKED,
       [{ role: "member", hasSecondFactor: false }],
       [{ id: "ses_1" }],
       [],
@@ -331,6 +344,7 @@ describe("linkSsoIdentity", () => {
 
   test("a racing link that wins a unique index is sorted into a refusal", async () => {
     queues.select.push(
+      LOCKED,
       [{ role: "member", hasSecondFactor: false }],
       [{ id: "ses_1" }],
       [],
@@ -340,6 +354,7 @@ describe("linkSsoIdentity", () => {
     expect(await linkWith()).toMatchObject({ ok: false, reason: "already_linked" });
 
     queues.select.push(
+      LOCKED,
       [{ role: "member", hasSecondFactor: false }],
       [{ id: "ses_1" }],
       [],

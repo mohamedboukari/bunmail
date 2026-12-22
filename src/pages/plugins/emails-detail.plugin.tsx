@@ -23,10 +23,11 @@ export function emailDetailPages(app: ReturnType<typeof emailTrashPages>) {
        */
       .get(
         "/emails/:id",
-        async ({ params, query, set }) => {
-          const live = await emailService.getEmailByIdUnscoped(params.id);
+        async ({ params, query, set, auth }) => {
+          const live = await emailService.getWorkspaceEmail(params.id, auth.workspaceId);
           const email =
-            live ?? (await emailService.getTrashedEmailByIdUnscoped(params.id));
+            live ??
+            (await emailService.getWorkspaceTrashedEmail(params.id, auth.workspaceId));
 
           if (!email) {
             set.status = 404;
@@ -79,7 +80,11 @@ export function emailDetailPages(app: ReturnType<typeof emailTrashPages>) {
           const found =
             position === null
               ? undefined
-              : await emailService.findAttachmentForDownload(params.id, position);
+              : await emailService.findAttachmentForDownload(
+                  params.id,
+                  position,
+                  auth.workspaceId,
+                );
 
           if (!found) {
             set.status = 404;

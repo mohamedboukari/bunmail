@@ -267,7 +267,7 @@ describe("Boot backfill (#219)", () => {
     const [owner] = await db
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.role, "owner"));
+      .where(eq(users.isInstanceOwner, true));
     const after = await creators();
     for (const id of legacy) expect(after[id]).toBe(owner?.id ?? "missing");
   });
@@ -1029,10 +1029,20 @@ describe("Key creation against the creator's live state (#219)", () => {
     warn.mockClear();
     try {
       expect(
-        await errorOf(createApiKey({ name: "late" }, { id: ids.member, role: "member" })),
+        await errorOf(
+          createApiKey(
+            { name: "late" },
+            { id: ids.member, role: "member", workspaceId: "ws_default" },
+          ),
+        ),
       ).toBeInstanceOf(ApiKeyCreatorInactiveError);
       expect(
-        await errorOf(createApiKey({ name: "late-rest", createdByUserId: ids.member })),
+        await errorOf(
+          createApiKey(
+            { name: "late-rest", createdByUserId: ids.member },
+            { workspaceId: "ws_default" },
+          ),
+        ),
       ).toBeInstanceOf(ApiKeyCreatorInactiveError);
       expect(
         warn.mock.calls.filter(
@@ -1054,12 +1064,12 @@ describe("Key creation against the creator's live state (#219)", () => {
     /** A session that still says admin, for an account now a member. */
     const { apiKey } = await createApiKey(
       { name: "stale-admin", isAdmin: true },
-      { id: ids.member, role: "admin" },
+      { id: ids.member, role: "admin", workspaceId: "ws_default" },
     );
     expect(apiKey.isAdmin).toBe(false);
     const { apiKey: real } = await createApiKey(
       { name: "real-admin", isAdmin: true },
-      { id: ids.admin, role: "admin" },
+      { id: ids.admin, role: "admin", workspaceId: "ws_default" },
     );
     expect(real.isAdmin).toBe(true);
   });
@@ -1094,6 +1104,7 @@ describe("Member-facing key lists are scoped (#219)", () => {
       .id;
     await db.delete(inboundEmails).where(eq(inboundEmails.id, inboundId));
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id: inboundId,
       fromAddress: "someone@example.org",
       toAddress: "hello@example.com",

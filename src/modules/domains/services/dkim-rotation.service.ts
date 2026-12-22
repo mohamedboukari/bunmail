@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { config } from "../../../config.ts";
 import { logger } from "../../../utils/logger.ts";
@@ -92,9 +92,17 @@ export async function checkDkimKeyPublished(
   return { ok: true, reason: `The pending key is published at ${host}` };
 }
 
-/** Locks one domain row for the rest of the transaction. */
-async function lockDomain(tx: Tx, id: string): Promise<Domain | undefined> {
-  const [row] = await tx.select().from(domains).where(eq(domains.id, id)).for("update");
+/** Locks one domain row of the workspace for the rest of the transaction. */
+async function lockDomain(
+  tx: Tx,
+  id: string,
+  workspaceId: string,
+): Promise<Domain | undefined> {
+  const [row] = await tx
+    .select()
+    .from(domains)
+    .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)))
+    .for("update");
   return row;
 }
 
@@ -107,6 +115,7 @@ async function lockDomain(tx: Tx, id: string): Promise<Domain | undefined> {
  */
 export async function startDkimRotation(
   id: string,
+  workspaceId: string,
   audit: AuditContext,
   now: Date = new Date(),
 ): Promise<Domain | undefined> {
@@ -115,7 +124,7 @@ export async function startDkimRotation(
   const encryptedPrivateKey = encryptSecret(privateKey, config.dkimEncryptionKey);
 
   const updated = await db.transaction(async (tx) => {
-    const row = await lockDomain(tx, id);
+    const row = await lockDomain(tx, id, workspaceId);
     if (!row) return undefined;
     if (row.dkimPendingSelector !== null) {
       logger.warn("DKIM rotation not started: one is already pending", {
@@ -142,6 +151,8 @@ export async function startDkimRotation(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.dkim_rotation_started",
         target: { type: "domain", id, label: row.name },
         metadata: { selector },
@@ -192,11 +203,15 @@ function noPendingRotation(): DkimRotationError {
  */
 export async function completeDkimRotation(
   id: string,
+  workspaceId: string,
   audit: AuditContext,
   deps: DkimRotationDeps = defaultDeps,
   now: Date = new Date(),
 ): Promise<Domain | undefined> {
-  const [domain] = await db.select().from(domains).where(eq(domains.id, id));
+  const [domain] = await db
+    .select()
+    .from(domains)
+    .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)));
   if (!domain) return undefined;
   const selector = domain.dkimPendingSelector;
   const publicKey = domain.dkimPendingPublicKey;
@@ -234,7 +249,7 @@ export async function completeDkimRotation(
   }
 
   const updated = await db.transaction(async (tx) => {
-    const row = await lockDomain(tx, id);
+    const row = await lockDomain(tx, id, workspaceId);
     if (!row) return undefined;
     if (row.dkimPendingSelector === null) {
       logger.warn("DKIM rotation not completed: cancelled meanwhile", { domainId: id });
@@ -272,6 +287,8 @@ export async function completeDkimRotation(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.dkim_rotation_completed",
         target: { type: "domain", id, label: row.name },
         metadata: { selector },
@@ -300,10 +317,11 @@ export async function completeDkimRotation(
  */
 export async function cancelDkimRotation(
   id: string,
+  workspaceId: string,
   audit: AuditContext,
 ): Promise<Domain | undefined> {
   const result = await db.transaction(async (tx) => {
-    const row = await lockDomain(tx, id);
+    const row = await lockDomain(tx, id, workspaceId);
     if (!row) return undefined;
     const selector = row.dkimPendingSelector;
     if (selector === null) {
@@ -324,6 +342,8 @@ export async function cancelDkimRotation(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.dkim_rotation_cancelled",
         target: { type: "domain", id, label: row.name },
         metadata: { selector },

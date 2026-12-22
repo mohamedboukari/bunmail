@@ -702,13 +702,13 @@ describe("the issuer and the account are re-checked at use", () => {
 
   test("an issuer demoted after issuing (admin to member)", async () => {
     const token = await issue("admin", "member");
-    await db.update(users).set({ role: "member" }).where(eq(users.id, ids.admin));
+    await seed.role(ids.admin, "member");
     await expectDead(token, ids.member);
   });
 
   test("an owner's link for an admin, once the owner is demoted to admin", async () => {
     const token = await issue("owner", "admin");
-    await db.update(users).set({ role: "admin" }).where(eq(users.id, ids.owner));
+    await seed.role(ids.owner, "admin");
     await expectDead(token, ids.admin);
   });
 
@@ -734,7 +734,7 @@ describe("the issuer and the account are re-checked at use", () => {
 
   test("the account promoted beyond the issuer's reach (member to admin, issued by an admin)", async () => {
     const token = await issue("admin", "member");
-    await db.update(users).set({ role: "admin" }).where(eq(users.id, ids.member));
+    await seed.role(ids.member, "admin");
     await expectDead(token, ids.member);
   });
 
@@ -815,7 +815,7 @@ describe("the issuer and the account are re-checked at use", () => {
     const [owner] = await db
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.role, "owner"));
+      .where(eq(users.isInstanceOwner, true));
     expect(owner?.id).toBe(ids.owner);
 
     expect(await findLivePasswordReset(forAdmin)).toBeNull();

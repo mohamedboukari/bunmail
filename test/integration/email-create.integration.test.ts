@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import {
   createEmail,
   listEmails,
-  listAllEmails,
+  listWorkspaceEmails,
 } from "../../src/modules/emails/services/email.service.ts";
 import { SuppressedRecipientError } from "../../src/modules/suppressions/errors.ts";
 import {
@@ -309,7 +309,7 @@ describe("createEmail: source channel + filters (#137)", () => {
     expect(all.total).toBe(2);
   });
 
-  test("listAllEmails filters by apiKeyId (dashboard cross-key view)", async () => {
+  test("listWorkspaceEmails filters by apiKeyId (dashboard cross-key view)", async () => {
     const { id: keyA } = await seed.apiKey({ name: "Key A" });
     const { id: keyB } = await seed.apiKey({ name: "Key B" });
     await createEmail(
@@ -322,12 +322,16 @@ describe("createEmail: source channel + filters (#137)", () => {
       "smtp",
     );
 
-    const onlyA = await listAllEmails({ page: 1, limit: 20, apiKeyId: keyA });
+    const onlyA = await listWorkspaceEmails("ws_default", {
+      page: 1,
+      limit: 20,
+      apiKeyId: keyA,
+    });
     expect(onlyA.total).toBe(1);
     expect(onlyA.data[0]?.subject).toBe("fromA");
 
     /** Compose apiKeyId + source: Key B + smtp → the one row. */
-    const bSmtp = await listAllEmails({
+    const bSmtp = await listWorkspaceEmails("ws_default", {
       page: 1,
       limit: 20,
       apiKeyId: keyB,
@@ -337,7 +341,7 @@ describe("createEmail: source channel + filters (#137)", () => {
     expect(bSmtp.data[0]?.subject).toBe("fromB");
 
     /** Key B + api → none (its only row is smtp). */
-    const bApi = await listAllEmails({
+    const bApi = await listWorkspaceEmails("ws_default", {
       page: 1,
       limit: 20,
       apiKeyId: keyB,
@@ -346,7 +350,7 @@ describe("createEmail: source channel + filters (#137)", () => {
     expect(bApi.total).toBe(0);
 
     /** Unfiltered → both. */
-    const all = await listAllEmails({ page: 1, limit: 20 });
+    const all = await listWorkspaceEmails("ws_default", { page: 1, limit: 20 });
     expect(all.total).toBe(2);
   });
 });

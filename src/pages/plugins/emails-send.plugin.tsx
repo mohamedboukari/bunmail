@@ -103,7 +103,10 @@ export function emailSendPages(app: GuardedDashboard) {
              */
             const attachments = await formAttachments(body.attachments);
             const headers = body.inboundId
-              ? await replyThreading.replyHeadersForInbound(body.inboundId)
+              ? await replyThreading.replyHeadersForInbound(
+                  body.inboundId,
+                  auth.workspaceId,
+                )
               : undefined;
             const { warnings } = await emailService.createEmail(
               {

@@ -55,10 +55,23 @@ export interface ActiveSession {
   userId: string;
   /** The account's stored (lower-cased) email. PII: never log it raw. */
   email: string;
-  /** The account's role, read on every request so a role change applies at once. */
-  role: UserRole;
+  /**
+   * The account's role in `workspaceId` (#532), read on every request so a
+   * role change applies at once; `null` when it belongs to no workspace.
+   */
+  role: UserRole | null;
+  /** The highest role the account holds anywhere (#532), for `REQUIRE_2FA`. */
+  highestRole: UserRole;
+  /** The account runs the instance (#532). */
+  isInstanceOwner: boolean;
   /** How far the session got through login (`password` or `mfa` here). */
   assurance: SessionAssurance;
+  /**
+   * The workspace the account works in (#526), from the same query
+   * (`currentWorkspaceOf`); `null` when it belongs to none, and the guard
+   * then refuses it.
+   */
+  workspaceId: string | null;
   /**
    * The account has a second factor (#220, #223): a confirmed `totp`
    * credential or a passkey, from the same query (`hasSecondFactor`). The
@@ -84,13 +97,19 @@ export interface ActiveSession {
  * `auth` (#222). Built from the guard's single session lookup.
  */
 export interface DashboardAuth {
+  /** The workspace every page and action of this request is limited to (#526). */
+  workspaceId: string;
   user: {
     /** `users.id`; safe to log. */
     id: string;
     /** Stored (lower-cased) email. PII: route it through `redactEmail` before logging. */
     email: string;
-    /** Role the route guards rank: owner > admin > member. */
+    /** Role in `workspaceId`, which the route guards rank: owner > admin > member (#532). */
     role: UserRole;
+    /** The highest role the account holds anywhere (#532): `REQUIRE_2FA` and the SSO rules. */
+    highestRole: UserRole;
+    /** The account runs the instance (#532): accounts, instance events. */
+    isInstanceOwner: boolean;
   };
   session: {
     /** `sessions.id`; safe to log, not a credential. */

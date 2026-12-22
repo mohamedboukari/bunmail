@@ -233,10 +233,11 @@ describe("listDmarcReports + getDmarcReportById", () => {
       );
     }
 
-    const all = await listDmarcReports({ page: 1, limit: 20 });
+    const all = await listDmarcReports({ workspaceId: "ws_default", page: 1, limit: 20 });
     expect(all.total).toBe(5);
 
     const filtered = await listDmarcReports({
+      workspaceId: "ws_default",
       page: 1,
       limit: 20,
       domain: "yourdns.example",
@@ -252,13 +253,13 @@ describe("listDmarcReports + getDmarcReportById", () => {
       null,
     );
 
-    const result = await getDmarcReportById(stored.reportId!);
+    const result = await getDmarcReportById(stored.reportId!, "ws_default");
     expect(result).toBeDefined();
     expect(result!.report.id).toBe(stored.reportId!);
     expect(result!.records).toHaveLength(2);
   });
 
   test("getDmarcReportById returns undefined for unknown id", async () => {
-    expect(await getDmarcReportById("dmr_does_not_exist")).toBeUndefined();
+    expect(await getDmarcReportById("dmr_does_not_exist", "ws_default")).toBeUndefined();
   });
 });

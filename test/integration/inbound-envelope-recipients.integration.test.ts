@@ -152,6 +152,7 @@ describe("envelope recipients (#506)", () => {
 
   test("an older row without envelope recipients replies from the header address", async () => {
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id: "inb_legacy_envelope",
       fromAddress: "alice@sender.example.net",
       toAddress: `inbox@${DOMAIN}`,

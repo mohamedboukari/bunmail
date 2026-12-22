@@ -210,6 +210,7 @@ describe("Audit log filters keep the size (#435)", () => {
       limit,
       filters: { action: "auth.login", actor: XSS },
       actors: [],
+      includesInstance: false,
     });
   }
 

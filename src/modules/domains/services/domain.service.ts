@@ -118,8 +118,7 @@ export async function createDomain(input: CreateDomainInput): Promise<Domain> {
         trackOpens: input.trackOpens ?? false,
         trackClicks: input.trackClicks ?? false,
         createdByUserId: input.createdByUserId ?? null,
-        /** Omitted: the column default (the default workspace) until #522. */
-        ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
+        workspaceId: input.workspaceId,
       })
       .returning();
   } catch (error: unknown) {
@@ -169,21 +168,6 @@ export function spfAuthorizationTerm(hostname: string = config.mail.hostname): s
 export function getDkimDnsRecord(domain: Pick<Domain, "dkimPublicKey">): string | null {
   if (!domain.dkimPublicKey) return null;
   return dkimRecordValue(domain.dkimPublicKey);
-}
-
-/**
- * Lists all registered domains.
- *
- * @returns Array of all domain rows
- */
-export async function listDomains(): Promise<Domain[]> {
-  logger.debug("Listing all domains");
-
-  const result = await db.select().from(domains);
-
-  logger.debug("Domains listed", { count: result.length });
-
-  return result;
 }
 
 /** A stored domain name that domain creation would no longer store as is (#406). */
@@ -236,24 +220,6 @@ export async function getDomainInWorkspace(
     .from(domains)
     .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)));
   if (!domain) logger.debug("Domain not found in workspace", { id, workspaceId });
-  return domain;
-}
-
-/**
- * Retrieves a single domain by its ID.
- *
- * @param id - The domain ID (e.g. "dom_a1b2c3...")
- * @returns The domain row, or undefined if not found
- */
-export async function getDomainById(id: string): Promise<Domain | undefined> {
-  logger.debug("Fetching domain by ID", { id });
-
-  const [domain] = await db.select().from(domains).where(eq(domains.id, id));
-
-  if (!domain) {
-    logger.debug("Domain not found", { id });
-  }
-
   return domain;
 }
 
@@ -313,6 +279,7 @@ export async function domainExistsByName(name: string): Promise<boolean> {
  */
 export async function updateDomainNotifyEmail(
   id: string,
+  workspaceId: string,
   notifyEmail: string | null,
 ): Promise<Domain | undefined> {
   logger.info("Updating domain notify email", {
@@ -323,7 +290,7 @@ export async function updateDomainNotifyEmail(
   const [domain] = await db
     .update(domains)
     .set({ notifyEmail, updatedAt: new Date() })
-    .where(eq(domains.id, id))
+    .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)))
     .returning();
 
   if (!domain) {
@@ -349,6 +316,7 @@ export async function updateDomainNotifyEmail(
  */
 export async function updateDomainSettings(
   id: string,
+  workspaceId: string,
   changes: DomainSettingsChanges,
 ): Promise<Domain | undefined> {
   logger.info("Updating domain settings", {
@@ -363,7 +331,7 @@ export async function updateDomainSettings(
   const [domain] = await db
     .update(domains)
     .set({ ...changes, updatedAt: new Date() })
-    .where(eq(domains.id, id))
+    .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)))
     .returning();
 
   if (!domain) {
@@ -385,10 +353,16 @@ export async function updateDomainSettings(
  * @param id - The domain ID to delete
  * @returns The deleted domain row, or undefined if not found
  */
-export async function deleteDomain(id: string): Promise<Domain | undefined> {
+export async function deleteDomain(
+  id: string,
+  workspaceId: string,
+): Promise<Domain | undefined> {
   logger.info("Deleting domain", { id });
 
-  const [domain] = await db.delete(domains).where(eq(domains.id, id)).returning();
+  const [domain] = await db
+    .delete(domains)
+    .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)))
+    .returning();
 
   if (!domain) {
     logger.warn("Domain not found for deletion", { id });

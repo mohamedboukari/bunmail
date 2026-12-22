@@ -39,7 +39,14 @@ function ctx(
 } {
   return {
     auth: {
-      user: { id: "usr_1", email: "someone@example.com", role },
+      workspaceId: "ws_default",
+      user: {
+        id: "usr_1",
+        email: "someone@example.com",
+        role,
+        highestRole: role,
+        isInstanceOwner: role === "owner",
+      },
       session: { id: "ses_1", assurance },
     },
     request: new Request("http://localhost/dashboard/api-keys", { method: "POST" }),
@@ -131,20 +138,33 @@ describe("requireAssurance", () => {
 describe("toDashboardAuth", () => {
   test("maps the session lookup to the auth context", () => {
     expect(
-      toDashboardAuth({
-        sessionId: "ses_9",
-        userId: "usr_9",
+      toDashboardAuth(
+        {
+          sessionId: "ses_9",
+          userId: "usr_9",
+          email: "a@example.com",
+          role: "admin",
+          highestRole: "owner",
+          isInstanceOwner: false,
+          assurance: "mfa",
+          workspaceId: "ws_9",
+          hasSecondFactor: true,
+          hasSsoLink: false,
+          matched: "current",
+          rotationDue: false,
+          graceOver: false,
+        },
+        { workspaceId: "ws_9", role: "admin" },
+      ),
+    ).toEqual({
+      workspaceId: "ws_9",
+      user: {
+        id: "usr_9",
         email: "a@example.com",
         role: "admin",
-        assurance: "mfa",
-        hasSecondFactor: true,
-        hasSsoLink: false,
-        matched: "current",
-        rotationDue: false,
-        graceOver: false,
-      }),
-    ).toEqual({
-      user: { id: "usr_9", email: "a@example.com", role: "admin" },
+        highestRole: "owner",
+        isInstanceOwner: false,
+      },
       session: { id: "ses_9", assurance: "mfa" },
     });
   });

@@ -129,6 +129,7 @@ async function insertInvite(opts: {
     purpose: "invite",
     role: opts.role === undefined ? "member" : opts.role,
     invitedBy: actors.owner.id,
+    workspaceId: "ws_default",
     tokenHash: hash,
     expiresAt: opts.expiresAt ?? new Date(Date.now() + 86_400_000),
     usedAt: opts.usedAt ?? null,
@@ -373,7 +374,11 @@ describe("acceptance", () => {
     });
 
     const [user] = await db.select().from(users).where(eq(users.id, result.userId));
-    expect(user).toMatchObject({ email: INVITEE, name: "New Person", role: "admin" });
+    expect(user).toMatchObject({
+      email: INVITEE,
+      name: "New Person",
+      isInstanceOwner: false,
+    });
     expect(user?.emailVerifiedAt).toBeNull();
 
     const [credential] = await db
@@ -805,15 +810,13 @@ describe("the inviter is re-checked at acceptance", () => {
   });
 
   test("a demoted inviter (admin to member)", async () => {
-    const token = await inviteThen(() =>
-      db.update(users).set({ role: "member" }).where(eq(users.id, actors.admin.id)),
-    );
+    const token = await inviteThen(() => seed.role(actors.admin.id, "member"));
     await expectDead(token);
   });
 
   test("an admin invitation from an owner demoted to admin is dead too", async () => {
     const { invitation } = issued(await createInvitation(actors.owner, INVITEE, "admin"));
-    await db.update(users).set({ role: "admin" }).where(eq(users.id, actors.owner.id));
+    await seed.role(actors.owner.id, "admin");
     expect(await findLiveInvitation(invitation.token)).toBeNull();
   });
 

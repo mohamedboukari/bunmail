@@ -21,6 +21,8 @@ interface AuditLogFilters {
 }
 
 interface AuditLogPageProps {
+  /** The viewer is the instance owner: sign-ins and account changes are shown too (#528). */
+  includesInstance: boolean;
   events: AuditEvent[];
   total: number;
   page: number;
@@ -95,6 +97,7 @@ function actorValue(option: AuditActorOption): string {
  * attacker-chosen.
  */
 export function AuditLogPage({
+  includesInstance,
   events,
   total,
   page,
@@ -122,7 +125,9 @@ export function AuditLogPage({
       />
       <h1 class="text-xl font-semibold mb-2">Audit log</h1>
       <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">
-        Sign-ins, account, two-factor, API key, domain, webhook and suppression changes:
+        {includesInstance
+          ? "Every sign-in and account change on this server, and the API key, domain, webhook, suppression and export activity of this workspace:"
+          : "The API key, domain, webhook, suppression and export activity of this workspace:"}{" "}
         who did what, when, and from which address. Entries cannot be edited; old ones are
         deleted after the retention period.
       </p>

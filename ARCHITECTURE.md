@@ -224,6 +224,7 @@ bunmail/
 │   │   │   │   ├── dns-verification.service.ts ← SPF/DKIM/DMARC checks (pass, fail or unknown)
 │   │   │   │   ├── domain-check-state.ts ← Verification state machine: failure count, flip, schedule (#250)
 │   │   │   │   ├── domain-check.service.ts ← Stores a check + its webhook event in one transaction (#250)
+│   │   │   │   ├── domain-workspace.service.ts ← The workspace that owns a domain name (#521)
 │   │   │   │   ├── domain-reverify.service.ts ← Scheduled DNS re-verification worker (#250)
 │   │   │   │   ├── dmarc-check.service.ts ← One DMARC record, org-domain fallback, strict tags (#250)
 │   │   │   │   ├── domain-dns-status.service.ts ← Cached live DMARC check + MX status per domain (#250)
@@ -298,7 +299,8 @@ bunmail/
 │   │   │   │   ├── smtp-receiver-session.service.ts ← Per-connection stats, log context, spans, SMTP errors
 │   │   │   │   ├── smtp-receiver-handlers.service.ts ← Connect (rate limit, DNSBL), MAIL FROM, RCPT TO, close
 │   │   │   │   ├── smtp-receiver-data.service.ts ← DATA: unsubscribe, return-path, feedback, bounce, DMARC, storage, notification
-│   │   │   │   ├── smtp-receiver-store.service.ts ← Inbound row + `email.received` in one transaction (#184)
+│   │   │   │   ├── smtp-receiver-store.service.ts ← One inbound row per workspace + its `email.received`, in one transaction (#184, #521)
+│   │   │   │   ├── recipient-workspaces.service.ts ← Envelope recipients split by the workspace owning their domain (#521)
 │   │   │   │   ├── connection-limit.ts   ← Per-IP connection rate limit, shared store (#185)
 │   │   │   │   ├── arf-parser.service.ts ← Pure ARF (RFC 5965) feedback-report parser (#191)
 │   │   │   │   ├── feedback-handler.service.ts ← Message-ID link, recipient choice, complaint / opt-out, webhook (#191)
@@ -364,7 +366,7 @@ bunmail/
 │   │   │   ├── suppressions.plugin.ts    ← POST/GET/GET-:id/DELETE-:id under /api/v1/suppressions
 │   │   │   ├── services/
 │   │   │   │   ├── suppression.service.ts ← isSuppressed gate + create/list/delete + addFromBounce / addFromUnsubscribe / addFromComplaint hooks
-│   │   │   │   ├── suppression-unscoped.service.ts ← Dashboard-only list and delete across every key (#89)
+│   │   │   │   ├── suppression-workspace.service.ts ← Dashboard-only list and delete across the workspace's keys (#89, #527)
 │   │   │   │   ├── unsubscribe-token.ts  ← Stateless per-recipient unsubscribe token: HMAC mint/parse/verify (#249)
 │   │   │   │   └── unsubscribe.service.ts ← Verify a token against its email row, suppress, fire email.unsubscribed (#249)
 │   │   │   ├── dtos/                     ← create-suppression.dto, list-suppressions.dto
@@ -443,8 +445,9 @@ bunmail/
 │   │   │   │                               sso-auto-link.service.ts (opt-in link of an unknown identity by its verified email, under the account's lock, `SSO_<ID>_AUTO_LINK`, #224),
 │   │   │   │                               sso-owner-rule.service.ts (an owner with an SSO link keeps a second factor: TOTP off, passkey removal, ownership transfer, #224)
 │   │   │   └── types/                    ← role / credential / assurance / purpose / invite / SSO value sets; user.types.ts keeps Tx and DbExecutor and re-exports one file per concern (#387): user-value-sets, invite, account, password, owner, session, two-factor, passkey
-│   │   ├── workspaces/                   ← Workspaces (#508): schema only in part 1 (#514); see docs/workspaces.md
+│   │   ├── workspaces/                   ← Workspaces (#508); see docs/workspaces.md
 │   │   │   ├── models/                   ← workspaces, workspace_members, workspaceIdColumn() / optionalWorkspaceIdColumn()
+│   │   │   ├── services/                 ← key-workspace.service.ts (a key's workspace as a subquery, #520)
 │   │   │   └── types/                    ← DEFAULT_WORKSPACE_ID (ws_default), statuses, roles
 │   │   └── dmarc-reports/                ← DMARC `rua` aggregate report ingest (#41)
 │   │       ├── dmarc-reports.plugin.ts   ← Routes: list + get
@@ -737,14 +740,14 @@ Off unless `TLSRPT_ENABLED=true`. After each outbound MX session, `mailer-delive
 
 ### `workspaces` / `workspace_members` (#508)
 
-One instance serves several isolated workspaces (#508; part 1, #514, adds the schema only). `workspaces`: `id` (`ws_`; the default is `ws_default`), `name`, `slug` (UNIQUE, `^[a-z0-9][a-z0-9-]*$`), `status` (CHECK IN `active`, `suspended`), `created_at`. `workspace_members`: `(workspace_id, user_id)` PK, `role` (CHECK IN `owner`, `admin`, `member`), FK `workspaces` RESTRICT and `users` CASCADE, index on `user_id`. Every table that owns data has `workspace_id` (NOT NULL, FK RESTRICT, default `ws_default` until #515); `audit_events` and `user_tokens` have a nullable one; the TLS report tables have none (instance-level). Migration `0049` moves every existing row and account into `ws_default` without a table rewrite. See [docs/workspaces.md](docs/workspaces.md).
+One instance serves several isolated workspaces (#508). `workspaces`: `id` (`ws_`; the default is `ws_default`), `name`, `slug` (UNIQUE, `^[a-z0-9][a-z0-9-]*$`), `status` (CHECK IN `active`, `suspended`), `created_at`. `workspace_members`: `(workspace_id, user_id)` PK, `role` (CHECK IN `owner`, `admin`, `member`), FK `workspaces` RESTRICT and `users` CASCADE, index on `user_id`. Every table that owns data has `workspace_id` (NOT NULL, FK RESTRICT, no default since migration `0051`, #528: every insert names its workspace); `audit_events` and `user_tokens` have a nullable one; the TLS report tables have none (instance-level). Migration `0049` moves every existing row and account into `ws_default` without a table rewrite. See [docs/workspaces.md](docs/workspaces.md).
 
 ### `emails`
 
 | Column        | Type           | Constraints                     |
 |---------------|----------------|---------------------------------|
 | id            | varchar(36)    | PK, prefixed `msg_`             |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | api_key_id    | varchar(36)    | FK → api_keys.id, NOT NULL      |
 | domain_id     | varchar(36)    | FK → domains.id, nullable       |
 | from_address  | varchar(255)   | NOT NULL                        |
@@ -805,7 +808,7 @@ Indexes: `uq_email_attachments_email_position` unique `(email_id, position)` (al
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `key_`             |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | name         | varchar(100)   | NOT NULL                        |
 | key_hash     | varchar(255)   | NOT NULL, UNIQUE                |
 | key_prefix   | varchar(12)    | NOT NULL                        |
@@ -822,7 +825,7 @@ Indexes: `uq_email_attachments_email_position` unique `(email_id, position)` (al
 | Column            | Type           | Constraints                  |
 |-------------------|----------------|------------------------------|
 | id                | varchar(36)    | PK, prefixed `dom_`          |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | name              | varchar(255)   | NOT NULL, UNIQUE             |
 | dkim_private_key  | text           | nullable; AES-256-GCM encrypted at rest (#23) |
 | dkim_public_key   | text           | nullable                     |
@@ -858,7 +861,7 @@ Indexes: `uq_email_attachments_email_position` unique `(email_id, position)` (al
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `whk_`            |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | api_key_id   | varchar(36)    | FK → api_keys.id, NOT NULL, indexed (#173) |
 | url          | text           | NOT NULL                        |
 | events       | jsonb          | NOT NULL, default `[]`          |
@@ -875,7 +878,7 @@ Post-purge audit trail. Every hard-delete of an `emails` row first writes a snap
 | Column         | Type           | Constraints                                   |
 |----------------|----------------|-----------------------------------------------|
 | id             | varchar(36)    | PK: matches the original email's id (`msg_…`)|
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | api_key_id     | varchar(36)    | NOT NULL: snapshot, NOT a FK                 |
 | message_id     | varchar(255)   | nullable: SMTP `Message-ID`, indexed         |
 | from_address   | varchar(255)   | NOT NULL                                      |
@@ -956,7 +959,7 @@ Retention: finished rows (`delivered` and `failed`) are deleted by the worker's 
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `tpl_`            |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | api_key_id   | varchar(36)    | FK → api_keys.id, NOT NULL, indexed (#173) |
 | name         | varchar(255)   | NOT NULL                        |
 | subject      | varchar(500)   | NOT NULL                        |
@@ -974,7 +977,7 @@ Retention: finished rows (`delivered` and `failed`) are deleted by the worker's 
 | Column       | Type           | Constraints                     |
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `inb_`            |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | from_address | varchar(255)   | NOT NULL                        |
 | to_address   | varchar(255)   | NOT NULL: first `To:` header address, display only (#506) |
 | envelope_recipients | jsonb   | NOT NULL, default `[]`: every accepted RCPT TO, lowercased, deduplicated (#506) |
@@ -999,7 +1002,7 @@ Per-API-key list of addresses we refuse to send to (#25). Send-time gate at `cre
 | Column            | Type           | Constraints                  |
 |-------------------|----------------|------------------------------|
 | id                | varchar(36)    | PK, prefixed `sup_`          |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | api_key_id        | varchar(36)    | FK → api_keys.id, NOT NULL, `ON DELETE CASCADE` |
 | email             | varchar(255)   | NOT NULL; stored lower-cased + trimmed |
 | reason            | text           | NOT NULL; one of `bounce | complaint | manual | unsubscribe` (validated at API boundary; column stays text for forward compat). `unsubscribe` is set by the one-click unsubscribe flow (#249) and `opt-out` feedback reports; `complaint` by feedback-loop complaints (#191), which take precedence over every other reason |
@@ -1034,7 +1037,7 @@ SMTP TLS reports to send (migration `0041`). `tlsrpt_reports`: one row per recip
 
 ### `dmarc_reports` / `dmarc_records`
 
-DMARC aggregate (`rua`) reports parsed from inbound XML attachments (#41). No FK to `domains` or `api_keys`; `dmarc_reports.workspace_id` (#514) is the workspace of the reported domain (every report is in the default workspace until #515 scopes them). See [docs/dmarc-reports.md](docs/dmarc-reports.md).
+DMARC aggregate (`rua`) reports parsed from inbound XML attachments (#41). No FK to `domains` or `api_keys`; `dmarc_reports.workspace_id` (#514) is the workspace of the reported domain (#521). See [docs/dmarc-reports.md](docs/dmarc-reports.md).
 
 `dmarc_reports` (one row per received report):
 
@@ -1074,7 +1077,7 @@ Indexes: `UNIQUE (org_email, report_id)` (dedup hot-path), `(domain, date_end DE
 
 ### `users` (#214)
 
-Dashboard accounts: identity only; login methods live in `user_credentials`. Exactly one `owner`, enforced by `users_single_owner` (unique on `role WHERE role = 'owner'`). See [docs/users.md](docs/users.md) for every column, index and check.
+Dashboard accounts: identity only; login methods live in `user_credentials`. Roles live on the workspace membership (`workspace_members.role`, #532); the account only says whether it owns the whole instance (`is_instance_owner`), which exactly one does, enforced by `users_single_instance_owner` (a partial unique index). See [docs/users.md](docs/users.md) for every column, index and check.
 
 | Column            | Type         | Constraints                                                   |
 |-------------------|--------------|---------------------------------------------------------------|
@@ -1082,7 +1085,7 @@ Dashboard accounts: identity only; login methods live in `user_credentials`. Exa
 | email             | varchar(255) | NOT NULL, UNIQUE, CHECK lower-cased                           |
 | email_verified_at | timestamptz  | nullable                                                      |
 | name              | varchar(100) | nullable                                                      |
-| role              | varchar(10)  | NOT NULL, default `member`, CHECK IN (`owner`,`admin`,`member`) |
+| is_instance_owner | boolean      | NOT NULL, default `false`: owns the whole instance (#532)     |
 | disabled_at       | timestamptz  | nullable                                                      |
 | created_at        | timestamptz  | NOT NULL, default `now()`                                     |
 | updated_at        | timestamptz  | NOT NULL, default `now()`                                     |
@@ -1097,7 +1100,7 @@ TOTP recovery codes (migration `0027`): `id` (`rcv_`), `user_id` (FK `users` ON 
 
 ### `sessions` (#214, #216)
 
-Opaque session tokens stored as SHA-256 (`token_hash`, UNIQUE), FK `users` ON DELETE CASCADE, `assurance` CHECK IN (`pending`,`password`,`mfa`) (#220: `pending` after the password of an account with a second factor, TOTP or a passkey (#223), 10 minutes, never admitted by the guard; `mfa` after the code or a passkey, and for a passwordless passkey sign-in), `auth_method` (`passkey` for a passwordless sign-in, whose session is bound to the passkey by `credential_id`; `oauth` for an SSO sign-in, #224, `pending` or `password` like after a password, bound to the link, so unlinking ends it), `expires_at` (24 h idle, capped at `created_at` + 7 days), `last_seen_at`, `ip`, `user_agent`. Token rotation (#216, migration `0017`) adds `previous_token_hash` (nullable, the token the last rotation replaced) and `rotated_at` (nullable). `credential_id` (#277, migration `0019`, nullable, FK `user_credentials` ON DELETE CASCADE) binds a session to the credential it was opened with: replacing a password deletes those sessions, and a login racing a reset cannot open one on the old password. `location` (#281, migration `0025`, nullable `varchar(128)`): the approximate location of `ip` ("City, Country" or "Country"), looked up once in the background after the session is created when GeoIP is configured. `totp_pending_secret` (#220, migration `0027`, nullable `text`): the encrypted secret of a TOTP enrolment started in this session and not confirmed yet. Indexes on `user_id`, `expires_at`, `previous_token_hash` and `credential_id`. Every superseded hash is also kept in `session_token_history` (`token_hash` PK, `session_id` FK ON DELETE CASCADE, `superseded_at`) until the session ends, so reuse of a token of any age is detected. Lifecycle (create, rotate, reuse detection, revoke, sweep): [docs/users.md](docs/users.md#sessions-216).
+Opaque session tokens stored as SHA-256 (`token_hash`, UNIQUE), FK `users` ON DELETE CASCADE, `assurance` CHECK IN (`pending`,`password`,`mfa`) (#220: `pending` after the password of an account with a second factor, TOTP or a passkey (#223), 10 minutes, never admitted by the guard; `mfa` after the code or a passkey, and for a passwordless passkey sign-in), `auth_method` (`passkey` for a passwordless sign-in, whose session is bound to the passkey by `credential_id`; `oauth` for an SSO sign-in, #224, `pending` or `password` like after a password, bound to the link, so unlinking ends it), `expires_at` (24 h idle, capped at `created_at` + 7 days), `last_seen_at`, `ip`, `user_agent`. Token rotation (#216, migration `0017`) adds `previous_token_hash` (nullable, the token the last rotation replaced) and `rotated_at` (nullable). `credential_id` (#277, migration `0019`, nullable, FK `user_credentials` ON DELETE CASCADE) binds a session to the credential it was opened with: replacing a password deletes those sessions, and a login racing a reset cannot open one on the old password. `location` (#281, migration `0025`, nullable `varchar(128)`): the approximate location of `ip` ("City, Country" or "Country"), looked up once in the background after the session is created when GeoIP is configured. `totp_pending_secret` (#220, migration `0027`, nullable `text`): the encrypted secret of a TOTP enrolment started in this session and not confirmed yet. `workspace_id` (#532, migration `0053`, nullable, no FK): the workspace the session works in, used only while the account is a member of it. Indexes on `user_id`, `expires_at`, `previous_token_hash` and `credential_id`. Every superseded hash is also kept in `session_token_history` (`token_hash` PK, `session_id` FK ON DELETE CASCADE, `superseded_at`) until the session ends, so reuse of a token of any age is detected. Lifecycle (create, rotate, reuse detection, revoke, sweep): [docs/users.md](docs/users.md#sessions-216).
 
 ### `user_tokens` (#214)
 
@@ -1109,7 +1112,7 @@ The browsers each account signed in from (with a password, a passkey or SSO), fo
 
 ### `audit_events` (#221)
 
-Security-relevant actions (migration `0028`): `id` (`aud_`), `occurred_at` (default `now()`), `actor_type` (CHECK IN `user`,`api_key`,`system`), `actor_id` and `actor_label` (snapshot: email or key name), `action` (code-level union, e.g. `auth.login.failed`), `outcome` (CHECK IN `success`,`failure`), `target_type` / `target_id` / `target_label`, `ip` (IP literal only), `user_agent` (256 characters at most), `metadata` (jsonb, small typed details, never secrets), `workspace_id` (nullable, #514: the workspace of a workspace action, null for instance actions such as sign-ins). Indexes: `(occurred_at DESC, id DESC)`, `(action, occurred_at DESC)`, `(actor_id, occurred_at DESC)`. **No foreign keys to users or keys**: deleting a user or a key never touches its history (only `workspace_id` references `workspaces`, RESTRICT). **Append-only**: the statement-level trigger `audit_events_no_update` raises on any `UPDATE`; `DELETE` is left to the retention purge (`AUDIT_LOG_RETENTION_DAYS`). Read on `/dashboard/audit-log` (admins and the owner). Details: [docs/audit-log.md](docs/audit-log.md).
+Security-relevant actions (migration `0028`): `id` (`aud_`), `occurred_at` (default `now()`), `actor_type` (CHECK IN `user`,`api_key`,`system`), `actor_id` and `actor_label` (snapshot: email or key name), `action` (code-level union, e.g. `auth.login.failed`), `outcome` (CHECK IN `success`,`failure`), `target_type` / `target_id` / `target_label`, `ip` (IP literal only), `user_agent` (256 characters at most), `metadata` (jsonb, small typed details, never secrets), `workspace_id` (nullable, #514: the workspace of a workspace action, null for instance actions such as sign-ins). Indexes: `(occurred_at DESC, id DESC)`, `(action, occurred_at DESC)`, `(actor_id, occurred_at DESC)`, `(workspace_id, occurred_at DESC, id DESC)` (#528). **No foreign keys to users or keys**: deleting a user or a key never touches its history (only `workspace_id` references `workspaces`, RESTRICT). **Append-only**: the statement-level trigger `audit_events_no_update` raises on any `UPDATE`; `DELETE` is left to the retention purge (`AUDIT_LOG_RETENTION_DAYS`). Read on `/dashboard/audit-log`: admins see their workspace's events, the owner also the instance's (#528). Details: [docs/audit-log.md](docs/audit-log.md).
 
 ### `__bunmail_migrations`
 
@@ -1365,7 +1368,7 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 
 Dashboard auth is account login (#216): email and password against `user_credentials`, then a server-side session in `sessions` whose opaque token rides in the `bm_session` cookie (only its SHA-256 is stored). Sessions expire after 24 h idle and 7 days at most; the token rotates after 60 s of use, and a replaced token presented after its 30 s grace revokes every session of the user. Logout deletes the row. `POST /dashboard/login` and `/dashboard/logout` require same-origin, and login is brute-force-throttled per client IP (5 failures / 15 min → `429`, #109), see [Rate Limiting](#rate-limiting). The owner account (#215) is claimed through the one-time `/dashboard/setup` link logged on first boot; completing it stores the owner password, deletes the owner's sessions and opens a new one. Every other account arrives by invitation (#217): an admin or the owner invites an address from `/dashboard/invitations`, the accept link is emailed from `SYSTEM_MAIL_FROM` (or shown to the inviter once), and `/dashboard/invite` creates the account and signs it in. A password login also sets the long-lived `bm_device` cookie (#282, 400 days, not a credential, only its SHA-256 stored in `user_devices`); a sign-in from a browser the account has not used in 30 days emails it a "New sign-in to your BunMail account" alert from `SYSTEM_MAIL_FROM` (no links), checked in the background so it never delays the login. Two-factor authentication (#220): an account with a TOTP second factor gets a `pending` session (10 minutes, admitted nowhere) after the password, and an `mfa` session with a new token after a valid code from its authenticator app or one of its ten recovery codes; codes are single-use (the last accepted time step is stored with a compare-and-swap) and every code check has a fixed budget (5 failures per 15 minutes, always on): the login step per account and per client IP, checks inside a session per session (a stolen session cannot lock the account's sign-in, and is revoked when its budget runs out). Turning 2FA on needs the current password; a `password`-level session stops working once its account has 2FA; the account is emailed (no links) when 2FA is turned on or off, recovery codes are replaced, a reset removes it, or its login code budget runs out. `REQUIRE_2FA` (`none` by default, `owner`, `admin`) holds an account it covers on its Two-factor page until it enrols. A completed reset link or `reset-owner` link removes the account's second factor (the lost-phone path). See [docs/dashboard.md](docs/dashboard.md#auth-flow) and [docs/users.md](docs/users.md#sessions-216).
 
-Roles (#222): the session guard (an Elysia `resolve`) exposes the signed-in account to every protected handler as `auth` (`user: { id, email, role }`, `session: { id, assurance }`) from its single session lookup, and every protected route carries a role check as its own `beforeHandle` (`memberGuard`, `adminGuard` or `ownerGuard`, `src/pages/guards.tsx`; owner > admin > member). The Auth column above is the minimum role. A role too low gets `403` with a small Forbidden page and a `warn` log line. Account management (#218) adds owner-only and members-only rules inside `user-admin.service.ts`, checked against the live roles under the `bunmail:owner` lock; the sidebar hides admin-only links from members. `test/integration/dashboard-route-access.integration.test.ts` fails on any route missing from its table or carrying the wrong guard. See [docs/dashboard.md](docs/dashboard.md#roles-222).
+Roles (#222): the session guard (an Elysia `resolve`) exposes the signed-in account to every protected handler as `auth` (`workspaceId` (#526), `user: { id, email, role, highestRole, isInstanceOwner }`, `session: { id, assurance }`; `role` is the one held in that workspace, #532) from its single session lookup, and every protected route carries a role check as its own `beforeHandle` (`memberGuard`, `adminGuard`, `accountsGuard` or `ownerGuard`, `src/pages/guards.tsx`; owner > admin > member). The Auth column above is the minimum role. A role too low gets `403` with a small Forbidden page and a `warn` log line. Account management (#218) adds owner-only and members-only rules inside `user-admin.service.ts`, checked against the live roles under the `bunmail:owner` lock; the sidebar hides admin-only links from members. `test/integration/dashboard-route-access.integration.test.ts` fails on any route missing from its table or carrying the wrong guard. See [docs/dashboard.md](docs/dashboard.md#roles-222).
 
 ### Health
 

@@ -29,10 +29,14 @@ export function inboundPages(app: GuardedDashboard) {
     app
       .get(
         "/inbound",
-        async ({ query }) => {
+        async ({ query, auth }) => {
           const { page, limit } = parsePagination(query);
 
-          const { data, total } = await inboundService.listInboundEmails({ page, limit });
+          const { data, total } = await inboundService.listInboundEmails({
+            page,
+            limit,
+            workspaceId: auth.workspaceId,
+          });
 
           const flash = toFlash(query.flash, query.flashN);
 
@@ -62,10 +66,11 @@ export function inboundPages(app: GuardedDashboard) {
        */
       .get(
         "/inbound/trash",
-        async ({ query }) => {
+        async ({ query, auth }) => {
           const { page, limit } = parsePagination(query);
 
           const { data, total } = await inboundService.listTrashedInboundEmails({
+            workspaceId: auth.workspaceId,
             page,
             limit,
           });
@@ -96,9 +101,9 @@ export function inboundPages(app: GuardedDashboard) {
       /** POST /dashboard/inbound/bulk-trash: bulk soft-delete from list page. */
       .post(
         "/inbound/bulk-trash",
-        async ({ body, set }) => {
+        async ({ body, set, auth }) => {
           const ids = toIdArray(body.ids);
-          const count = await inboundService.trashInboundEmails(ids);
+          const count = await inboundService.trashInboundEmails(ids, auth.workspaceId);
           logger.info("Bulk-trashed inbound emails via dashboard", { count });
 
           set.status = 302;
@@ -119,11 +124,11 @@ export function inboundPages(app: GuardedDashboard) {
       /** POST /dashboard/inbound/trash/bulk-restore: bulk restore from trash page. */
       .post(
         "/inbound/trash/bulk-restore",
-        async ({ body, set }) => {
+        async ({ body, set, auth }) => {
           const ids = toIdArray(body.ids);
           let restored = 0;
           for (const id of ids) {
-            const r = await inboundService.restoreInboundEmail(id);
+            const r = await inboundService.restoreInboundEmail(id, auth.workspaceId);
             if (r) restored += 1;
           }
           logger.info("Bulk-restored inbound emails via dashboard", { restored });
@@ -146,11 +151,14 @@ export function inboundPages(app: GuardedDashboard) {
       /** POST /dashboard/inbound/trash/bulk-permanent: bulk hard-delete from trash page. */
       .post(
         "/inbound/trash/bulk-permanent",
-        async ({ body, set }) => {
+        async ({ body, set, auth }) => {
           const ids = toIdArray(body.ids);
           let deleted = 0;
           for (const id of ids) {
-            const r = await inboundService.permanentDeleteInboundEmail(id);
+            const r = await inboundService.permanentDeleteInboundEmail(
+              id,
+              auth.workspaceId,
+            );
             if (r) deleted += 1;
           }
           logger.info("Bulk-permanent-deleted inbound emails via dashboard", { deleted });
@@ -173,8 +181,8 @@ export function inboundPages(app: GuardedDashboard) {
       /** POST /dashboard/inbound/trash/empty: empty inbound trash entirely. */
       .post(
         "/inbound/trash/empty",
-        async ({ set }) => {
-          const deleted = await inboundService.emptyInboundTrash();
+        async ({ set, auth }) => {
+          const deleted = await inboundService.emptyInboundTrash(auth.workspaceId);
           logger.info("Emptied inbound trash via dashboard", { deleted });
 
           set.status = 302;
@@ -190,8 +198,11 @@ export function inboundPages(app: GuardedDashboard) {
       /** POST /dashboard/inbound/:id/trash, move single inbound to trash. */
       .post(
         "/inbound/:id/trash",
-        async ({ params, set }) => {
-          const email = await inboundService.trashInboundEmail(params.id);
+        async ({ params, set, auth }) => {
+          const email = await inboundService.trashInboundEmail(
+            params.id,
+            auth.workspaceId,
+          );
 
           if (!email) {
             set.status = 302;
@@ -213,8 +224,11 @@ export function inboundPages(app: GuardedDashboard) {
       /** POST /dashboard/inbound/:id/restore, restore single trashed inbound. */
       .post(
         "/inbound/:id/restore",
-        async ({ params, set }) => {
-          const email = await inboundService.restoreInboundEmail(params.id);
+        async ({ params, set, auth }) => {
+          const email = await inboundService.restoreInboundEmail(
+            params.id,
+            auth.workspaceId,
+          );
           const code = email ? "email_restored" : "trashed_email_not_found";
           if (email) logger.info("Inbound restored via dashboard", { id: params.id });
 
@@ -228,8 +242,11 @@ export function inboundPages(app: GuardedDashboard) {
       /** POST /dashboard/inbound/:id/permanent, hard-delete single trashed inbound. */
       .post(
         "/inbound/:id/permanent",
-        async ({ params, set }) => {
-          const email = await inboundService.permanentDeleteInboundEmail(params.id);
+        async ({ params, set, auth }) => {
+          const email = await inboundService.permanentDeleteInboundEmail(
+            params.id,
+            auth.workspaceId,
+          );
           const code = email ? "email_deleted_forever" : "trashed_email_not_found";
           if (email) {
             logger.info("Inbound permanently deleted via dashboard", { id: params.id });
@@ -244,14 +261,17 @@ export function inboundPages(app: GuardedDashboard) {
 
       .get(
         "/inbound/:id",
-        async ({ params, query, set }) => {
+        async ({ params, query, set, auth }) => {
           /**
            * The email of ours it replies to (#192). Every role that may open
            * this page (member and up) may open that email's page too.
            */
           /** `?images=1` loads remote images in the HTML preview (#419); anything else keeps them blocked. */
           const remoteImages = query.images === "1";
-          const live = await inboundService.getInboundEmailById(params.id);
+          const live = await inboundService.getInboundEmailById(
+            params.id,
+            auth.workspaceId,
+          );
           if (live) {
             const repliedTo = await replyThreading.getRepliedEmail(live);
             const attachments = await listInboundAttachments(live);
@@ -266,7 +286,10 @@ export function inboundPages(app: GuardedDashboard) {
             );
           }
 
-          const trashed = await inboundService.getTrashedInboundEmailById(params.id);
+          const trashed = await inboundService.getTrashedInboundEmailById(
+            params.id,
+            auth.workspaceId,
+          );
           if (trashed) {
             const repliedTo = await replyThreading.getRepliedEmail(trashed);
             const attachments = await listInboundAttachments(trashed);
@@ -305,8 +328,14 @@ export function inboundPages(app: GuardedDashboard) {
           const email =
             position === null
               ? undefined
-              : ((await inboundService.getInboundEmailById(params.id)) ??
-                (await inboundService.getTrashedInboundEmailById(params.id)));
+              : ((await inboundService.getInboundEmailById(
+                  params.id,
+                  auth.workspaceId,
+                )) ??
+                (await inboundService.getTrashedInboundEmailById(
+                  params.id,
+                  auth.workspaceId,
+                )));
           const attachment =
             email === undefined || position === null
               ? undefined
@@ -366,8 +395,11 @@ export function inboundPages(app: GuardedDashboard) {
         "/inbound/:id/reply",
         async ({ params, set, auth }) => {
           const inbound =
-            (await inboundService.getInboundEmailById(params.id)) ??
-            (await inboundService.getTrashedInboundEmailById(params.id));
+            (await inboundService.getInboundEmailById(params.id, auth.workspaceId)) ??
+            (await inboundService.getTrashedInboundEmailById(
+              params.id,
+              auth.workspaceId,
+            ));
           if (!inbound) {
             set.status = 404;
             return "Inbound email not found";

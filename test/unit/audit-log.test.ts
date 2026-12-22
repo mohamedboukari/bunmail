@@ -10,6 +10,7 @@ import {
   AUDIT_ACTIONS,
   isAuditAction,
   isAuditOutcome,
+  isWorkspaceAuditAction,
 } from "../../src/modules/audit/types/audit.types.ts";
 
 /**
@@ -63,6 +64,18 @@ describe("audit actions", () => {
     for (const value of [undefined, "", "constructor", "__proto__", "toString", "auth"]) {
       expect(isAuditAction(value)).toBe(false);
     }
+  });
+
+  test("every action is a workspace's or the instance's, by its area (#528)", () => {
+    const areas = (actions: readonly string[]) =>
+      new Set(actions.map((action) => action.split(".")[0]));
+    expect(areas(AUDIT_ACTIONS.filter((a) => isWorkspaceAuditAction(a)))).toEqual(
+      new Set(["api_key", "domain", "webhook", "suppression", "export"]),
+    );
+    /** A new area must be sorted into one of the two lists. */
+    expect(areas(AUDIT_ACTIONS.filter((a) => !isWorkspaceAuditAction(a)))).toEqual(
+      new Set(["auth", "user", "audit_log"]),
+    );
   });
 
   test("isAuditOutcome", () => {

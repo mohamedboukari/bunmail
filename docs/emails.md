@@ -9,7 +9,7 @@ Handles email queuing, delivery, and retrieval. Emails are queued via the REST A
 | Column          | Type           | Constraints             | Description                                 |
 |-----------------|----------------|-------------------------|---------------------------------------------|
 | `id`            | varchar(36)    | PK                      | Prefixed ID (`msg_<24 hex>`)                |
-| `workspace_id` | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515 | The owning workspace (#514) |
+| `workspace_id` | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT` | The owning workspace (#514) |
 | `api_key_id`    | varchar(36)    | NOT NULL, FK → api_keys | Which API key queued this email              |
 | `domain_id`     | varchar(36)    | nullable, FK → domains  | Sender domain (auto-linked for DKIM signing) |
 | `from_address`  | varchar(255)   | NOT NULL                | Sender email address                        |
@@ -136,7 +136,7 @@ src/modules/emails/
 │   ├── email-create.service.ts     ← createEmail, the idempotent send (#188) and the insert with attachments and `email.queued`
 │   ├── email-prepare.service.ts    ← Every check a send passes before it is inserted (`prepareEmail`)
 │   ├── email-query.service.ts      ← Reads and lists, tag filters (#189), attachment metadata and download lookups
-│   ├── email-trash.service.ts      ← Trash, restore, permanent delete and empty trash, scoped and unscoped
+│   ├── email-trash.service.ts      ← Trash, restore, permanent delete and empty trash, per API key and per workspace (#527)
 │   ├── batch-send.service.ts       ← POST /batch: items in order, each created or refused on its own (#178)
 │   ├── recipient-limits.ts         ← Pure `to` list normalization and the 50 / 100 recipient caps (#178)
 │   ├── tracking-decision.ts        ← Pure open and click tracking decision: the gates, opt-out, transactional default (#187)
@@ -459,7 +459,7 @@ All read methods exclude trashed rows (`deleted_at IS NULL`) by default. Trash-s
 #### `createEmail(input, apiKeyId, source?): Promise<CreatedEmail>`
 Normalizes `to` (a string or an array, #178) and applies the recipient caps (`TooManyRecipientsError`, see [Several recipients](#several-recipients-and-batch-sends-178)). Creates an email record with status `queued` and returns `{ email, warnings, attachments }` (the stored attachments' metadata, #181). Resolves templates if `templateId` is provided. Links the sender's domain for DKIM signing and reports its unverified DNS records (see [Domain Linking](#domain-linking)). Validates and stores custom `headers` (see [Custom Headers](#custom-headers)), `fromName` (`InvalidFromNameError`, see [From display name](#from-display-name-250)) `category` (`MarketingRequiresOneClickError` for a marketing send that cannot carry the one-click link, see [Category](#category-250)), `tags` (`InvalidTagError`, see [Tags](#tags-189)) and `attachments` (stored in the email's transaction, see [Attachments](#attachments-181)). Throws an `EmailSendRejectedError` subclass for input it refuses.
 
-#### `attachmentsFor(emailIds): Promise<Map<emailId, AttachmentMeta[]>>` / `findAttachmentForDownload(emailId, position)`
+#### `attachmentsFor(emailIds): Promise<Map<emailId, AttachmentMeta[]>>` / `findAttachmentForDownload(emailId, position, workspaceId)`
 Attachment metadata of a page of emails in one query, never the bytes (#181); and one attachment with its bytes (`null` once dropped) for the dashboard download.
 
 #### `createEmailIdempotent(input, apiKeyId, idempotencyKey, buildResponse): Promise<IdempotentSendResult>`
@@ -468,11 +468,11 @@ Attachment metadata of a page of emails in one query, never the bytes (#181); an
 #### `getEmailById(id, apiKeyId): Promise<Email | undefined>`
 Retrieves a non-trashed email scoped to the requesting API key.
 
-#### `getEmailByIdUnscoped(id): Promise<Email | undefined>`
+#### `getWorkspaceEmail(id, workspaceId): Promise<Email | undefined>`
 Dashboard variant: no API-key scope. Excludes trashed.
 
-#### `listEmails(apiKeyId, filters): Promise<{ data, total }>` / `listAllEmails(filters)`
-Paginated listing with optional status, source and tag filters (`filters.tags`, ANDed, #189); `listAllEmails` also takes the dashboard's `apiKeyId`. Trashed rows excluded.
+#### `listEmails(apiKeyId, filters): Promise<{ data, total }>` / `listWorkspaceEmails(workspaceId, filters)`
+Paginated listing with optional status, source and tag filters (`filters.tags`, ANDed, #189); `listWorkspaceEmails` also takes the dashboard's `apiKeyId`. Trashed rows excluded.
 
 #### `checkTagFilters(raws, apiKeyId): TagFilter[]`
 Parses the raw `tag` query values of a list request (#189) with `parseTagFilters`; logs the refusal (key and rule) and throws `InvalidTagError` (path `/tag`) for a bad one.
@@ -494,9 +494,9 @@ Hard delete. Only operates on already-trashed rows.
 #### `emptyEmailsTrash(apiKeyId)`
 Permanently deletes every trashed email for the key. Returns count.
 
-**Trash (unscoped: dashboard only)**
+**Trash (per workspace: dashboard only, #527)**
 
-`trashEmailUnscoped`, `trashEmailsUnscoped`, `listTrashedEmailsUnscoped`, `getTrashedEmailByIdUnscoped`, `restoreEmailUnscoped`, `permanentDeleteEmailUnscoped`, `emptyEmailsTrashUnscoped`: same semantics, no API-key filter.
+`trashWorkspaceEmail`, `trashWorkspaceEmails`, `listWorkspaceTrashedEmails`, `getWorkspaceTrashedEmail`, `restoreWorkspaceEmail`, `permanentDeleteWorkspaceEmail`, `emptyWorkspaceEmailsTrash`: same semantics, no API-key filter.
 
 ### idempotency.service.ts
 

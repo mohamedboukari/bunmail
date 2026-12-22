@@ -53,9 +53,9 @@ export interface CreateDomainInput {
   createdByUserId?: string | null;
   /**
    * The workspace that owns it (#520): the calling key's over REST.
-   * Omitted means the default workspace until the dashboard is scoped (#522).
+   * the current one from the dashboard (#527).
    */
-  workspaceId?: string;
+  workspaceId: string;
 }
 
 /**

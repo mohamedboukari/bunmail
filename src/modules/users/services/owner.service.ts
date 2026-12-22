@@ -25,6 +25,7 @@ import { locateSession } from "./session-location.service.ts";
 import { normalizeLoginEmail, sessionIp } from "./session-policy.service.ts";
 import { hashToken, mintToken } from "./token.service.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
+import { setDefaultWorkspaceRole } from "../../workspaces/services/membership.service.ts";
 
 /**
  * The dashboard owner account and its one-time setup link (#215).
@@ -38,7 +39,7 @@ import { recordAuditEvent } from "../../audit/services/audit.service.ts";
  *
  * Every write runs in one transaction under a Postgres advisory lock, so
  * replicas, crash loops, the reset script and a setup submission all
- * serialize: no unique violation on `users_single_owner` reaches the boot,
+ * serialize: no unique violation on `users_single_instance_owner` reaches the boot,
  * at most one live link exists, and a bootstrap racing a completion cannot
  * leave a live token next to a freshly set password (that token would work
  * as a password reset).
@@ -109,12 +110,12 @@ function liveSetupToken(tokenHash: string): SQL | undefined {
   );
 }
 
-/** The owner row (`role = 'owner'`), if one exists. */
+/** The instance owner's row (#532), if one exists. */
 async function findOwner(tx: Tx): Promise<{ id: string; email: string } | undefined> {
   const [owner] = await tx
     .select({ id: users.id, email: users.email })
     .from(users)
-    .where(eq(users.role, OWNER_ROLE))
+    .where(eq(users.isInstanceOwner, true))
     .limit(1);
   return owner;
 }
@@ -198,7 +199,9 @@ async function replaceSetupToken(
  */
 async function createOwner(tx: Tx, email: string, now: Date): Promise<OwnerSetupLink> {
   const userId = generateId("usr");
-  await tx.insert(users).values({ id: userId, email, role: OWNER_ROLE });
+  await tx.insert(users).values({ id: userId, email, isInstanceOwner: true });
+  /** The owner owns the default workspace (#526). */
+  await setDefaultWorkspaceRole(tx, userId, OWNER_ROLE);
   return replaceSetupToken(tx, userId, email, now);
 }
 
@@ -396,7 +399,7 @@ export async function findLiveOwnerSetup(
       .where(
         and(
           liveSetupToken(hashToken(token)),
-          eq(users.role, OWNER_ROLE),
+          eq(users.isInstanceOwner, true),
           isNull(users.disabledAt),
         ),
       )
@@ -449,7 +452,7 @@ export async function completeOwnerSetup(
     const liveOwnerIds = tx
       .select({ id: users.id })
       .from(users)
-      .where(and(eq(users.role, OWNER_ROLE), isNull(users.disabledAt)));
+      .where(and(eq(users.isInstanceOwner, true), isNull(users.disabledAt)));
 
     const [spent] = await tx
       .update(userTokens)

@@ -33,7 +33,15 @@ export const webhooksPlugin = new Elysia({
 
   .post(
     "/",
-    async ({ body, apiKeyId, apiKeyName, apiKeyCreatedByUserId, request, server }) => {
+    async ({
+      body,
+      apiKeyId,
+      apiKeyName,
+      apiKeyWorkspaceId,
+      apiKeyCreatedByUserId,
+      request,
+      server,
+    }) => {
       logger.info("POST /api/v1/webhooks", {
         url: redactUrl(body.url),
         events: body.events,
@@ -47,7 +55,7 @@ export const webhooksPlugin = new Elysia({
       );
       /** Labelled by origin only: the path or query may carry a credential (#260). */
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "webhook.created",
         target: { type: "webhook", id: webhook.id, label: redactUrl(webhook.url) },
         metadata: { events: webhook.events },
@@ -103,7 +111,7 @@ export const webhooksPlugin = new Elysia({
 
   .delete(
     "/:id",
-    async ({ params, set, apiKeyId, apiKeyName, request, server }) => {
+    async ({ params, set, apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }) => {
       const webhook = await webhookService.deleteWebhook(params.id, apiKeyId);
 
       if (!webhook) {
@@ -111,7 +119,7 @@ export const webhooksPlugin = new Elysia({
         return { success: false, error: "Webhook not found" };
       }
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "webhook.deleted",
         target: { type: "webhook", id: webhook.id, label: redactUrl(webhook.url) },
       });

@@ -9,6 +9,7 @@ import {
   type Tx,
 } from "../types/user.types.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
+import { highestRoleOf } from "../../workspaces/services/membership.service.ts";
 
 /**
  * The owner rule of SSO (#224), kept true at every write that could break
@@ -42,15 +43,16 @@ export async function removalBreaksOwnerSsoRule(
   userId: string,
   credentialId: string,
 ): Promise<boolean> {
+  /** A statement of its own (#532): the subqueries below must see what it waited for. */
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
   const [row] = await tx
     .select({
-      role: users.role,
+      role: highestRoleOf(users.id),
       linked: hasSsoLink(users.id),
       othersRemain: sql<boolean>`EXISTS (SELECT 1 FROM "user_credentials" AS "other_factor" WHERE "other_factor"."user_id" = "users"."id" AND "other_factor"."type" IN (${literals(SECOND_FACTOR_TYPES)}) AND "other_factor"."id" <> ${credentialId})`,
     })
     .from(users)
-    .where(eq(users.id, userId))
-    .for("update");
+    .where(eq(users.id, userId));
   return row !== undefined && row.role === "owner" && row.linked && !row.othersRemain;
 }
 

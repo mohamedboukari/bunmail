@@ -126,7 +126,7 @@ export function ssoAccountPages(app: GuardedDashboard) {
           try {
             const [rows, notice] = await Promise.all([
               methodRows(auth.user.id),
-              pageNotice(auth.user.id, auth.user.role),
+              pageNotice(auth.user.id, auth.user.highestRole),
             ]);
             return (
               <AccountSsoPage

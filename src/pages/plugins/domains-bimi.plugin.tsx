@@ -37,9 +37,12 @@ export function domainBimiPages(app: ReturnType<typeof domainMtaStsPages>) {
      * every dashboard POST (the session guard). Read-only, so not audited.
      */
     "/domains/:id/bimi",
-    async ({ params, set }) => {
+    async ({ params, set, auth }) => {
       set.status = 302;
-      const domain = await domainService.getDomainById(params.id);
+      const domain = await domainService.getDomainInWorkspace(
+        params.id,
+        auth.workspaceId,
+      );
       if (!domain) {
         set.headers["location"] = flashUrl("/dashboard/domains", "domain_not_found");
         return "";

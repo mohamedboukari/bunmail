@@ -31,20 +31,20 @@ One factory per table, each returning an `ExportSource`:
 
 | Factory | Filters | Order |
 |---------|---------|-------|
-| `emailsExport(filters)` | the email list's (`allEmailsWhere`: status, source, API key, tags), not trashed | `created_at DESC, id DESC` |
-| `emailsTrashExport()` | trashed | `deleted_at DESC, id DESC` |
-| `tombstonesExport(messageId)` | `allTombstonesWhere` | `purged_at DESC, id DESC` |
-| `inboundExport()` / `inboundTrashExport()` | not trashed / trashed | `received_at` / `deleted_at DESC, id DESC` |
-| `suppressionsExport({ email, apiKeyId })` | `allSuppressionsWhere` | `created_at DESC, id DESC` |
-| `auditLogExport({ action, actor, outcome })` | `auditFilterClause` | `occurred_at DESC, id DESC` |
-| `dmarcReportsExport(domain)` | the domain | `date_end DESC, id DESC` |
+| `emailsExport(workspaceId, filters)` | the email list's (`workspaceEmailsWhere`: status, source, API key, tags), not trashed | `created_at DESC, id DESC` |
+| `emailsTrashExport(workspaceId)` | trashed | `deleted_at DESC, id DESC` |
+| `tombstonesExport(workspaceId, messageId)` | `workspaceTombstonesWhere` | `purged_at DESC, id DESC` |
+| `inboundExport(workspaceId)` / `inboundTrashExport(workspaceId)` | not trashed / trashed | `received_at` / `deleted_at DESC, id DESC` |
+| `suppressionsExport({ workspaceId, email, apiKeyId })` | `workspaceSuppressionsWhere` | `created_at DESC, id DESC` |
+| `auditLogExport(viewer, { action, actor, outcome })` | `auditFilterClause`: only what `viewer` may see (#528) | `occurred_at DESC, id DESC` |
+| `dmarcReportsExport(workspaceId, domain)` | the domain | `date_end DESC, id DESC` |
 | `webhookDeliveriesExport(webhookId, status)` | the webhook, the status | `created_at DESC, id DESC` |
-| `apiKeysExport(tab)` | `is_active` by the page's tab | `created_at DESC, id DESC` |
-| `domainsExport()`, `templatesExport()`, `webhooksExport()` | none | `created_at DESC, id DESC` |
+| `apiKeysExport(workspaceId, tab)` | `is_active` by the page's tab | `created_at DESC, id DESC` |
+| `domainsExport(workspaceId)`, `templatesExport(workspaceId)`, `webhooksExport(workspaceId)` | none | `created_at DESC, id DESC` |
 | `usersExport()` | none | `created_at ASC, id ASC` (like the page) |
 | `invitationsExport()` | `liveInvite()` (pending) | `created_at DESC, id DESC` |
 
-The filter clauses are the ones the list pages use, exported by their own modules (`allEmailsWhere`, `allTombstonesWhere`, `allSuppressionsWhere`, `auditFilterClause`, `liveInvite`), so an export cannot drift from its page.
+The filter clauses are the ones the list pages use, exported by their own modules (`workspaceEmailsWhere`, `workspaceTombstonesWhere`, `workspaceSuppressionsWhere`, `auditFilterClause`, `liveInvite`), so an export cannot drift from its page.
 
 Every factory goes through `defineExportSource({ table, order, columns, rows })`. `rows(page)` is the table's own `SELECT`, naming each field it reads (never `select()` of the whole row), with `page.cursorAt` beside them, `and(filters, page.after)` as the condition, `...page.orderBy` and `page.limit`. `keysetPage` builds those pieces: the condition `(at, id) < (cursor.at::<column type>, cursor.id)` (`>` for ascending order). A batch shorter than its limit ends the export.
 

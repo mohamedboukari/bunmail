@@ -68,6 +68,13 @@ export const auditEvents = pgTable(
     /** The page's default listing, newest first, and the retention purge. */
     index("audit_events_occurred_at_idx").on(table.occurredAt.desc(), table.id.desc()),
 
+    /** A workspace's events, newest first (#528). */
+    index("audit_events_workspace_idx").on(
+      table.workspaceId,
+      table.occurredAt.desc(),
+      table.id.desc(),
+    ),
+
     /** Filter by action. */
     index("audit_events_action_idx").on(table.action, table.occurredAt.desc()),
 

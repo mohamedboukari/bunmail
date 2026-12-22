@@ -13,23 +13,27 @@
 import { describe, test, expect, beforeEach } from "bun:test";
 import { eq } from "drizzle-orm";
 import {
-  listAllSuppressions,
-  deleteSuppressionByIdUnscoped,
-} from "../../src/modules/suppressions/services/suppression-unscoped.service.ts";
+  listWorkspaceSuppressions,
+  deleteWorkspaceSuppression,
+} from "../../src/modules/suppressions/services/suppression-workspace.service.ts";
 import { truncateAll, seed, db, suppressions } from "./_helpers.ts";
 
 beforeEach(async () => {
   await truncateAll();
 });
 
-describe("listAllSuppressions (unscoped)", () => {
+describe("listWorkspaceSuppressions (unscoped)", () => {
   test("returns rows across every API key with no filters", async () => {
     const keyA = await seed.apiKey({ name: "team-a" });
     const keyB = await seed.apiKey({ name: "team-b" });
     await seed.suppression({ apiKeyId: keyA.id, email: "a@example.com" });
     await seed.suppression({ apiKeyId: keyB.id, email: "b@example.com" });
 
-    const { data, total } = await listAllSuppressions({ page: 1, limit: 25 });
+    const { data, total } = await listWorkspaceSuppressions({
+      workspaceId: "ws_default",
+      page: 1,
+      limit: 25,
+    });
 
     expect(total).toBe(2);
     expect(data.map((r) => r.email).toSorted()).toEqual([
@@ -47,7 +51,8 @@ describe("listAllSuppressions (unscoped)", () => {
     await seed.suppression({ apiKeyId: keyA.id, email: "carol@gmail.com" });
 
     /** Uppercase query still matches lowercase-stored addresses. */
-    const { data, total } = await listAllSuppressions({
+    const { data, total } = await listWorkspaceSuppressions({
+      workspaceId: "ws_default",
       page: 1,
       limit: 25,
       email: "GMAIL",
@@ -66,7 +71,8 @@ describe("listAllSuppressions (unscoped)", () => {
     await seed.suppression({ apiKeyId: keyA.id, email: "a@example.com" });
     await seed.suppression({ apiKeyId: keyB.id, email: "b@example.com" });
 
-    const { data, total } = await listAllSuppressions({
+    const { data, total } = await listWorkspaceSuppressions({
+      workspaceId: "ws_default",
       page: 1,
       limit: 25,
       apiKeyId: keyA.id,
@@ -83,9 +89,21 @@ describe("listAllSuppressions (unscoped)", () => {
       await seed.suppression({ apiKeyId: key.id, email: `addr-${i}@example.com` });
     }
 
-    const { data: page1, total } = await listAllSuppressions({ page: 1, limit: 10 });
-    const { data: page2 } = await listAllSuppressions({ page: 2, limit: 10 });
-    const { data: page3 } = await listAllSuppressions({ page: 3, limit: 10 });
+    const { data: page1, total } = await listWorkspaceSuppressions({
+      workspaceId: "ws_default",
+      page: 1,
+      limit: 10,
+    });
+    const { data: page2 } = await listWorkspaceSuppressions({
+      workspaceId: "ws_default",
+      page: 2,
+      limit: 10,
+    });
+    const { data: page3 } = await listWorkspaceSuppressions({
+      workspaceId: "ws_default",
+      page: 3,
+      limit: 10,
+    });
 
     expect(total).toBe(30);
     expect(page1).toHaveLength(10);
@@ -98,7 +116,7 @@ describe("listAllSuppressions (unscoped)", () => {
   });
 });
 
-describe("deleteSuppressionByIdUnscoped (the #89 footgun fix)", () => {
+describe("deleteWorkspaceSuppression (the #89 footgun fix)", () => {
   test("an operator can delete a suppression filed under a different API key", async () => {
     /**
      * The actual scenario #89 was filed for: auto-suppression gets
@@ -114,7 +132,7 @@ describe("deleteSuppressionByIdUnscoped (the #89 footgun fix)", () => {
       email: "lost@example.com",
     });
 
-    const removed = await deleteSuppressionByIdUnscoped(sup.id);
+    const removed = await deleteWorkspaceSuppression(sup.id, "ws_default");
 
     expect(removed).toBeDefined();
     expect(removed!.id).toBe(sup.id);
@@ -128,7 +146,7 @@ describe("deleteSuppressionByIdUnscoped (the #89 footgun fix)", () => {
   });
 
   test("returns undefined when the suppression doesn't exist", async () => {
-    const removed = await deleteSuppressionByIdUnscoped("sup_does_not_exist");
+    const removed = await deleteWorkspaceSuppression("sup_does_not_exist", "ws_default");
     expect(removed).toBeUndefined();
   });
 });

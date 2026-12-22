@@ -12,6 +12,7 @@ import type {
   AddFromUnsubscribeInput,
   AddFromComplaintInput,
 } from "../types/suppression.types.ts";
+import { keyWorkspace } from "../../workspaces/services/key-workspace.service.ts";
 
 /**
  * Lower-cases an address so the unique constraint behaves intuitively
@@ -203,6 +204,7 @@ export async function createSuppression(
       .values({
         id,
         apiKeyId,
+        workspaceId: keyWorkspace(apiKeyId),
         email: target,
         reason: input.reason,
         expiresAt: input.expiresAt ?? null,
@@ -287,6 +289,7 @@ export async function addFromBounce(
     .values({
       id,
       apiKeyId,
+      workspaceId: keyWorkspace(apiKeyId),
       email: target,
       reason: "bounce",
       bounceType: input.bounceType,
@@ -352,6 +355,7 @@ export async function addFromUnsubscribe(
     .values({
       id: generateId("sup"),
       apiKeyId: input.apiKeyId,
+      workspaceId: keyWorkspace(input.apiKeyId),
       email: target,
       reason: "unsubscribe",
       sourceEmailId: input.emailId,
@@ -417,6 +421,7 @@ export async function addFromComplaint(
     .values({
       id: generateId("sup"),
       apiKeyId: input.apiKeyId,
+      workspaceId: keyWorkspace(input.apiKeyId),
       email: target,
       reason: "complaint",
       sourceEmailId: input.emailId,
@@ -536,4 +541,4 @@ export async function deleteSuppression(
   return row;
 }
 
-/* The unscoped dashboard variants (#89) are in `suppression-unscoped.service.ts`. */
+/* The dashboard's workspace-wide variants (#89, #527) are in `suppression-workspace.service.ts`. */

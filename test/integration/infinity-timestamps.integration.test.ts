@@ -72,6 +72,7 @@ beforeAll(async () => {
   /** Inserted directly: `audit_events` is append-only, so it cannot be edited after. */
   await db.insert(auditEvents).values({
     id: generateId("aud"),
+    workspaceId: "ws_default",
     occurredAt: sql`'-infinity'::timestamptz`,
     actorType: "user",
     actorId: admin.id,

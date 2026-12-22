@@ -27,20 +27,27 @@ import type { Domain } from "../types/domain.types.ts";
  */
 export async function revokeTrackingLinks(
   id: string,
+  workspaceId: string,
   audit: AuditContext,
 ): Promise<Domain | undefined> {
   const domain = await db.transaction(async (tx) => {
     const [changed] = await tx
       .update(domains)
       .set({ trackingEpoch: sql`${domains.trackingEpoch} + 1`, updatedAt: new Date() })
-      .where(and(eq(domains.id, id), lt(domains.trackingEpoch, MAX_TRACKING_EPOCH)))
+      .where(
+        and(
+          eq(domains.id, id),
+          eq(domains.workspaceId, workspaceId),
+          lt(domains.trackingEpoch, MAX_TRACKING_EPOCH),
+        ),
+      )
       .returning();
     if (changed === undefined) {
       /** No row updated: an unknown domain, or one already at the highest epoch. */
       const [existing] = await tx
         .select({ id: domains.id })
         .from(domains)
-        .where(eq(domains.id, id));
+        .where(and(eq(domains.id, id), eq(domains.workspaceId, workspaceId)));
       if (existing !== undefined) {
         logger.warn("Tracking links not revoked: epoch at its highest value", {
           domainId: id,
@@ -52,6 +59,8 @@ export async function revokeTrackingLinks(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.tracking_links_revoked",
         target: { type: "domain", id, label: changed.name },
         metadata: { epoch: changed.trackingEpoch },

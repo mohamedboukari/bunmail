@@ -31,7 +31,7 @@ export function webhookPages(app: GuardedDashboard) {
         async ({ query, auth, set }) => {
           setNoStore(set);
           const [hooks, creators] = await Promise.all([
-            webhookService.listAllWebhooks(),
+            webhookService.listWorkspaceWebhooks(auth.workspaceId),
             creatorNames(auth),
           ]);
           const flash = toFlash(query.flash, query.flashN);
@@ -176,7 +176,7 @@ export function webhookPages(app: GuardedDashboard) {
         "/webhooks/:id/delete",
         async ({ params, set, auth, request, server }) => {
           try {
-            const hooks = await webhookService.listAllWebhooks();
+            const hooks = await webhookService.listWorkspaceWebhooks(auth.workspaceId);
             const hook = hooks.find((h) => h.id === params.id);
             if (!hook) {
               set.status = 302;
@@ -230,8 +230,8 @@ export function webhookPages(app: GuardedDashboard) {
        */
       .get(
         "/webhooks/:id/deliveries",
-        async ({ params, query, set }) => {
-          const hooks = await webhookService.listAllWebhooks();
+        async ({ params, query, set, auth }) => {
+          const hooks = await webhookService.listWorkspaceWebhooks(auth.workspaceId);
           const webhook = hooks.find((h) => h.id === params.id);
           if (!webhook) {
             set.status = 302;
@@ -284,8 +284,8 @@ export function webhookPages(app: GuardedDashboard) {
        *  detail with payload + attempt history + replay button. */
       .get(
         "/webhooks/deliveries/:deliveryId",
-        async ({ params, query, set }) => {
-          const hooks = await webhookService.listAllWebhooks();
+        async ({ params, query, set, auth }) => {
+          const hooks = await webhookService.listWorkspaceWebhooks(auth.workspaceId);
           /** Iterate to find the delivery's parent webhook: there's no
            *  `findWebhookForDelivery` helper, but the list is small (one
            *  row per registered hook) so a single fetch is fine. */
@@ -339,8 +339,8 @@ export function webhookPages(app: GuardedDashboard) {
        *  detail page instead. */
       .post(
         "/webhooks/deliveries/:deliveryId/replay",
-        async ({ params, set }) => {
-          const hooks = await webhookService.listAllWebhooks();
+        async ({ params, set, auth }) => {
+          const hooks = await webhookService.listWorkspaceWebhooks(auth.workspaceId);
           let replayed = false;
           for (const hook of hooks) {
             let row: Awaited<ReturnType<typeof webhookDeliveryService.replayDelivery>>;

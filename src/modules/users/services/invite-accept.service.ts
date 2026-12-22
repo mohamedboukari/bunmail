@@ -26,6 +26,8 @@ import {
   revokeOpenInvites,
   withInviteLock,
 } from "./invite-store.service.ts";
+import { logger } from "../../../utils/logger.ts";
+import { setMembership } from "../../workspaces/services/membership.service.ts";
 
 /**
  * Accepting an invitation (#217): the read-only token lookup for the form
@@ -113,14 +115,28 @@ export async function acceptInvitation(
             email: userTokens.email,
             role: userTokens.role,
             invitedBy: userTokens.invitedBy,
+            workspaceId: userTokens.workspaceId,
           });
         if (!spent?.email || !spent.role || !isInviteRole(spent.role)) {
           return { ok: false, reason: "invalid" };
         }
-        const { email, role } = spent;
+        /**
+         * Every invitation names its workspace since #526 (older ones were
+         * backfilled by migration `0050`). One without is refused rather
+         * than guessed: the guess would grant access to someone's data.
+         */
+        if (spent.workspaceId === null) {
+          logger.warn("Invitation refused: it names no workspace", {
+            invitationId: spent.invitationId,
+          });
+          return { ok: false, reason: "invalid" };
+        }
+        const { email, role, workspaceId } = spent;
 
         const userId = generateId("usr");
-        await tx.insert(users).values({ id: userId, email, name, role });
+        await tx.insert(users).values({ id: userId, email, name });
+        /** A member of the workspace it was invited into (#526). */
+        await setMembership(tx, { workspaceId, userId, role });
         const credentialId = generateId("crd");
         await tx.insert(userCredentials).values({
           id: credentialId,

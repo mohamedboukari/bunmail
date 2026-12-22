@@ -4,9 +4,9 @@ import { suppressions } from "../../suppressions/models/suppression.schema.ts";
 import { auditEvents } from "../../audit/models/audit-event.schema.ts";
 import { dmarcReports } from "../../dmarc-reports/models/dmarc-report.schema.ts";
 import { webhookDeliveries } from "../../webhooks/models/webhook-delivery.schema.ts";
-import { allSuppressionsWhere } from "../../suppressions/services/suppression-unscoped.service.ts";
+import { workspaceSuppressionsWhere } from "../../suppressions/services/suppression-workspace.service.ts";
 import { auditFilterClause } from "../../audit/services/audit.service.ts";
-import type { AuditEventFilters } from "../../audit/types/audit.types.ts";
+import type { AuditEventFilters, AuditViewer } from "../../audit/types/audit.types.ts";
 import { defineExportSource } from "./keyset.ts";
 import type { ExportColumn, ExportSource, KeysetRow } from "../types/export.types.ts";
 
@@ -48,6 +48,7 @@ const SUPPRESSION_COLUMNS: readonly ExportColumn<SuppressionExportRow>[] = [
 
 /** The suppressions export, with the page's filters (email substring, API key). */
 export function suppressionsExport(filters: {
+  workspaceId: string;
   email?: string;
   apiKeyId?: string;
 }): ExportSource {
@@ -70,7 +71,7 @@ export function suppressionsExport(filters: {
           cursorAt: page.cursorAt,
         })
         .from(suppressions)
-        .where(and(allSuppressionsWhere(filters), page.after))
+        .where(and(workspaceSuppressionsWhere(filters), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
@@ -114,8 +115,9 @@ const AUDIT_COLUMNS: readonly ExportColumn<AuditExportRow>[] = [
   },
 ];
 
-/** The audit log export, with the page's filters (action, actor, outcome). */
+/** The audit log export: what the page shows `viewer` (#528), with its filters (action, actor, outcome). */
 export function auditLogExport(
+  viewer: AuditViewer,
   filters: Omit<AuditEventFilters, "page" | "limit">,
 ): ExportSource {
   return defineExportSource({
@@ -141,7 +143,7 @@ export function auditLogExport(
           cursorAt: page.cursorAt,
         })
         .from(auditEvents)
-        .where(and(auditFilterClause(filters), page.after))
+        .where(and(auditFilterClause(viewer, filters), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });
@@ -177,7 +179,10 @@ const DMARC_COLUMNS: readonly ExportColumn<DmarcExportRow>[] = [
 ];
 
 /** The DMARC reports export, with the page's optional domain filter; newest window first. */
-export function dmarcReportsExport(domain: string | undefined): ExportSource {
+export function dmarcReportsExport(
+  workspaceId: string,
+  domain: string | undefined,
+): ExportSource {
   return defineExportSource({
     table: "dmarc-reports",
     order: { at: dmarcReports.dateEnd, id: dmarcReports.id, direction: "desc" },
@@ -198,7 +203,13 @@ export function dmarcReportsExport(domain: string | undefined): ExportSource {
           cursorAt: page.cursorAt,
         })
         .from(dmarcReports)
-        .where(and(domain ? eq(dmarcReports.domain, domain) : undefined, page.after))
+        .where(
+          and(
+            eq(dmarcReports.workspaceId, workspaceId),
+            domain ? eq(dmarcReports.domain, domain) : undefined,
+            page.after,
+          ),
+        )
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });

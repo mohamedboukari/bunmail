@@ -2,6 +2,7 @@ import { and, asc, eq, exists, inArray, isNull, or, sql, type SQL } from "drizzl
 import { db } from "../../../db/index.ts";
 import { apiKeys } from "../models/api-key.schema.ts";
 import { users } from "../../users/models/user.schema.ts";
+import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
 import { ApiKeyCreatorInactiveError } from "../errors.ts";
 import { generateId } from "../../../utils/id.ts";
 import { generateApiKey } from "../../../utils/crypto.ts";
@@ -10,6 +11,7 @@ import type {
   ApiKey,
   CreateApiKeyInput,
   KeyActor,
+  KeyScope,
   SetApiKeyAdminResult,
   UpdateApiKeyInput,
 } from "../types/api-key.types.ts";
@@ -26,16 +28,23 @@ function managesAllKeys(actor: KeyActor): boolean {
 }
 
 /**
- * The extra `WHERE` condition that confines a dashboard actor to the keys
- * it may see and change (#219): a member's own keys
- * (`created_by_user_id` = its id); nothing extra for admins and the
- * owner, or when there is no actor (REST management plane, admin keys
- * only). A key a member does not own then matches no row, exactly like a
- * key that does not exist, so its existence never leaks.
+ * The keys `scope` may see and change, as a WHERE condition: its
+ * workspace's (#527), and for a member (#219) only the ones it created. A
+ * key outside it matches no row, exactly like a key that does not exist,
+ * so its existence never leaks.
  */
-function keyScope(actor: KeyActor | undefined): SQL | undefined {
-  if (!actor || managesAllKeys(actor)) return undefined;
-  return eq(apiKeys.createdByUserId, actor.id);
+function keyScope(scope: KeyScope): SQL | undefined {
+  return and(
+    eq(apiKeys.workspaceId, scope.workspaceId),
+    "role" in scope && !managesAllKeys(scope)
+      ? eq(apiKeys.createdByUserId, scope.id)
+      : undefined,
+  );
+}
+
+/** The account behind a scope, for the log lines; undefined for REST. */
+function actorIdOf(scope: KeyScope): string | undefined {
+  return "id" in scope ? scope.id : undefined;
 }
 
 /**
@@ -60,7 +69,7 @@ function normaliseAllowedSenders(list: string[] | undefined): string[] {
  * with SHA-256, and stores only the hash. The raw key is returned once
  * in the response: it cannot be retrieved again.
  *
- * Ownership (#219): with an `actor` (the dashboard), the key belongs to
+ * Ownership (#219): with an account as `scope` (the dashboard), the key belongs to
  * that user; without one (REST, seed script), `input.createdByUserId` is
  * recorded (REST: the calling key's creator; null = the owner).
  *
@@ -74,13 +83,14 @@ function normaliseAllowedSenders(list: string[] | undefined): string[] {
  * whatever the form or the session said).
  *
  * @param input - Contains the human-readable name for the key
- * @param actor - The signed-in dashboard account creating the key, if any
+ * @param scope - The dashboard account creating the key, or the workspace it
+ *   is created in (REST, scripts)
  * @returns The created API key row AND the raw key (shown once)
  * @throws ApiKeyCreatorInactiveError when the creator is gone or deactivated
  */
 export async function createApiKey(
   input: CreateApiKeyInput,
-  actor?: KeyActor,
+  scope: KeyScope,
 ): Promise<{ apiKey: ApiKey; rawKey: string }> {
   /** Generate a unique prefixed ID for this key */
   const id = generateId("key");
@@ -88,7 +98,7 @@ export async function createApiKey(
   /** Generate the raw key, its SHA-256 hash, and the display prefix */
   const { raw, hash, prefix } = generateApiKey();
 
-  const createdByUserId = actor ? actor.id : (input.createdByUserId ?? null);
+  const createdByUserId = "id" in scope ? scope.id : (input.createdByUserId ?? null);
   /** Default restricted; only the dashboard (admins, owner) and seed ask for `true` (#130). */
   const requestedAdmin = input.isAdmin ?? false;
 
@@ -101,6 +111,8 @@ export async function createApiKey(
     keyPrefix: prefix,
     allowedSenders: normaliseAllowedSenders(input.allowedSenders),
     createdByUserId,
+    /** The account's current workspace, or the calling key's over REST (#521). */
+    workspaceId: scope.workspaceId,
   };
 
   let apiKey: ApiKey | undefined;
@@ -113,8 +125,16 @@ export async function createApiKey(
   } else {
     apiKey = await db.transaction(async (tx) => {
       const [creator] = await tx
-        .select({ role: users.role, disabledAt: users.disabledAt })
+        .select({ role: workspaceMembers.role, disabledAt: users.disabledAt })
         .from(users)
+        /** Its role in the key's workspace (#532); no membership, no key. */
+        .innerJoin(
+          workspaceMembers,
+          and(
+            eq(workspaceMembers.userId, users.id),
+            eq(workspaceMembers.workspaceId, scope.workspaceId),
+          ),
+        )
         .where(eq(users.id, createdByUserId))
         .for("share");
       if (!creator || creator.disabledAt !== null) {
@@ -174,14 +194,14 @@ export async function findDashboardKeyFor(actor: KeyActor): Promise<ApiKey | und
  *
  * @param id - The API key ID to update
  * @param input - Fields to change (all optional)
- * @param actor - The signed-in dashboard account, if any
+ * @param scope - Whose keys the caller may reach
  * @returns The updated row, or undefined if no key with that ID exists
  *          (or the actor may not see it)
  */
 export async function updateApiKey(
   id: string,
   input: UpdateApiKeyInput,
-  actor?: KeyActor,
+  scope: KeyScope,
 ): Promise<ApiKey | undefined> {
   const set: Partial<typeof apiKeys.$inferInsert> = {};
   if (input.name !== undefined) set.name = input.name;
@@ -194,20 +214,24 @@ export async function updateApiKey(
     const [current] = await db
       .select()
       .from(apiKeys)
-      .where(and(eq(apiKeys.id, id), keyScope(actor)));
+      .where(and(eq(apiKeys.id, id), keyScope(scope)));
     return current;
   }
 
-  logger.info("Updating API key", { id, fields: Object.keys(set), actorId: actor?.id });
+  logger.info("Updating API key", {
+    id,
+    fields: Object.keys(set),
+    actorId: actorIdOf(scope),
+  });
 
   const [apiKey] = await db
     .update(apiKeys)
     .set(set)
-    .where(and(eq(apiKeys.id, id), keyScope(actor)))
+    .where(and(eq(apiKeys.id, id), keyScope(scope)))
     .returning();
 
   if (!apiKey) {
-    logger.warn("API key not found for update", { id, actorId: actor?.id });
+    logger.warn("API key not found for update", { id, actorId: actorIdOf(scope) });
     return undefined;
   }
 
@@ -221,13 +245,13 @@ export async function updateApiKey(
  * member `actor` (#219, dashboard) only the keys that member created. The
  * serializer strips keyHash from the response so no secrets are leaked.
  *
- * @param actor - The signed-in dashboard account, if any
+ * @param scope - Whose keys the caller may reach
  * @returns Array of API key rows
  */
-export async function listApiKeys(actor?: KeyActor): Promise<ApiKey[]> {
-  logger.debug("Listing API keys", { actorId: actor?.id });
+export async function listApiKeys(scope: KeyScope): Promise<ApiKey[]> {
+  logger.debug("Listing API keys", { actorId: actorIdOf(scope) });
 
-  const keys = await db.select().from(apiKeys).where(keyScope(actor));
+  const keys = await db.select().from(apiKeys).where(keyScope(scope));
 
   logger.debug("API keys listed", { count: keys.length });
 
@@ -245,15 +269,15 @@ export async function listApiKeys(actor?: KeyActor): Promise<ApiKey[]> {
  * a member can only revoke its own keys: anyone else's is "not found".
  *
  * @param id - The API key ID to revoke (e.g. "key_a1b2c3...")
- * @param actor - The signed-in dashboard account, if any
+ * @param scope - Whose keys the caller may reach
  * @returns The updated API key row, or undefined if not found (or the
  *          actor may not see it)
  */
 export async function revokeApiKey(
   id: string,
-  actor?: KeyActor,
+  scope: KeyScope,
 ): Promise<ApiKey | undefined> {
-  logger.info("Revoking API key", { id, actorId: actor?.id });
+  logger.info("Revoking API key", { id, actorId: actorIdOf(scope) });
 
   const [apiKey] = await db
     .update(apiKeys)
@@ -261,11 +285,11 @@ export async function revokeApiKey(
       isActive: false,
       disabledReason: sql`COALESCE(${apiKeys.disabledReason}, 'revoked')`,
     })
-    .where(and(eq(apiKeys.id, id), keyScope(actor)))
+    .where(and(eq(apiKeys.id, id), keyScope(scope)))
     .returning();
 
   if (!apiKey) {
-    logger.warn("API key not found for revocation", { id, actorId: actor?.id });
+    logger.warn("API key not found for revocation", { id, actorId: actorIdOf(scope) });
     return undefined;
   }
 
@@ -336,8 +360,9 @@ export async function findById(id: string): Promise<ApiKey | undefined> {
 export async function setApiKeyAdmin(
   id: string,
   isAdmin: boolean,
+  workspaceId: string,
 ): Promise<SetApiKeyAdminResult> {
-  logger.info("Setting API key admin flag", { id, isAdmin });
+  logger.info("Setting API key admin flag", { id, isAdmin, workspaceId });
 
   const creatorMayHoldAdmin = or(
     isNull(apiKeys.createdByUserId),
@@ -345,25 +370,34 @@ export async function setApiKeyAdmin(
       db
         .select({ one: sql`1` })
         .from(users)
+        .innerJoin(
+          workspaceMembers,
+          and(
+            eq(workspaceMembers.userId, users.id),
+            eq(workspaceMembers.workspaceId, apiKeys.workspaceId),
+          ),
+        )
         .where(
           and(
             eq(users.id, apiKeys.createdByUserId),
-            inArray(users.role, ADMIN_ROLES),
+            inArray(workspaceMembers.role, ADMIN_ROLES),
             isNull(users.disabledAt),
           ),
         ),
     ),
   );
 
+  /** Only a key of the workspace (#527); another one's is "not found". */
+  const target = and(eq(apiKeys.id, id), keyScope({ workspaceId }));
   const [apiKey] = await db
     .update(apiKeys)
     .set({ isAdmin })
-    .where(isAdmin ? and(eq(apiKeys.id, id), creatorMayHoldAdmin) : eq(apiKeys.id, id))
+    .where(isAdmin ? and(target, creatorMayHoldAdmin) : target)
     .returning();
 
   if (apiKey) return { ok: true, apiKey };
 
-  const current = await findById(id);
+  const [current] = await db.select().from(apiKeys).where(target);
   if (!current) {
     logger.warn("API key not found for admin flag update", { id });
     return { ok: false, reason: "not_found" };

@@ -11,6 +11,7 @@ import type {
   TemplateChangeResult,
   UpdateTemplateInput,
 } from "../types/template.types.ts";
+import { keyWorkspace } from "../../workspaces/services/key-workspace.service.ts";
 
 /** Largest rendered html or text body (same cap as an inline send body). */
 export const MAX_RENDERED_BODY_LENGTH = 5 * 1024 * 1024;
@@ -96,6 +97,7 @@ export async function createTemplate(
     .values({
       id,
       apiKeyId,
+      workspaceId: keyWorkspace(apiKeyId),
       name: input.name,
       subject: input.subject,
       html: input.html ?? null,
@@ -133,14 +135,20 @@ export async function listTemplates(
   return { data, total: counted?.count ?? 0 };
 }
 
-/** Returns all templates across all API keys (dashboard use). */
-export async function listAllTemplates(): Promise<Template[]> {
-  return db.select().from(templates);
+/** A workspace's templates, across its API keys (dashboard use, #527). */
+export async function listWorkspaceTemplates(workspaceId: string): Promise<Template[]> {
+  return db.select().from(templates).where(eq(templates.workspaceId, workspaceId));
 }
 
-/** Returns a template by ID without API key scoping (dashboard use). */
-export async function getTemplateByIdUnscoped(id: string): Promise<Template | undefined> {
-  const [row] = await db.select().from(templates).where(eq(templates.id, id));
+/** A template of the workspace by ID, whichever key owns it (dashboard use, #527). */
+export async function getWorkspaceTemplate(
+  id: string,
+  workspaceId: string,
+): Promise<Template | undefined> {
+  const [row] = await db
+    .select()
+    .from(templates)
+    .where(and(eq(templates.id, id), eq(templates.workspaceId, workspaceId)));
   return row;
 }
 
@@ -221,7 +229,7 @@ async function templateForChange(
   actor: TemplateActor,
   action: "update" | "delete",
 ): Promise<TemplateChangeResult> {
-  const template = await getTemplateByIdUnscoped(id);
+  const template = await getWorkspaceTemplate(id, actor.workspaceId);
   if (!template) {
     logger.warn("Template not found for dashboard change", {
       id,

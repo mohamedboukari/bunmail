@@ -19,6 +19,7 @@ src/modules/domains/
 │   ├── dns-verification.service.ts ← SPF/DKIM/DMARC DNS verification (pass, fail or unknown)
 │   ├── domain-check-state.ts       ← Verification state machine: failure count, flip, schedule (#250)
 │   ├── domain-check.service.ts     ← Stores a check and its webhook event in one transaction (#250)
+│   ├── domain-workspace.service.ts ← The workspace that owns a domain name (#521)
 │   ├── domain-reverify.service.ts  ← Scheduled re-verification worker: claim, check, reschedule (#250)
 │   ├── dmarc-check.service.ts      ← DMARC discovery, org-domain fallback, strict tag parsing (#250)
 │   ├── domain-dns-status.service.ts ← Cached live DMARC check + MX status, mail-flow summary (#250)
@@ -56,7 +57,7 @@ Table: `domains`
 | Column            | Type           | Constraints                  |
 |-------------------|----------------|------------------------------|
 | id                | varchar(36)    | PK, prefixed `dom_`          |
-| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515: The owning workspace (#514) |
+| workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
 | name              | varchar(255)   | NOT NULL, UNIQUE             |
 | dkim_private_key  | text           | nullable (auto-generated, **AES-256-GCM encrypted at rest**: `v1:<iv>:<ct>:<tag>` format, see #23) |
 | dkim_public_key   | text           | nullable (auto-generated, plaintext: published in DNS) |
@@ -244,30 +245,24 @@ The verdict is `ready` (valid record, DMARC enforces, logo passes), `not-ready` 
 ### domain.service.ts
 
 #### `createDomain(input): Promise<Domain>`
-Creates a domain record and auto-generates a 2048-bit RSA keypair for DKIM signing. The name is normalised and checked (see Domain Name above; a refused one throws `InvalidDomainNameError`, `422 INVALID_DOMAIN_NAME`, #406) and stored in that form; a name already registered in any form throws `DomainAlreadyRegisteredError` (`409 DOMAIN_ALREADY_REGISTERED`). Lookups by name (`domainNameIs`, used by `getDomainByName`, `domainExistsByName`, the sender-domain check and the queue's legacy lookup) ignore case and normalise the name the same way; when that changes more than the case, the name trimmed and lowercased as before #406 matches too, so a row stored in that form is still found. The key is generated under `input.dkimSelector` (default `bunmail`; an invalid one throws `InvalidDkimSelectorError`, #250). `input.createdByUserId` (#219) records who added it: the dashboard user, or over REST the calling key's user (null = the owner). `input.trackOpens` / `input.trackClicks` (#187) set the tracking opt-in, off when omitted. `input.workspaceId` (#520) is the owning workspace: the calling key's over REST; omitted means the default workspace (the dashboard, until #522). Names stay unique on the instance, so a name another workspace owns is also `409` ("already registered on this instance").
+Creates a domain record and auto-generates a 2048-bit RSA keypair for DKIM signing. The name is normalised and checked (see Domain Name above; a refused one throws `InvalidDomainNameError`, `422 INVALID_DOMAIN_NAME`, #406) and stored in that form; a name already registered in any form throws `DomainAlreadyRegisteredError` (`409 DOMAIN_ALREADY_REGISTERED`). Lookups by name (`domainNameIs`, used by `getDomainByName`, `domainExistsByName`, the sender-domain check and the queue's legacy lookup) ignore case and normalise the name the same way; when that changes more than the case, the name trimmed and lowercased as before #406 matches too, so a row stored in that form is still found. The key is generated under `input.dkimSelector` (default `bunmail`; an invalid one throws `InvalidDkimSelectorError`, #250). `input.createdByUserId` (#219) records who added it: the dashboard user, or over REST the calling key's user (null = the owner). `input.trackOpens` / `input.trackClicks` (#187) set the tracking opt-in, off when omitted. `input.workspaceId` (#520, required since #528) is the owning workspace: the calling key's over REST; the dashboard's current one from the dashboard (#527). Names stay unique on the instance, so a name another workspace owns is also `409` ("already registered on this instance").
 
 #### `getDkimDnsRecord(domain): string | null`
 Returns the DKIM DNS TXT record value (`v=DKIM1; k=rsa; p=<base64>`) for a domain.
 
-#### `listDomains(): Promise<Domain[]>`
-Returns all registered domains, across workspaces: for background work (scheduled re-verification, MTA-STS, BIMI) and the dashboard until it is scoped (#522).
-
-#### `getDomainById(id): Promise<Domain | undefined>`
-Returns a single domain by ID, in any workspace.
-
 #### `listDomainsInWorkspace(workspaceId)` / `getDomainInWorkspace(id, workspaceId)` (#520)
-The REST API's reads: only the domains of the calling key's workspace. Another workspace's domain reads as missing, so every `/:id` route answers `404` and never reveals that the id exists; the routes that change a domain check it first.
+The reads of the REST API (the calling key's workspace) and the dashboard (the session's, #527). Another workspace's domain reads as missing, so its id is never revealed. Every function that changes a domain takes the `workspaceId` too and applies it in the same statement. Background work (scheduled re-verification, MTA-STS) queries every workspace itself.
 
 #### `getDomainByName(name): Promise<Domain | undefined>`
 Returns a single domain by its name. Used by the inbound-notification path (#106) to resolve the recipient domain's `notify_email` + DKIM material.
 
-#### `updateDomainNotifyEmail(id, notifyEmail): Promise<Domain | undefined>`
+#### `updateDomainNotifyEmail(id, workspaceId, notifyEmail): Promise<Domain | undefined>`
 Sets (or clears, when passed `null`) the inbound-notification address for a domain (#106). Returns `undefined` when no row matches the id.
 
-#### `updateDomainSettings(id, changes): Promise<Domain | undefined>`
+#### `updateDomainSettings(id, workspaceId, changes): Promise<Domain | undefined>`
 Updates `unsubscribeEmail` and/or `unsubscribeUrl` (#243), `trackOpens` / `trackClicks` (#187) and `mtaStsMode` (#472, which drops the served-domains cache so the change is served at once); only the fields present in `changes` are written, `null` clears an unsubscribe override. Called `updateDomainUnsubscribe` before #187. Used by `PATCH /api/v1/domains/:id` and the domain page in the dashboard.
 
-#### `deleteDomain(id): Promise<Domain | undefined>`
+#### `deleteDomain(id, workspaceId): Promise<Domain | undefined>`
 Hard-deletes a domain and its keys, then drops its cached tracking epoch (#424), so its click links stop redirecting in this process at once (other replicas within 30 seconds), and the served MTA-STS domains (#472).
 
 #### `findNonCanonicalDomainNames(): Promise<NonCanonicalDomainName[]>`
@@ -283,12 +278,12 @@ Pure helpers shared by create, rotation and Verify: `generateDkimKeyPair()`, `is
 
 ### dkim-rotation.service.ts (#250)
 
-- `startDkimRotation(id, audit, now?)`, `completeDkimRotation(id, audit, deps?, now?)`, `cancelDkimRotation(id, audit)`: the steps above. Each returns the updated domain, or `undefined` for an unknown id, and throws `DkimRotationError` (`409` with `code`) when the domain's state refuses the step. Each locks the row (`FOR UPDATE`) and writes the change and its audit event in one transaction. Complete looks up DNS before the transaction and, inside it, checks that the pending key is still the one it looked up.
+- `startDkimRotation(id, workspaceId, audit, now?)`, `completeDkimRotation(id, workspaceId, audit, deps?, now?)`, `cancelDkimRotation(id, workspaceId, audit)`: the steps above. Each returns the updated domain, or `undefined` for an unknown id, and throws `DkimRotationError` (`409` with `code`) when the domain's state refuses the step. Each locks the row (`FOR UPDATE`) and writes the change and its audit event in one transaction. Complete looks up DNS before the transaction and, inside it, checks that the pending key is still the one it looked up.
 - `checkDkimKeyPublished(domain, selector, pem, deps?)`: the publish check with its reason; the TXT lookup goes through the domains DNS seam (`resolveDomainTxt`), so `setDomainDnsDeps()` stubs it in tests.
 
 ### tracking-revocation.service.ts (#424)
 
-- `revokeTrackingLinks(id, audit)`: bumps `tracking_epoch` by one and records `domain.tracking_links_revoked` (`{ epoch }`, the new value) in one transaction, then drops the domain's cached epoch in this process (`forgetTrackingEpoch`, tracking module). Returns the updated domain, or `undefined` for an unknown id (logged at `warn`, nothing audited). At the highest epoch it throws `TrackingEpochExhaustedError` (`409 TRACKING_EPOCH_EXHAUSTED`, mapped by the global error handler, an error flash in the dashboard), logged at `warn`, nothing changed.
+- `revokeTrackingLinks(id, workspaceId, audit)`: bumps `tracking_epoch` by one and records `domain.tracking_links_revoked` (`{ epoch }`, the new value) in one transaction, then drops the domain's cached epoch in this process (`forgetTrackingEpoch`, tracking module). Returns the updated domain, or `undefined` for an unknown id (logged at `warn`, nothing audited). At the highest epoch it throws `TrackingEpochExhaustedError` (`409 TRACKING_EPOCH_EXHAUSTED`, mapped by the global error handler, an error flash in the dashboard), logged at `warn`, nothing changed.
 
 ### domain-dkim.service.ts
 

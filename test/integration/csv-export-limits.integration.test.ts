@@ -59,7 +59,14 @@ function exportEvents(): Promise<Array<typeof auditEvents.$inferSelect>> {
 /** The admin as the route context carries it. */
 function adminAuth(): DashboardAuth {
   return {
-    user: { id: ids.admin, email: "admin@example.com", role: "admin" },
+    workspaceId: "ws_default",
+    user: {
+      id: ids.admin,
+      email: "admin@example.com",
+      role: "admin",
+      highestRole: "admin",
+      isInstanceOwner: false,
+    },
     session: { id: "ses_x", assurance: "password" },
   };
 }

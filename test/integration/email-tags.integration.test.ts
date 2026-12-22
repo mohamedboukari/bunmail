@@ -357,8 +357,8 @@ describe("GET /api/v1/emails?tag=", () => {
 
   test("the filter is served by the GIN index", async () => {
     await db.execute(sql`
-      INSERT INTO emails (id, api_key_id, from_address, to_address, subject, status, tags)
-      SELECT 'msg_bulk_' || g, ${key.id}, 'a@example.com', 'b@example.org', 's', 'sent',
+      INSERT INTO emails (id, workspace_id, api_key_id, from_address, to_address, subject, status, tags)
+      SELECT 'msg_bulk_' || g, 'ws_default', ${key.id}, 'a@example.com', 'b@example.org', 's', 'sent',
              jsonb_build_object('order', 'o' || g)
       FROM generate_series(1, 5000) AS g
     `);

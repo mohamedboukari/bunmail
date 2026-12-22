@@ -1,5 +1,6 @@
 import type { Context } from "elysia";
 import { logger } from "../utils/logger.ts";
+import { DEFAULT_WORKSPACE_ID } from "../modules/workspaces/types/workspace.types.ts";
 import { ForbiddenPage } from "./routes/forbidden.tsx";
 import type {
   ActiveSession,
@@ -21,8 +22,8 @@ import type {
  * ```
  *
  * Every dashboard route registered after the session guard carries one of
- * `ownerGuard`, `adminGuard` or `memberGuard`, and is listed in the route
- * table of `test/integration/dashboard-route-access.integration.test.ts`,
+ * `ownerGuard`, `adminGuard`, `accountsGuard` or `memberGuard`, and is
+ * listed in the route table of `test/integration/dashboard-route-access.integration.test.ts`,
  * which fails on any route missing from it.
  *
  * A denial is a 403 with a small server-rendered page and a `warn` log
@@ -60,10 +61,22 @@ type RouteGuard = (ctx: GuardContext) => string | Promise<string> | undefined;
 /**
  * Builds the `auth` context from the guard's session lookup. Pure: the
  * lookup already returned every field, so no further query is needed.
+ * The membership is a parameter because the lookup's may be `null`: the
+ * caller must have refused that case (#526).
  */
-export function toDashboardAuth(session: ActiveSession): DashboardAuth {
+export function toDashboardAuth(
+  session: ActiveSession,
+  membership: { workspaceId: string; role: UserRole },
+): DashboardAuth {
   return {
-    user: { id: session.userId, email: session.email, role: session.role },
+    workspaceId: membership.workspaceId,
+    user: {
+      id: session.userId,
+      email: session.email,
+      role: membership.role,
+      highestRole: session.highestRole,
+      isInstanceOwner: session.isInstanceOwner,
+    },
     session: { id: session.sessionId, assurance: session.assurance },
   };
 }
@@ -139,6 +152,29 @@ export const ownerGuard: RouteGuard = requireRole("owner");
 
 /** Admins and the owner: management actions and destructive operations. */
 export const adminGuard: RouteGuard = requireRole("admin");
+
+/**
+ * Admins, in the default workspace only (#532): the Users and Invitations
+ * pages manage the accounts of the whole instance from there until members
+ * are managed per workspace (#533). Without it, an admin of another
+ * workspace would see every account.
+ */
+export const accountsGuard: RouteGuard = (ctx) => {
+  const denied = adminGuard(ctx);
+  if (denied !== undefined) return denied;
+  const { auth, request, path, set } = ctx;
+  if (auth.workspaceId === DEFAULT_WORKSPACE_ID) return undefined;
+  logger.warn("Dashboard access denied: accounts are managed in the default workspace", {
+    userId: auth.user.id,
+    workspaceId: auth.workspaceId,
+    method: request.method,
+    path,
+  });
+  set.status = 403;
+  return (
+    <ForbiddenPage message="Accounts and invitations are managed from the default workspace." />
+  );
+};
 
 /**
  * Any signed-in account. Lets every session the session guard admitted

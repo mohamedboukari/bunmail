@@ -15,6 +15,7 @@ import { generateId } from "../utils/id.ts";
 import { generateApiKey } from "../utils/crypto.ts";
 import { logger } from "../utils/logger.ts";
 import { loggableError } from "../utils/db-error.ts";
+import { DEFAULT_WORKSPACE_ID } from "../modules/workspaces/types/workspace.types.ts";
 
 async function seed() {
   logger.info("Seeding test API key...");
@@ -29,6 +30,7 @@ async function seed() {
     .insert(apiKeys)
     .values({
       id,
+      workspaceId: DEFAULT_WORKSPACE_ID,
       name: "Development Test Key",
       keyHash: hash,
       keyPrefix: prefix,

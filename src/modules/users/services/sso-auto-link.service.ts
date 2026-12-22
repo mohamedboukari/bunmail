@@ -11,6 +11,7 @@ import type {
   SsoAutoLinkRefusal,
 } from "../types/sso.types.ts";
 import { recordAuditEvent } from "../../audit/services/audit.service.ts";
+import { highestRoleOf } from "../../workspaces/services/membership.service.ts";
 import { firstFactorAssurance } from "./login.service.ts";
 import { SSO_CREDENTIAL, ssoAutoLinkRefusal } from "./sso-link-policy.service.ts";
 import { openLinkedSession } from "./sso-sign-in.service.ts";
@@ -66,7 +67,7 @@ function accountRows(executor: DbExecutor, where: SQL): Promise<AutoLinkAccount[
   return executor
     .select({
       userId: users.id,
-      role: users.role,
+      role: highestRoleOf(users.id),
       disabledAt: users.disabledAt,
       hasSecondFactor: hasSecondFactor(users.id),
     })

@@ -4,6 +4,20 @@ A record of security-relevant actions, for the owner and admins: who did what, w
 
 It is read on the **Audit log** page (`GET /dashboard/audit-log`, admins and the owner). There is no REST endpoint.
 
+## Who sees what (#528)
+
+Every event is either a **workspace** event or an **instance** event, decided by its action (`WorkspaceAuditAction`):
+
+| Events | Actions | Read by |
+|---|---|---|
+| Workspace | `api_key.*`, `domain.*`, `webhook.*`, `suppression.*`, `export.downloaded` | that workspace's admins, and the owner while it is their current workspace |
+| Instance | everything else: `auth.*`, `user.*`, `audit_log.purged` | the instance owner only |
+
+- **The workspace is recorded, not guessed.** `workspaceId` is a required field of a workspace event, so an action that forgets it does not compile. It is the calling key's workspace over REST and the session's current one on the dashboard. Passed with an instance action, it is not stored.
+- **One rule for every view.** The page, its actor filter and the CSV export all go through the same `AuditViewer` (`auditViewerOf(auth)`: the workspace, and whether instance events are included), applied in the query.
+- **Events from before the upgrade** were filed once by migration `0052`: under the workspace of the API key that acted, else under the default one. Instance events still name none.
+- **Admins no longer see sign-ins and account changes.** An account can belong to several workspaces, so where it signed in from is not one workspace's business.
+
 ## Module layout
 
 ```
@@ -22,7 +36,7 @@ Dashboard side: `src/pages/plugins/audit-log.plugin.tsx` (the route), `src/pages
 | Column | Type | Notes |
 |---|---|---|
 | `id` | varchar(36) PK | `aud_` + 24 hex |
-| `workspace_id` | varchar(36), nullable, FK `workspaces` RESTRICT | the workspace of a workspace action; null for instance actions such as sign-ins (#514) |
+| `workspace_id` | varchar(36), nullable, FK `workspaces` RESTRICT | the workspace of a workspace action; null for instance actions such as sign-ins (#514, #528) |
 | `occurred_at` | timestamptz, default `now()` | database clock |
 | `actor_type` | varchar(10), CHECK | `user`, `api_key` or `system` |
 | `actor_id` | text, nullable | `usr_` or `key_` id; null for `system`, and for a sign-in attempt whose email matched no account |
@@ -34,11 +48,11 @@ Dashboard side: `src/pages/plugins/audit-log.plugin.tsx` (the route), `src/pages
 | `user_agent` | text, nullable | the `User-Agent`, cut to 256 characters |
 | `metadata` | jsonb, nullable | small typed details per action (below); stored as real JSON (`src/db/jsonb.ts`) |
 
-Indexes: `(occurred_at DESC, id DESC)` (the page and the purge), `(action, occurred_at DESC)`, `(actor_id, occurred_at DESC)`.
+Indexes: `(occurred_at DESC, id DESC)` (the page and the purge), `(action, occurred_at DESC)`, `(actor_id, occurred_at DESC)`, `(workspace_id, occurred_at DESC, id DESC)` (a workspace's events, #528).
 
 **No foreign keys to users, keys or domains** (only `workspace_id` references `workspaces`, #514). Actor and target are snapshots: deleting a user, an API key or a domain never deletes, blocks or rewrites its history. A label left out by the caller is read from the live row in the same `INSERT` (users: email, API keys: name, domains: name); a deleted row's label is passed explicitly (a removed account keeps its email in `target_label`).
 
-**Append-only.** The application inserts and, for retention only, deletes. Migration `0028` adds a statement-level trigger, `audit_events_no_update`, that raises `audit_events is append-only: UPDATE is not allowed` (SQLSTATE `42501`) on any `UPDATE` of the table, from any connection: a bug or an injected query through the application cannot rewrite an entry. `DELETE` stays allowed for the retention purge. A database superuser (or the table owner, who can drop the trigger) can still alter or delete rows; nothing is shipped off the host.
+**Append-only.** The application inserts and, for retention only, deletes. Migration `0028` adds a statement-level trigger, `audit_events_no_update`, that raises `audit_events is append-only: UPDATE is not allowed` (SQLSTATE `42501`) on any `UPDATE` of the table, from any connection: a bug or an injected query through the application cannot rewrite an entry. One migration did, once: `0052` (#528) switches the trigger off to fill in `workspace_id`, and no other column, on past events, and back on in the same transaction, with the table locked against other writes. `DELETE` stays allowed for the retention purge. A database superuser (or the table owner, who can drop the trigger) can still alter or delete rows; nothing is shipped off the host.
 
 ## Writing events
 
@@ -49,7 +63,7 @@ recordAuditEvent(input, tx?)
 - **With `tx`** (the change already runs in a transaction): the row is inserted in that transaction, so the change and its record commit or roll back together. A failed insert throws `AuditStoreError` and the change rolls back with it. Used by owner setup and `reset-owner`, invitations (create, resend, revoke, accept), every account action of the Users page (role, deactivate, reactivate, remove, transfer, reset link), password reset completion, password change, two-factor enable, disable and recovery code regeneration, and an SSO link, unlink, sign-in and link by verified email (#224: the row commits with the session it opened).
 - **Without** (sign-in, sign-out, session revocation, token reuse, API key, domain, webhook and suppression changes, which are single statements): the row is inserted right after the outcome is decided. A failure is logged at `error` (`Audit event not recorded`, with the action, the actor and target ids and the SQLSTATE: never a label or the user agent) and never reaches the user's request.
 
-`input` is typed per action (`AuditEventInput<A>`): `metadata` is required exactly when the action declares a shape, and can only carry that shape's fields. As a last line of defence, a metadata key that looks like a secret (`password`, `secret`, `token`, `hash`, `cookie`, `credential`, `private`, `code`) is dropped with a `warn`. Metadata never carries passwords, tokens or their hashes, API keys, TOTP or recovery codes, webhook secrets or URLs (a webhook is labelled by its origin only: Slack- and Discord-style URLs carry the credential in the path), or message content.
+`input` is typed per action (`AuditEventInput<A>`): `metadata` is required exactly when the action declares a shape, and can only carry that shape's fields; `workspaceId` is required exactly when the action belongs to a workspace (#528). As a last line of defence, a metadata key that looks like a secret (`password`, `secret`, `token`, `hash`, `cookie`, `credential`, `private`, `code`) is dropped with a `warn`. Metadata never carries passwords, tokens or their hashes, API keys, TOTP or recovery codes, webhook secrets or URLs (a webhook is labelled by its origin only: Slack- and Discord-style URLs carry the credential in the path), or message content.
 
 **Unknown accounts.** A failed sign-in whose email matches no account is stored with `actor_type = user`, no `actor_id`, no label, and `metadata.reason = unknown_account`: the typed address is never stored. A failed sign-in on an existing account names that account.
 
@@ -113,8 +127,8 @@ Not recorded (yet): SMTP submission AUTH failures and REST requests with an inva
 | Function | What it does |
 |---|---|
 | `recordAuditEvent(input, tx?)` | Writes one event (see above). |
-| `listAuditEvents({ action?, actor?, outcome?, page, limit })` | One page, newest first (ties broken by id), with the total. |
-| `listAuditActors()` | The users and keys seen as actors, each with its latest label, for the page's filter (at most 500). |
+| `listAuditEvents(viewer, { action?, actor?, outcome?, page, limit })` | One page of the events `viewer` may see (#528), newest first (ties broken by id), with the total. |
+| `listAuditActors(viewer)` | The users and keys seen as actors in the events `viewer` may see, each with its latest label, for the page's filter (at most 500). |
 | `purgeOldAuditEvents(retentionDays, batchSize = 5000)` | Deletes events older than the cutoff (database clock), in batches, at most 100 batches per call. |
 | `requestAuditClient(request, socketIp)` / `userAuditContext` / `restAuditContext` | Build the actor, IP and user agent of an HTTP request. |
 
@@ -124,10 +138,11 @@ Not recorded (yet): SMTP submission AUTH failures and REST requests with an inva
 
 ## The page
 
-`GET /dashboard/audit-log` (`adminGuard`: the owner and admins; a member gets the 403 page; the sidebar link is shown to admins and the owner only). `Cache-Control: no-store`. A table of time (UTC, exact), actor (label and id), action (label, code and metadata), target, outcome and client (IP and user agent), 50 per page by default (`?page=`, `?limit=` 25, 50 or 100 from the **Rows per page** select, #429). Filters: `action` (one of the actions), `actor` (`user:<id>`, `api_key:<id>` or `system`) and `outcome`; an unknown value is ignored, never an error. Every value from the log is escaped (`safe`): user agents and key names are chosen by whoever sent the request. Read-only: there is no edit or delete action.
+`GET /dashboard/audit-log` (`adminGuard`: the owner and admins; a member gets the 403 page; the sidebar link is shown to admins and the owner only). The rows follow [Who sees what](#who-sees-what-528), and the text above the table says which events it covers. `Cache-Control: no-store`. A table of time (UTC, exact), actor (label and id), action (label, code and metadata), target, outcome and client (IP and user agent), 50 per page by default (`?page=`, `?limit=` 25, 50 or 100 from the **Rows per page** select, #429). Filters: `action` (one of the actions), `actor` (`user:<id>`, `api_key:<id>` or `system`) and `outcome`; an unknown value is ignored, never an error. Every value from the log is escaped (`safe`): user agents and key names are chosen by whoever sent the request. Read-only: there is no edit or delete action.
 
 ## Tests
 
 - `test/integration/audit-log.integration.test.ts`: labels resolved from the live rows and kept after a delete; IP, user agent and metadata cleaning; an unknown account stored without id or label; a transaction rollback dropping the record with the change; a record refused by the database rolling an account deactivation back; a best-effort failure logged and swallowed; the `UPDATE` trigger (ORM and raw SQL) with `DELETE` still working; retention boundaries across batches and the purge recording itself; a login flood writing `max + 1` rows per address; the page (admins and the owner, a member's 403, the sidebar link, the filters, escaping, paging).
 - `test/integration/audit-events.integration.test.ts`: every wired action, table-driven through the real dashboard and REST plugins (or the service for `boot` and `reset-owner`), with its actor, target, outcome, metadata, IP and user agent; and a sweep proving no password, session token, API key, webhook secret or URL path, invitation or reset token, or TOTP code ever lands in a row.
+- `test/integration/audit-log-workspaces.integration.test.ts` (#528): what the owner and each workspace's admin see on the page, in the actor filter and in the CSV export; a filter that names another workspace's actor finds nothing; the workspace stored by REST and dashboard actions, and none for instance actions; migration `0052` on past events, with the log append-only again afterwards.
 - `test/unit/audit-log.test.ts` (retention bounds, the action list) and `test/unit/login-rate-limit.test.ts` (`shouldAuditLockout`).

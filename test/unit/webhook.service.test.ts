@@ -76,7 +76,7 @@ const fakeDb = {
 
 void mock.module("../../src/db/index.ts", () => ({ db: fakeDb }));
 
-const { createWebhook, listWebhooks, listAllWebhooks, deleteWebhook } =
+const { createWebhook, listWebhooks, listWorkspaceWebhooks, deleteWebhook } =
   await import("../../src/modules/webhooks/services/webhook.service.ts");
 
 const baseHook = {
@@ -108,16 +108,16 @@ describe("createWebhook", () => {
   });
 });
 
-describe("listWebhooks / listAllWebhooks", () => {
+describe("listWebhooks / listWorkspaceWebhooks", () => {
   test("listWebhooks returns the rows the chain resolves to", async () => {
     selectResult = [baseHook, { ...baseHook, id: "whk_2" }];
     const list = await listWebhooks("key_owner", { page: 1, limit: 100 });
     expect(list.data).toHaveLength(2);
   });
 
-  test("listAllWebhooks returns rows unscoped", async () => {
+  test("listWorkspaceWebhooks returns rows unscoped", async () => {
     selectResult = [baseHook];
-    const list = await listAllWebhooks();
+    const list = await listWorkspaceWebhooks("ws_default");
     expect(list).toHaveLength(1);
   });
 });

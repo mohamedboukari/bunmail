@@ -1,4 +1,5 @@
 import { mock, beforeAll } from "bun:test";
+import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 import type {
   AcceptInvitationResult,
@@ -144,8 +145,8 @@ export const templateServiceMock = (): Record<string, unknown> => ({
   renderTemplate: mock(() => ""),
   createTemplate: mock(() => Promise.resolve({})),
   listTemplates: mock(() => Promise.resolve([])),
-  listAllTemplates: mock(() => Promise.resolve([])),
-  getTemplateByIdUnscoped: mock(() => Promise.resolve(undefined)),
+  listWorkspaceTemplates: mock(() => Promise.resolve([])),
+  getWorkspaceTemplate: mock(() => Promise.resolve(undefined)),
   getTemplateById: mock(() => Promise.resolve(undefined)),
   updateTemplate: mock(() => Promise.resolve({})),
   deleteTemplate: mock(() => Promise.resolve(undefined)),
@@ -226,7 +227,10 @@ export const findActiveSession = mock((token: string): Promise<ActiveSession | n
       userId: s.userId,
       email: s.email,
       role: s.role,
+      highestRole: s.role,
+      isInstanceOwner: s.role === "owner",
       assurance: s.assurance,
+      workspaceId: "ws_default",
       /** No second factor (#220, #223): its SQL and the 2FA flows are integration-tested. */
       hasSecondFactor: false,
       /** No SSO link (#224): integration-tested. */
@@ -765,11 +769,11 @@ export function registerDashboardMocks(): void {
   }));
   void mock.module("../../src/modules/emails/services/email.service.ts", () => ({
     /** Reads */
-    listAllEmails: mock(() => Promise.resolve({ data: [], total: 0 })),
+    listWorkspaceEmails: mock(() => Promise.resolve({ data: [], total: 0 })),
     listEmails: mock(() => Promise.resolve({ data: [], total: 0 })),
     /** Mocks leak across e2e files: the emails API routes call it too (#189). */
     checkTagFilters: mock(() => []),
-    getEmailByIdUnscoped: mock(() => Promise.resolve(undefined)),
+    getWorkspaceEmail: mock(() => Promise.resolve(undefined)),
     getEmailById: mock(() => Promise.resolve(undefined)),
     createEmail,
     /** Attachment metadata (#181), and the download lookup: none here. */
@@ -784,17 +788,17 @@ export function registerDashboardMocks(): void {
      *  without stripping fields they depend on. */
     trashEmail: mock(() => Promise.resolve(undefined)),
     trashEmails: mock(() => Promise.resolve(0)),
-    trashEmailUnscoped: mock(() => Promise.resolve(undefined)),
-    trashEmailsUnscoped: mock(() => Promise.resolve(0)),
+    trashWorkspaceEmail: mock(() => Promise.resolve(undefined)),
+    trashWorkspaceEmails: mock(() => Promise.resolve(0)),
     restoreEmail: mock(() => Promise.resolve(undefined)),
-    restoreEmailUnscoped: mock(() => Promise.resolve(undefined)),
+    restoreWorkspaceEmail: mock(() => Promise.resolve(undefined)),
     permanentDeleteEmail: mock(() => Promise.resolve(undefined)),
-    permanentDeleteEmailUnscoped: mock(() => Promise.resolve(undefined)),
+    permanentDeleteWorkspaceEmail: mock(() => Promise.resolve(undefined)),
     emptyEmailsTrash: mock(() => Promise.resolve(0)),
-    emptyEmailsTrashUnscoped: mock(() => Promise.resolve(0)),
+    emptyWorkspaceEmailsTrash: mock(() => Promise.resolve(0)),
     listTrashedEmails: mock(() => Promise.resolve({ data: [], total: 0 })),
-    listTrashedEmailsUnscoped: mock(() => Promise.resolve({ data: [], total: 0 })),
-    getTrashedEmailByIdUnscoped: mock(() => Promise.resolve(undefined)),
+    listWorkspaceTrashedEmails: mock(() => Promise.resolve({ data: [], total: 0 })),
+    getWorkspaceTrashedEmail: mock(() => Promise.resolve(undefined)),
   }));
   void mock.module("../../src/modules/api-keys/services/api-key.service.ts", () => ({
     listApiKeys,
@@ -812,7 +816,6 @@ export function registerDashboardMocks(): void {
     findDashboardKeyFor: mock(() => Promise.resolve(undefined)),
   }));
   void mock.module("../../src/modules/domains/services/domain.service.ts", () => ({
-    listDomains: mock(() => Promise.resolve([])),
     /** The REST API's scoped reads (#520); the dashboard does not call them yet. */
     listDomainsInWorkspace: mock(() => Promise.resolve([])),
     getDomainInWorkspace: mock(() => Promise.resolve(undefined)),
@@ -850,7 +853,6 @@ export function registerDashboardMocks(): void {
             updatedAt: new Date(),
           }),
     ),
-    getDomainById: mock(() => Promise.resolve(undefined)),
     getDomainByName: mock(() => Promise.resolve(undefined)),
     domainExistsByName: mock(() => Promise.resolve(false)),
     updateDomainNotifyEmail: mock(() => Promise.resolve(undefined)),
@@ -877,7 +879,7 @@ export function registerDashboardMocks(): void {
   void mock.module("../../src/modules/webhooks/services/webhook.service.ts", () => ({
     createWebhook: mock(() => Promise.resolve({})),
     listWebhooks: mock(() => Promise.resolve([])),
-    listAllWebhooks: mock(() => Promise.resolve([])),
+    listWorkspaceWebhooks: mock(() => Promise.resolve([])),
     deleteWebhook: mock(() => Promise.resolve(undefined)),
     findWebhookById: mock(() => Promise.resolve(undefined)),
     findWebhooksForEvent: mock(() => Promise.resolve([])),
@@ -974,6 +976,22 @@ export function registerDashboardMocks(): void {
     removeAccount: accountAction,
     transferOwnership: accountAction,
     issuePasswordReset,
+  }));
+  /** Every export: mock.module leaks across files. The SQL ones are integration-tested (#532). */
+  void mock.module("../../src/modules/workspaces/services/membership.service.ts", () => ({
+    setMembership: mock(() => Promise.resolve()),
+    setDefaultWorkspaceRole: mock(() => Promise.resolve()),
+    currentWorkspaceOf: mock(() => sql`null`),
+    defaultWorkspaceRoleOf: mock(() => sql`null`),
+    highestRoleOf: mock(() => sql`null`),
+    highestRoleOfId: mock(() => sql`null`),
+    workspaceAdminIds: mock(() =>
+      Promise.resolve(
+        new Set(
+          ACCOUNTS.filter((a) => !a.disabled && a.role !== "member").map((a) => a.id),
+        ),
+      ),
+    ),
   }));
   void mock.module("../../src/modules/users/services/passkey.service.ts", () => ({
     listPasskeys,

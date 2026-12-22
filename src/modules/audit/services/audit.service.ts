@@ -6,6 +6,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -29,7 +30,9 @@ import type {
   AuditEventInput,
   AuditOutcome,
   AuditTarget,
+  AuditViewer,
 } from "../types/audit.types.ts";
+import { isWorkspaceAuditAction } from "../types/audit.types.ts";
 
 /**
  * What a row is built from: `AuditEventInput` with the per-action
@@ -42,6 +45,7 @@ interface AuditRowInput {
   ip?: string | null;
   userAgent?: string | null;
   target?: AuditTarget;
+  workspaceId?: string;
   metadata?: object | null;
 }
 
@@ -157,6 +161,8 @@ function targetLabel(target: AuditTarget): string | null | SQL {
 function toRow(input: AuditRowInput): PgInsertValue<typeof auditEvents> {
   return {
     id: generateId("aud"),
+    /** Only a workspace action names one (#528); the type makes it required there. */
+    workspaceId: isWorkspaceAuditAction(input.action) ? input.workspaceId : null,
     actorType: input.actor.type,
     ...actorColumns(input.actor),
     action: input.action,
@@ -208,11 +214,21 @@ export async function recordAuditEvent<A extends AuditAction>(
   }
 }
 
-/** The `WHERE` clause of the page's filters; shared with the CSV export (#430). */
+/**
+ * The events `viewer` may see (#528): its workspace's, plus the instance's
+ * (no workspace) for the instance owner.
+ */
+function visibleTo(viewer: AuditViewer): SQL | undefined {
+  const own = eq(auditEvents.workspaceId, viewer.workspaceId);
+  return viewer.includeInstance ? or(own, isNull(auditEvents.workspaceId)) : own;
+}
+
+/** The `WHERE` clause of the page and its filters; shared with the CSV export (#430). */
 export function auditFilterClause(
+  viewer: AuditViewer,
   filters: Omit<AuditEventFilters, "page" | "limit">,
 ): SQL | undefined {
-  const clauses: (SQL | undefined)[] = [];
+  const clauses: (SQL | undefined)[] = [visibleTo(viewer)];
   if (filters.action) clauses.push(eq(auditEvents.action, filters.action));
   if (filters.outcome) clauses.push(eq(auditEvents.outcome, filters.outcome));
   if (filters.actor) {
@@ -231,9 +247,10 @@ export function auditFilterClause(
  * Ties on the timestamp are broken by id, so pages never overlap.
  */
 export async function listAuditEvents(
+  viewer: AuditViewer,
   filters: AuditEventFilters,
 ): Promise<{ data: AuditEvent[]; total: number }> {
-  const where = auditFilterClause(filters);
+  const where = auditFilterClause(viewer, filters);
   try {
     const [data, [countRow]] = await Promise.all([
       db
@@ -255,10 +272,11 @@ export async function listAuditEvents(
 }
 
 /**
- * The users and API keys that appear as actors, each with its most
+ * The users and API keys that appear as actors in the events `viewer` may
+ * see, each with its most
  * recent label, for the page's actor filter. Ordered by label.
  */
-export async function listAuditActors(): Promise<AuditActorOption[]> {
+export async function listAuditActors(viewer: AuditViewer): Promise<AuditActorOption[]> {
   let rows: { type: string; id: string | null; label: string | null }[];
   try {
     rows = await db
@@ -272,6 +290,7 @@ export async function listAuditActors(): Promise<AuditActorOption[]> {
       .from(auditEvents)
       .where(
         and(
+          visibleTo(viewer),
           isNotNull(auditEvents.actorId),
           inArray(auditEvents.actorType, ["user", "api_key"]),
         ),

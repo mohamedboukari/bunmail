@@ -382,8 +382,8 @@ describe("the shared lookup uses suppressions_shared_hard_email_idx", () => {
     const k = await keys();
     /** 4000 rows over two keys, most of them per-key reasons, then fresh statistics. */
     await db.execute(sql`
-      INSERT INTO suppressions (id, api_key_id, email, reason, bounce_type, expires_at, complaint_verified)
-      SELECT 'sup_seed' || g,
+      INSERT INTO suppressions (id, workspace_id, api_key_id, email, reason, bounce_type, expires_at, complaint_verified)
+      SELECT 'sup_seed' || g, 'ws_default',
         CASE WHEN g % 2 = 0 THEN ${k.keyA} ELSE ${k.keyB} END,
         'user' || g || '@example.net',
         CASE g % 4 WHEN 0 THEN 'bounce' WHEN 1 THEN 'complaint'
