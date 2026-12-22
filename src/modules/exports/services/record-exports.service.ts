@@ -6,7 +6,7 @@ import { dmarcReports } from "../../dmarc-reports/models/dmarc-report.schema.ts"
 import { webhookDeliveries } from "../../webhooks/models/webhook-delivery.schema.ts";
 import { workspaceSuppressionsWhere } from "../../suppressions/services/suppression-workspace.service.ts";
 import { auditFilterClause } from "../../audit/services/audit.service.ts";
-import type { AuditEventFilters } from "../../audit/types/audit.types.ts";
+import type { AuditEventFilters, AuditViewer } from "../../audit/types/audit.types.ts";
 import { defineExportSource } from "./keyset.ts";
 import type { ExportColumn, ExportSource, KeysetRow } from "../types/export.types.ts";
 
@@ -115,8 +115,9 @@ const AUDIT_COLUMNS: readonly ExportColumn<AuditExportRow>[] = [
   },
 ];
 
-/** The audit log export, with the page's filters (action, actor, outcome). */
+/** The audit log export: what the page shows `viewer` (#528), with its filters (action, actor, outcome). */
 export function auditLogExport(
+  viewer: AuditViewer,
   filters: Omit<AuditEventFilters, "page" | "limit">,
 ): ExportSource {
   return defineExportSource({
@@ -142,7 +143,7 @@ export function auditLogExport(
           cursorAt: page.cursorAt,
         })
         .from(auditEvents)
-        .where(and(auditFilterClause(filters), page.after))
+        .where(and(auditFilterClause(viewer, filters), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });

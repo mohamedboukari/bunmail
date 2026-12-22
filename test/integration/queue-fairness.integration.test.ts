@@ -38,6 +38,7 @@ async function queueEmails(
 ): Promise<string[]> {
   const rows = Array.from({ length: count }, (_, i) => ({
     id: generateId("msg"),
+    workspaceId: "ws_default",
     apiKeyId,
     fromAddress: "hello@example.com",
     toAddress: "user@example.com",

@@ -59,6 +59,8 @@ export async function revokeTrackingLinks(
     await recordAuditEvent(
       {
         ...audit,
+        /** The domain's workspace, whoever acts (#528). */
+        workspaceId,
         action: "domain.tracking_links_revoked",
         target: { type: "domain", id, label: changed.name },
         metadata: { epoch: changed.trackingEpoch },

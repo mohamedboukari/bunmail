@@ -32,7 +32,10 @@ beforeEach(async () => {
 
 describe("createDomain", () => {
   test("inserts a row with an AES-256-GCM-encrypted DKIM private key", async () => {
-    const created = await createDomain({ name: "example.com" });
+    const created = await createDomain({
+      workspaceId: "ws_default",
+      name: "example.com",
+    });
     expect(created.id).toMatch(/^dom_/);
     expect(created.name).toBe("example.com");
     expect(created.dkimSelector).toBe("bunmail");
@@ -50,7 +53,10 @@ describe("createDomain", () => {
   });
 
   test("public key is NOT encrypted (it's published in DNS, no threat)", async () => {
-    const created = await createDomain({ name: "example.com" });
+    const created = await createDomain({
+      workspaceId: "ws_default",
+      name: "example.com",
+    });
     expect(created.dkimPublicKey).not.toBeNull();
     expect(created.dkimPublicKey).toContain("-----BEGIN PUBLIC KEY-----");
     /** Plaintext, not v1:... */
@@ -58,7 +64,10 @@ describe("createDomain", () => {
   });
 
   test("getDkimDnsRecord returns the publishable v=DKIM1 string", async () => {
-    const created = await createDomain({ name: "example.com" });
+    const created = await createDomain({
+      workspaceId: "ws_default",
+      name: "example.com",
+    });
     const rec = getDkimDnsRecord(created);
     expect(rec).not.toBeNull();
     expect(rec).toMatch(/^v=DKIM1; k=rsa; p=[A-Za-z0-9+/=]+$/);
@@ -66,6 +75,7 @@ describe("createDomain", () => {
 
   test("preserves unsubscribe overrides when provided", async () => {
     const created = await createDomain({
+      workspaceId: "ws_default",
       name: "example.com",
       unsubscribeEmail: "noreply@example.com",
       unsubscribeUrl: "https://example.com/unsub",
@@ -75,10 +85,11 @@ describe("createDomain", () => {
   });
 
   test("notify_email defaults to null and can be set at create time (#106)", async () => {
-    const a = await createDomain({ name: "a.example.com" });
+    const a = await createDomain({ workspaceId: "ws_default", name: "a.example.com" });
     expect(a.notifyEmail).toBeNull();
 
     const b = await createDomain({
+      workspaceId: "ws_default",
       name: "b.example.com",
       notifyEmail: "ops@external.com",
     });
@@ -88,7 +99,10 @@ describe("createDomain", () => {
 
 describe("getDomainByName (#106)", () => {
   test("returns the full row (with DKIM material) for an exact name match", async () => {
-    const created = await createDomain({ name: "example.com" });
+    const created = await createDomain({
+      workspaceId: "ws_default",
+      name: "example.com",
+    });
     const fetched = await getDomainByName("example.com");
     expect(fetched?.id).toBe(created.id);
     /** Carries the encrypted DKIM key so the notify path can sign. */
@@ -103,7 +117,10 @@ describe("getDomainByName (#106)", () => {
 
 describe("updateDomainNotifyEmail (#106)", () => {
   test("sets and then clears the notify address", async () => {
-    const created = await createDomain({ name: "example.com" });
+    const created = await createDomain({
+      workspaceId: "ws_default",
+      name: "example.com",
+    });
 
     const set = await updateDomainNotifyEmail(
       created.id,
@@ -131,20 +148,20 @@ describe("updateDomainNotifyEmail (#106)", () => {
 
 describe("domainExistsByName", () => {
   test("returns true for a registered domain (exact name match)", async () => {
-    await createDomain({ name: "example.com" });
+    await createDomain({ workspaceId: "ws_default", name: "example.com" });
     expect(await domainExistsByName("example.com")).toBe(true);
   });
 
   test("returns false for an unregistered domain", async () => {
-    await createDomain({ name: "example.com" });
+    await createDomain({ workspaceId: "ws_default", name: "example.com" });
     expect(await domainExistsByName("not-registered.com")).toBe(false);
   });
 });
 
 describe("listDomainsInWorkspace / getDomainInWorkspace", () => {
   test("listDomainsInWorkspace returns all domains; getDomainInWorkspace returns one or undefined", async () => {
-    const a = await createDomain({ name: "a.example.com" });
-    const b = await createDomain({ name: "b.example.com" });
+    const a = await createDomain({ workspaceId: "ws_default", name: "a.example.com" });
+    const b = await createDomain({ workspaceId: "ws_default", name: "b.example.com" });
 
     const list = await listDomainsInWorkspace("ws_default");
     expect(list).toHaveLength(2);
@@ -161,7 +178,10 @@ describe("listDomainsInWorkspace / getDomainInWorkspace", () => {
 describe("deleteDomain: ON DELETE SET NULL", () => {
   test("deleting a domain detaches its emails (sets emails.domain_id to NULL) without deleting them", async () => {
     const { id: apiKeyId } = await seed.apiKey();
-    const created = await createDomain({ name: "example.com" });
+    const created = await createDomain({
+      workspaceId: "ws_default",
+      name: "example.com",
+    });
     const { id: emailA } = await seed.email({ apiKeyId, domainId: created.id });
     const { id: emailB } = await seed.email({ apiKeyId, domainId: created.id });
 

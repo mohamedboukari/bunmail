@@ -36,7 +36,7 @@ One factory per table, each returning an `ExportSource`:
 | `tombstonesExport(workspaceId, messageId)` | `workspaceTombstonesWhere` | `purged_at DESC, id DESC` |
 | `inboundExport(workspaceId)` / `inboundTrashExport(workspaceId)` | not trashed / trashed | `received_at` / `deleted_at DESC, id DESC` |
 | `suppressionsExport({ workspaceId, email, apiKeyId })` | `workspaceSuppressionsWhere` | `created_at DESC, id DESC` |
-| `auditLogExport({ action, actor, outcome })` | `auditFilterClause` | `occurred_at DESC, id DESC` |
+| `auditLogExport(viewer, { action, actor, outcome })` | `auditFilterClause`: only what `viewer` may see (#528) | `occurred_at DESC, id DESC` |
 | `dmarcReportsExport(workspaceId, domain)` | the domain | `date_end DESC, id DESC` |
 | `webhookDeliveriesExport(webhookId, status)` | the webhook, the status | `created_at DESC, id DESC` |
 | `apiKeysExport(workspaceId, tab)` | `is_active` by the page's tab | `created_at DESC, id DESC` |

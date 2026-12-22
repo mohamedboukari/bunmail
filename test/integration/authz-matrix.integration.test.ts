@@ -255,6 +255,7 @@ beforeAll(async () => {
   ownedByA.email = (await seed.email({ apiKeyId: a.id, status: "sent" })).id;
   ownedByA.tombstone = "msg_tombstone00000000000000";
   await db.insert(emailTombstones).values({
+    workspaceId: "ws_default",
     id: ownedByA.tombstone,
     apiKeyId: a.id,
     fromAddress: "hello@example.com",

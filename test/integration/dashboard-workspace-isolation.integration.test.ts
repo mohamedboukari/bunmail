@@ -23,6 +23,7 @@ import { inboundEmails } from "../../src/modules/inbound/models/inbound-email.sc
 import { dmarcReports } from "../../src/modules/dmarc-reports/models/dmarc-report.schema.ts";
 import { emailTombstones } from "../../src/modules/emails/models/email-tombstone.schema.ts";
 import { webhookDeliveries } from "../../src/modules/webhooks/models/webhook-delivery.schema.ts";
+import { recordAuditEvent } from "../../src/modules/audit/services/audit.service.ts";
 import { getDashboardStats } from "../../src/modules/emails/services/stats.service.ts";
 import { replyHeadersForInbound } from "../../src/modules/inbound/services/reply-threading.service.ts";
 import {
@@ -221,15 +222,19 @@ beforeAll(async () => {
     })
   ).id;
 
-  /** The seeders write the default workspace; move their rows and mark them. */
-  await db.update(emails).set({ workspaceId: WS_B, subject: MARKER });
+  /** The seeders already file these under the key's workspace; mark them. */
+  await db.update(emails).set({ subject: MARKER });
   await db
     .update(emails)
     .set({ deletedAt: new Date() })
     .where(eq(emails.id, trashed.emails));
-  await db.update(templates).set({ workspaceId: WS_B, name: MARKER });
-  await db.update(webhooks).set({ workspaceId: WS_B });
-  await db.update(suppressions).set({ workspaceId: WS_B });
+  await db.update(templates).set({ name: MARKER });
+
+  await recordAuditEvent({
+    workspaceId: WS_B,
+    action: "api_key.revoked",
+    actor: { type: "api_key", id: key.id },
+  });
 
   const received = {
     workspaceId: WS_B,
@@ -275,7 +280,7 @@ const lists = routes.filter(
   (r) =>
     r.method === "GET" &&
     !r.path.includes("/:") &&
-    !/^\/dashboard\/(login|setup|invite|reset|account|assets|users|invitations|audit-log)/.test(
+    !/^\/dashboard\/(login|setup|invite|reset|account|assets|users|invitations)/.test(
       r.path,
     ),
 );

@@ -118,8 +118,7 @@ export async function createDomain(input: CreateDomainInput): Promise<Domain> {
         trackOpens: input.trackOpens ?? false,
         trackClicks: input.trackClicks ?? false,
         createdByUserId: input.createdByUserId ?? null,
-        /** Omitted: the column default, until #528 drops it. */
-        ...(input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
+        workspaceId: input.workspaceId,
       })
       .returning();
   } catch (error: unknown) {

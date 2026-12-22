@@ -5,7 +5,8 @@ import {
 } from "../../modules/audit/services/audit-context.service.ts";
 import type {
   AuditClient,
-  AuditContext,
+  AuditViewer,
+  WorkspaceAuditContext,
   AuditEventFilters,
 } from "../../modules/audit/types/audit.types.ts";
 import type { DashboardAuth } from "../../modules/users/types/user.types.ts";
@@ -23,13 +24,28 @@ export function dashboardClient(
   return requestAuditClient(request, server?.requestIP(request)?.address);
 }
 
-/** The signed-in user acting through this request. */
+/** The signed-in user acting through this request, in its current workspace (#528). */
 export function dashboardAudit(
   auth: DashboardAuth,
   request: Request,
   server: Context["server"],
-): AuditContext {
-  return userAuditContext(auth.user, dashboardClient(request, server));
+): WorkspaceAuditContext {
+  return {
+    workspaceId: auth.workspaceId,
+    ...userAuditContext(auth.user, dashboardClient(request, server)),
+  };
+}
+
+/**
+ * Whose audit events the signed-in account may see (#528): its current
+ * workspace's, and only for the instance owner the instance's own events
+ * (sign-ins, account changes, two-factor, SSO).
+ */
+export function auditViewerOf(auth: DashboardAuth): AuditViewer {
+  return {
+    workspaceId: auth.workspaceId,
+    includeInstance: auth.user.role === "owner",
+  };
 }
 
 /** An actor id as the log stores them: our own `usr_` / `key_` ids. */

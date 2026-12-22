@@ -19,6 +19,7 @@ import { generateId } from "../../src/utils/id.ts";
 import { db } from "../../src/db/index.ts";
 import { apiKeys } from "../../src/modules/api-keys/models/api-key.schema.ts";
 import { domains } from "../../src/modules/domains/models/domain.schema.ts";
+import { keyWorkspace } from "../../src/modules/workspaces/services/key-workspace.service.ts";
 import {
   workspaceMembers,
   workspaces,
@@ -155,7 +156,7 @@ export const seed = {
       createdByUserId: opts.createdByUserId ?? null,
       isActive: opts.isActive ?? true,
       disabledReason: opts.disabledReason ?? null,
-      ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
+      workspaceId: opts.workspaceId ?? "ws_default",
     });
     return { id, rawKey: raw, keyPrefix: prefix };
   },
@@ -202,7 +203,7 @@ export const seed = {
       createdByUserId: opts.createdByUserId ?? null,
       trackOpens: opts.trackOpens ?? false,
       trackClicks: opts.trackClicks ?? false,
-      ...(opts.workspaceId === undefined ? {} : { workspaceId: opts.workspaceId }),
+      workspaceId: opts.workspaceId ?? "ws_default",
     });
     return { id, name };
   },
@@ -237,6 +238,8 @@ export const seed = {
     await db.insert(emails).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       domainId: opts.domainId ?? null,
       fromAddress: opts.fromAddress ?? "hello@example.com",
       toAddress: opts.toAddress ?? "user@example.com",
@@ -271,6 +274,8 @@ export const seed = {
     await db.insert(webhooks).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       url: opts.url,
       events: opts.events,
       /** Encrypted at rest like `createWebhook` (#259); the plaintext is returned. */
@@ -299,6 +304,8 @@ export const seed = {
     await db.insert(templates).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       name: opts.name ?? "test-template",
       subject: opts.subject ?? "Hi {{name}}",
       html: opts.html ?? "<p>Hi {{name}}</p>",
@@ -325,6 +332,8 @@ export const seed = {
     await db.insert(suppressions).values({
       id,
       apiKeyId: opts.apiKeyId,
+      /** The key's own workspace, as the app writes it. */
+      workspaceId: keyWorkspace(opts.apiKeyId),
       email: opts.email.trim().toLowerCase(),
       reason: opts.reason ?? "manual",
       bounceType: opts.bounceType ?? null,

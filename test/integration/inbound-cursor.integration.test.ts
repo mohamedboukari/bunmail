@@ -57,6 +57,7 @@ async function list(query: string): Promise<{ status: number; body: ListBody }> 
 /** Inserts an inbound row received at `at` (a SQL timestamp literal). */
 async function insertAt(id: string, at: string): Promise<void> {
   await db.insert(inboundEmails).values({
+    workspaceId: "ws_default",
     id,
     fromAddress: "alice@example.org",
     toAddress: "inbox@example.com",

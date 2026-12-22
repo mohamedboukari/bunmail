@@ -119,6 +119,7 @@ beforeAll(async () => {
   await db.update(emails).set({ deletedAt: new Date() }).where(eq(emails.id, trashed.id));
 
   await db.insert(emailTombstones).values({
+    workspaceId: "ws_default",
     id: generateId("msg"),
     apiKeyId: a.id,
     messageId: "<gone@example.com>",
@@ -127,12 +128,17 @@ beforeAll(async () => {
     subject: "purged",
     status: "sent",
     attachments: [
-      { filename: `${SECRET.attachment}.pdf`, contentType: "application/pdf", size: 10 },
+      {
+        filename: `${SECRET.attachment}.pdf`,
+        contentType: "application/pdf",
+        size: 10,
+      },
     ],
   });
 
   for (const deleted of [false, true]) {
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id: generateId("inb"),
       fromAddress: "customer@example.org",
       toAddress: "support@example.com",
@@ -159,6 +165,7 @@ beforeAll(async () => {
   await db.insert(dmarcReports).values([
     {
       id: generateId("dmr"),
+      workspaceId: "ws_default",
       orgName: "google.com",
       orgEmail: "noreply-dmarc@google.com",
       reportId: "r-1",
@@ -170,6 +177,7 @@ beforeAll(async () => {
     },
     {
       id: generateId("dmr"),
+      workspaceId: "ws_default",
       orgName: "yahoo.com",
       orgEmail: "dmarc@yahoo.com",
       reportId: "r-2",
@@ -222,6 +230,7 @@ beforeAll(async () => {
   });
 
   await recordAuditEvent({
+    workspaceId: "ws_default",
     action: "api_key.created",
     actor: { type: "user", id: ctx.adminId },
     target: { type: "api_key", id: a.id },
@@ -422,6 +431,7 @@ describe("CSV export cell contents (#430)", () => {
   test("inbound: a formula after a line break in the subject is neutralised (#451)", async () => {
     const id = generateId("inb");
     await db.insert(inboundEmails).values({
+      workspaceId: "ws_default",
       id,
       fromAddress: "attacker@example.org",
       toAddress: "support@example.com",

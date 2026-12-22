@@ -42,7 +42,7 @@ Written in the background after a successful auth, at most once a minute per key
 | Column        | Type           | Constraints          | Description                               |
 |---------------|----------------|----------------------|-------------------------------------------|
 | `id`          | varchar(36)    | PK                   | Prefixed ID (`key_<24 hex>`)              |
-| `workspace_id` | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`, default `ws_default` until #515 | The owning workspace (#514) |
+| `workspace_id` | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT` | The owning workspace (#514) |
 | `name`        | varchar(100)   | NOT NULL             | Human-readable label                      |
 | `key_hash`    | varchar(255)   | NOT NULL, UNIQUE     | SHA-256 hash of raw key                   |
 | `key_prefix`  | varchar(12)    | NOT NULL             | First 12 chars of raw key                 |
@@ -77,9 +77,9 @@ src/modules/api-keys/
 
 `KeyScope` says whose keys a call may reach, and is always required (#527): a `KeyActor` (`{ id, role, workspaceId }`, #219), the signed-in dashboard account in its current workspace, or `{ workspaceId }`, the REST management plane (admin keys, #521): an admin key is admin of its own workspace only, so another workspace's key is "not found".
 
-### `createApiKey(input: CreateApiKeyInput, actor?: KeyActor): Promise<{ apiKey: ApiKey; rawKey: string }>`
+### `createApiKey(input: CreateApiKeyInput, scope: KeyScope): Promise<{ apiKey: ApiKey; rawKey: string }>`
 
-Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). With an `actor`, the key belongs to that user and a member's key is always restricted (`input.isAdmin` is ignored). Without one, `input.createdByUserId` is recorded (REST: the calling key's creator). `input.workspaceId` (#521) is the key's workspace: the calling key's over REST, the actor's current one from the dashboard (#527).
+Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). The key belongs to `scope.workspaceId` (#528: required, nothing falls back to the default workspace). With a `KeyActor` (the dashboard) it also belongs to that user, and a member's key is always restricted (`input.isAdmin` is ignored). With `{ workspaceId }` (REST: the calling key's workspace), `input.createdByUserId` is recorded (the calling key's creator).
 
 ### `updateApiKey(id, input: UpdateApiKeyInput, scope: KeyScope): Promise<ApiKey | undefined>`
 

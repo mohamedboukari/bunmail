@@ -25,6 +25,7 @@ beforeEach(async () => {
   await truncateAll();
   await db.insert(inboundEmails).values([
     {
+      workspaceId: "ws_default",
       id: "inb_live",
       fromAddress: "alice@example.org",
       toAddress: "inbox@example.com",
@@ -32,6 +33,7 @@ beforeEach(async () => {
       rawMessageBytes: RAW,
     },
     {
+      workspaceId: "ws_default",
       id: "inb_legacy",
       fromAddress: "alice@example.org",
       toAddress: "inbox@example.com",

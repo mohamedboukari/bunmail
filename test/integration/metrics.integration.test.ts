@@ -139,6 +139,7 @@ describe("readSuppressionCounts", () => {
     });
     /** The column is free text: a reason a newer version wrote, or a manual edit. */
     await db.insert(suppressions).values({
+      workspaceId: "ws_default",
       id: generateId("sup"),
       apiKeyId: apiKey.id,
       email: "f@example.org",

@@ -53,16 +53,18 @@ export const apiKeysPlugin = new Elysia({
     }) => {
       logger.info("POST /api/v1/api-keys", { name: body.name });
 
-      const { apiKey, rawKey } = await apiKeyService.createApiKey({
-        name: body.name,
-        allowedSenders: body.allowedSenders,
-        /** The new key belongs to the calling key's user (#219). */
-        createdByUserId: apiKeyCreatedByUserId,
-        /** And to the calling key's workspace (#521). */
-        workspaceId: apiKeyWorkspaceId,
-      });
+      const { apiKey, rawKey } = await apiKeyService.createApiKey(
+        {
+          name: body.name,
+          allowedSenders: body.allowedSenders,
+          /** The new key belongs to the calling key's user (#219). */
+          createdByUserId: apiKeyCreatedByUserId,
+        },
+        /** In the calling key's workspace (#521). */
+        { workspaceId: apiKeyWorkspaceId },
+      );
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "api_key.created",
         target: { type: "api_key", id: apiKey.id, label: apiKey.name },
         metadata: {
@@ -151,7 +153,13 @@ export const apiKeysPlugin = new Elysia({
       ];
       if (fields.length > 0) {
         await recordAuditEvent({
-          ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+          ...restAuditContext({
+            apiKeyId,
+            apiKeyName,
+            apiKeyWorkspaceId,
+            request,
+            server,
+          }),
           action: "api_key.updated",
           target: { type: "api_key", id: apiKey.id, label: apiKey.name },
           metadata: {
@@ -196,7 +204,7 @@ export const apiKeysPlugin = new Elysia({
       }
 
       await recordAuditEvent({
-        ...restAuditContext({ apiKeyId, apiKeyName, request, server }),
+        ...restAuditContext({ apiKeyId, apiKeyName, apiKeyWorkspaceId, request, server }),
         action: "api_key.revoked",
         target: { type: "api_key", id: apiKey.id, label: apiKey.name },
       });

@@ -51,7 +51,7 @@ beforeEach(() => {
 describe("createApiKey", () => {
   test("returns the inserted row + a raw key with bm_live_ prefix", async () => {
     insertResult = [baseKey];
-    const result = await createApiKey({ name: "test" });
+    const result = await createApiKey({ name: "test" }, { workspaceId: "ws_default" });
     expect(result.apiKey.id).toBe("key_x");
     expect(result.rawKey.startsWith("bm_live_")).toBe(true);
   });

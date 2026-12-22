@@ -70,6 +70,7 @@ describe("migration 0014: cleanup of leaked webhook deliveries", () => {
     /** A purged email of tenant A: only its tombstone remains. */
     const purgedId = "msg_purged0000000000000000";
     await db.insert(emailTombstones).values({
+      workspaceId: "ws_default",
       id: purgedId,
       apiKeyId: tenantA.id,
       fromAddress: "hello@example.com",

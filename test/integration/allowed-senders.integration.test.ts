@@ -44,7 +44,10 @@ beforeEach(async () => {
 
 describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
   test("empty allowlist (default) permits any sender", async () => {
-    const { apiKey } = await createApiKey({ name: "unrestricted" });
+    const { apiKey } = await createApiKey(
+      { name: "unrestricted" },
+      { workspaceId: "ws_default" },
+    );
     const { email } = await createEmail(
       {
         from: "anyone@example.com",
@@ -58,10 +61,13 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
   });
 
   test("non-empty allowlist permits an address on the list", async () => {
-    const { apiKey } = await createApiKey({
-      name: "restricted",
-      allowedSenders: ["noreply@example.com"],
-    });
+    const { apiKey } = await createApiKey(
+      {
+        name: "restricted",
+        allowedSenders: ["noreply@example.com"],
+      },
+      { workspaceId: "ws_default" },
+    );
     const { email } = await createEmail(
       {
         from: "noreply@example.com",
@@ -75,10 +81,13 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
   });
 
   test("non-empty allowlist rejects an address NOT on the list (anti-spoofing)", async () => {
-    const { apiKey } = await createApiKey({
-      name: "restricted",
-      allowedSenders: ["noreply@example.com"],
-    });
+    const { apiKey } = await createApiKey(
+      {
+        name: "restricted",
+        allowedSenders: ["noreply@example.com"],
+      },
+      { workspaceId: "ws_default" },
+    );
     expect(
       createEmail(
         {
@@ -97,10 +106,13 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
   });
 
   test("match is case-insensitive", async () => {
-    const { apiKey } = await createApiKey({
-      name: "restricted",
-      allowedSenders: ["NoReply@Example.com"],
-    });
+    const { apiKey } = await createApiKey(
+      {
+        name: "restricted",
+        allowedSenders: ["NoReply@Example.com"],
+      },
+      { workspaceId: "ws_default" },
+    );
     const { email } = await createEmail(
       {
         from: "noreply@EXAMPLE.com",
@@ -114,10 +126,13 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
   });
 
   test("update can add an address (previously blocked send now allowed) and remove it again", async () => {
-    const { apiKey } = await createApiKey({
-      name: "restricted",
-      allowedSenders: ["noreply@example.com"],
-    });
+    const { apiKey } = await createApiKey(
+      {
+        name: "restricted",
+        allowedSenders: ["noreply@example.com"],
+      },
+      { workspaceId: "ws_default" },
+    );
 
     /** Blocked before adding. */
     expect(
@@ -158,10 +173,13 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
 
 describe("SMTP submission respects the allowlist (live server)", () => {
   test("a disallowed From is rejected over SMTP; an allowed one succeeds", async () => {
-    const { apiKey, rawKey } = await createApiKey({
-      name: "restricted",
-      allowedSenders: ["noreply@example.com"],
-    });
+    const { apiKey, rawKey } = await createApiKey(
+      {
+        name: "restricted",
+        allowedSenders: ["noreply@example.com"],
+      },
+      { workspaceId: "ws_default" },
+    );
 
     /** Disallowed From → SMTP rejects (createEmail throws → 550). */
     expect(

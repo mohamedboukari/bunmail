@@ -10,17 +10,11 @@ import {
 } from "drizzle-orm/pg-core";
 import { users } from "../../users/models/user.schema.ts";
 import { literals } from "../../users/types/user.types.ts";
-import {
-  DEFAULT_WORKSPACE_ID,
-  WORKSPACE_ROLES,
-  WORKSPACE_STATUSES,
-} from "../types/workspace.types.ts";
+import { WORKSPACE_ROLES, WORKSPACE_STATUSES } from "../types/workspace.types.ts";
 
 /**
  * Workspaces (#508): one instance serves several isolated workspaces, each
- * owning its domains, API keys and the data they produce. Part 1 (#514)
- * only adds the tables and moves every existing row into the default
- * workspace (`DEFAULT_WORKSPACE_ID`); nothing reads them yet.
+ * owning its domains, API keys and the data they produce.
  */
 export const workspaces = pgTable(
   "workspaces",
@@ -87,15 +81,13 @@ export const workspaceMembers = pgTable(
  * pointing at `workspaces` with `RESTRICT` (a workspace that still owns
  * data is suspended, never deleted).
  *
- * It defaults to the default workspace for part 1 only, so the migration
- * fills existing rows without rewriting any table and no insert path has
- * to change yet. Part 2 (#515) removes the default, which makes the column
- * required on every insert, when each insert gets scoped.
+ * No default (#528): every insert names its workspace, or it neither
+ * compiles nor passes PostgreSQL. Nothing can fall into the default
+ * workspace by omission.
  */
 export function workspaceIdColumn() {
   return varchar("workspace_id", { length: 36 })
     .notNull()
-    .default(DEFAULT_WORKSPACE_ID)
     .references(() => workspaces.id, { onDelete: "restrict" });
 }
 

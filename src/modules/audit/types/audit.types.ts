@@ -73,6 +73,11 @@ export interface AuditContext extends AuditClient {
   actor: AuditActor;
 }
 
+/** An {@link AuditContext} with the workspace the request works in (#528). */
+export interface WorkspaceAuditContext extends AuditContext {
+  workspaceId: string;
+}
+
 /** Why a sign-in step failed, as the audit log records it. */
 export type AuditLoginFailureReason =
   | "unknown_account"
@@ -358,8 +363,44 @@ export const AUDIT_ACTIONS: readonly AuditAction[] =
   Object.keys(AUDIT_ACTION_LABELS).filter(isAuditAction);
 
 /**
+ * The actions that happen inside one workspace (#528): changes to its keys,
+ * domains, webhooks and suppressions, and CSV downloads. Every other
+ * action is about an account or the instance (sign-ins, two-factor, SSO,
+ * users, retention) and belongs to no workspace.
+ */
+export type WorkspaceAuditAction = Extract<
+  AuditAction,
+  | `api_key.${string}`
+  | `domain.${string}`
+  | `webhook.${string}`
+  | `suppression.${string}`
+  | "export.downloaded"
+>;
+
+const WORKSPACE_ACTION_RE =
+  /^(?:api_key|domain|webhook|suppression)\.|^export\.downloaded$/;
+
+/** Whether `action` belongs to a workspace; the runtime side of {@link WorkspaceAuditAction}. */
+export function isWorkspaceAuditAction(
+  action: AuditAction,
+): action is WorkspaceAuditAction {
+  return WORKSPACE_ACTION_RE.test(action);
+}
+
+/**
+ * Whose events a reader of the log may see (#528): its workspace's, and the
+ * instance's own (sign-ins, accounts) only for the instance owner.
+ */
+export interface AuditViewer {
+  workspaceId: string;
+  includeInstance: boolean;
+}
+
+/**
  * One event to record. `metadata` is required exactly when the action
- * declares a shape; `outcome` defaults to `success`.
+ * declares a shape, and `workspaceId` exactly when the action belongs to a
+ * workspace (#528); given with an instance action, it is not stored.
+ * `outcome` defaults to `success`.
  */
 export type AuditEventInput<A extends AuditAction = AuditAction> = {
   action: A;
@@ -370,7 +411,8 @@ export type AuditEventInput<A extends AuditAction = AuditAction> = {
   target?: AuditTarget;
 } & (AuditMetadataByAction[A] extends null
   ? { metadata?: null }
-  : { metadata: AuditMetadataByAction[A] });
+  : { metadata: AuditMetadataByAction[A] }) &
+  (A extends WorkspaceAuditAction ? { workspaceId: string } : { workspaceId?: string });
 
 /** A stored event, as the dashboard reads it. */
 export interface AuditEvent {

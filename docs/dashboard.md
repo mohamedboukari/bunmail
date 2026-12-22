@@ -66,7 +66,7 @@ The CSV export (#430) is a `GET` and checks `Sec-Fetch-Site` instead (see [CSV e
 
 ### One workspace per request (#527)
 
-Every page, action and CSV export is limited to `auth.workspaceId`, the account's current workspace. The services require it, so a query that forgets it does not compile. A resource of another workspace answers exactly like an id that does not exist: same status, same redirect, same page. The Users page, the invitations and, until #528, the audit log are instance-wide.
+Every page, action and CSV export is limited to `auth.workspaceId`, the account's current workspace. The services require it, so a query that forgets it does not compile. A resource of another workspace answers exactly like an id that does not exist: same status, same redirect, same page. The Users page and the invitations are instance-wide until #516. The audit log shows the workspace's events, plus the instance's own (sign-ins, account changes) to the owner only (#528).
 
 ### Roles (#222)
 
@@ -288,7 +288,7 @@ Redirects are fixed (`/dashboard`, the second step, the login page): no return p
 
 ### Audit log (#221)
 
-`GET /dashboard/audit-log`, **Audit log** in the sidebar (admins and the owner; `adminGuard`, a member gets the 403 page and no sidebar link). Security-relevant actions, newest first: time (UTC), actor (an account's email, an API key's name, or BunMail itself for the boot, `reset-owner`, token reuse detection and the retention purge), action, target, outcome (`success`/`failure`) and client (IP and user agent). Filters by action, actor and outcome (unknown values are ignored); 50 per page by default (see [Pagination](#pagination-429)). Read-only and `Cache-Control: no-store`; every value is escaped. What is recorded, how, and the append-only trigger: [docs/audit-log.md](audit-log.md).
+`GET /dashboard/audit-log`, **Audit log** in the sidebar (admins and the owner; `adminGuard`, a member gets the 403 page and no sidebar link). An admin sees the actions of its workspace (API keys, domains, webhooks, suppressions, CSV exports); the owner also sees the instance's own (sign-ins, accounts, two-factor, SSO, retention) (#528). Newest first: time (UTC), actor (an account's email, an API key's name, or BunMail itself for the boot, `reset-owner`, token reuse detection and the retention purge), action, target, outcome (`success`/`failure`) and client (IP and user agent). Filters by action, actor and outcome (unknown values are ignored); 50 per page by default (see [Pagination](#pagination-429)). Read-only and `Cache-Control: no-store`; every value is escaped. What is recorded, how, and the append-only trigger: [docs/audit-log.md](audit-log.md).
 
 Recorded from the dashboard: sign-in (success, each failure with its reason, a lockout once per address and window, the 2FA step and its lock; with a password, a passkey or SSO), sign-out, session revocations and token reuse, two-factor changes, passkey changes, single sign-on links (linked, unlinked, refused), password change, reset links issued and completed, owner setup, invitations, role changes, deactivation, reactivation, removal, ownership transfer (and a wrong-password attempt), API key, domain, webhook and suppression changes. The REST API records its API key, domain, webhook and suppression changes with the calling key as the actor.
 
