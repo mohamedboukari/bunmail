@@ -4,6 +4,7 @@ import { logger } from "../../../utils/logger.ts";
 import { spanSafeMessage, withSpan } from "../../../utils/tracing.ts";
 import {
   buildPinnedRequest,
+  NO_TRUSTED_HOSTS,
   resolvePublicWebhookTarget,
   type PinnedRequest,
   type PublicWebhookTarget,
@@ -102,6 +103,12 @@ export async function performHttpAttempt(opts: {
   deliveryId?: string;
   attempt?: number;
   fetchImpl?: typeof fetch;
+  /**
+   * True when the key that owns the webhook is an admin key now, at this
+   * attempt: only then may the request reach a trusted internal host
+   * (#538). Left out, it may not.
+   */
+  keyIsAdmin?: boolean;
   /** DNS lookup for the SSRF guard; defaults to the system resolver. */
   resolver?: ResolveAll;
   timeoutMs?: number;
@@ -162,6 +169,7 @@ async function attemptDelivery(opts: {
   body: string;
   event: string;
   fetchImpl?: typeof fetch;
+  keyIsAdmin?: boolean;
   resolver?: ResolveAll;
   timeoutMs?: number;
 }): Promise<AttemptOutcome> {
@@ -193,6 +201,9 @@ async function attemptDelivery(opts: {
       opts.url,
       config.webhookDelivery.allowInsecureHttp,
       opts.resolver,
+      opts.keyIsAdmin === true
+        ? config.webhookDelivery.trustedInternalHosts
+        : NO_TRUSTED_HOSTS,
     );
     pinned = buildPinnedRequest(target);
   } catch (err) {

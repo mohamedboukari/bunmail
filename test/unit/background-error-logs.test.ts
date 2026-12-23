@@ -94,6 +94,7 @@ describe("webhook delivery worker", () => {
         attempts: 0,
         url: "https://hooks.example.com/a",
         secret: "s",
+        keyIsAdmin: false,
       },
     ]);
     const attempt = spyOn(webhookDelivery, "performHttpAttempt").mockResolvedValue({

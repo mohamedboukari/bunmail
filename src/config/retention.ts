@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+import { isTrustableInternalIp, webhookHostKey } from "../utils/ssrf-guard.ts";
 import { optionalBoundedInt, optionalEnv, optionalStrictBoolean } from "./env.ts";
 
 /** Default and bounds of `AUDIT_LOG_RETENTION_DAYS` (#221), in days. */
@@ -185,6 +187,54 @@ export function buildIdempotencyConfig() {
   } as const;
 }
 
+/** One `host:port` entry: a name, an IPv4 or a bracketed IPv6, then the port. */
+const TRUSTED_HOST_ENTRY =
+  /^(?:[a-z0-9_](?:[a-z0-9._-]*[a-z0-9_])?|\[[0-9a-f:]+\]):(\d{1,5})$/i;
+
+/**
+ * Reads `WEBHOOK_TRUSTED_INTERNAL_HOSTS` (#538): the internal receivers
+ * webhooks of admin keys may reach although the SSRF guard refuses private
+ * addresses. Comma separated, exact `host:port` entries; no scheme, path,
+ * wildcard or address range, so one entry never opens another port or a
+ * neighbour. Unset or blank: none.
+ *
+ * Any malformed entry refuses to boot, and so does an IP address that a
+ * trusted host may not use ({@link isTrustableInternalIp}: public,
+ * link-local, cloud metadata), which would otherwise be silently useless.
+ *
+ * @returns The entries in the guard's canonical spelling.
+ */
+export function readWebhookTrustedInternalHosts(
+  raw: string | undefined = process.env["WEBHOOK_TRUSTED_INTERNAL_HOSTS"],
+): ReadonlySet<string> {
+  const trusted = new Set<string>();
+  if (raw === undefined || raw.trim() === "") return trusted;
+  for (const part of raw.split(",")) {
+    const entry = part.trim();
+    const refuse = (why: string): Error =>
+      new Error(
+        `[config] WEBHOOK_TRUSTED_INTERNAL_HOSTS: "${entry}" ${why}. ` +
+          `Use a comma-separated list of host:port, for example mailbox:8080`,
+      );
+    const port = Number(TRUSTED_HOST_ENTRY.exec(entry)?.[1]);
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+      throw refuse("is not a host:port with a port from 1 to 65535");
+    }
+    let url: URL;
+    try {
+      url = new URL(`http://${entry}`);
+    } catch {
+      throw refuse("is not a valid host");
+    }
+    const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
+    if (isIP(host) !== 0 && !isTrustableInternalIp(host)) {
+      throw refuse("is not a private or loopback address that can be trusted");
+    }
+    trusted.add(webhookHostKey(url));
+  }
+  return trusted;
+}
+
 /**
  * Webhook delivery queue (#30). Persisted retry loop config:
  * tuned for the realistic consumer-outage profile rather than burst
@@ -218,5 +268,12 @@ export function buildWebhookDeliveryConfig() {
      * private-range block still applies either way.
      */
     allowInsecureHttp: optionalEnv("WEBHOOK_ALLOW_INSECURE_HTTP", "false") === "true",
+
+    /**
+     * Internal receivers (`host:port`) that webhooks of admin keys may
+     * reach although they resolve to a private address (#538,
+     * `WEBHOOK_TRUSTED_INTERNAL_HOSTS`, empty by default).
+     */
+    trustedInternalHosts: readWebhookTrustedInternalHosts(),
   } as const;
 }
