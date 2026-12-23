@@ -28,6 +28,7 @@
     "test": "bun test test/unit test/e2e",
     "test:unit": "bun test test/unit",
     "test:e2e": "bun test test/e2e",
+    "test:browser": "bun test test/browser",
     "test:integration": "bun test --preload ./test/integration/_preload.ts test/integration",
     "test:integration:setup": "bun run test/integration/setup-db.ts",
     "test:all": "bun test test/unit test/e2e && bun run test:integration",

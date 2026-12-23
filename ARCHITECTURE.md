@@ -487,7 +487,8 @@ bunmail/
 │       ├── static-assets.tsx             ← Serves dashboard.css / dashboard.js with a content-hash ?v= and a 1-year cache (#255)
 │       ├── assets/
 │       │   ├── dashboard.input.css       ← Tailwind v4 source; `bun run build:css` writes dashboard.css (gitignored, built in Docker) (#255)
-│       │   ├── dashboard.js              ← The only script: theme, confirms, bulk select, chip inputs, time display, previews (#255)
+│       │   ├── dashboard.js              ← The script of every page: theme, confirms, bulk select, chip inputs, time display, previews (#255)
+│       │   ├── html-editor.js            ← The visual HTML editor, on the send and template pages (#540)
 │       │   └── icons.tsx                 ← Inline SVG icons
 │       ├── layouts/
 │       │   └── base.tsx                  ← HTML shell + self-hosted CSS/JS + nav (admin-only links by viewer role, #218; Active sessions, Change password, Two-factor and Passkeys for every role, #281, #279, #220, #223; Sign-in methods when SSO providers are configured or the viewer holds a link, #224)
@@ -547,6 +548,7 @@ bunmail/
 │           ├── sso-logo.tsx              ← SSO button logos, inline SVG chosen by the issuer's host (#224)
 │           ├── created-by.tsx            ← "Created by" display names (#219)
 │           ├── email-chip-input.tsx      ← Multi-recipient chip input
+│           ├── html-editor.tsx           ← HTML field with a Visual mode and a live preview (#540)
 │           ├── html-preview.tsx          ← HTML preview in a sandboxed iframe, remote images blocked (#419)
 │           ├── time-display.tsx          ← Timestamps rendered in the viewer's time zone (#104)
 │           └── empty-state.tsx           ← "No data yet" placeholder
@@ -1296,6 +1298,7 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 | POST   | /dashboard/reset                   | Set the new password, spend the token, sign out everywhere, sign in (#277) | Reset token |
 | GET    | /dashboard/assets/dashboard.css    | Self-hosted stylesheet, cached 1 year (#255) | No |
 | GET    | /dashboard/assets/dashboard.js     | Dashboard script, cached 1 year (#255) | No |
+| GET    | /dashboard/assets/html-editor.js   | Visual editor script, cached 1 year (#540) | No |
 | GET    | /dashboard                         | Stats overview          | Member |
 | GET    | /dashboard/account/password        | Change password form (any role, #279) | Member |
 | POST   | /dashboard/account/password        | Change own password: throttled current-password check, sign out every other session, new session here (#279) | Member |

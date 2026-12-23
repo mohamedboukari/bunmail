@@ -14,6 +14,8 @@ import { logger } from "../utils/logger.ts";
  * - `dashboard.js` is hand-written browser JS (no build step): the theme
  *   toggle, confirm dialogs, bulk selection, chip inputs, time display
  *   and the email previews, wired by `data-*` attributes.
+ * - `html-editor.js` is the visual HTML editor (#540), hand-written too and
+ *   loaded only by the pages with an `HtmlEditor`.
  *
  * Each URL carries `?v=<first 12 hex of its SHA-256>`, computed when the
  * process starts, so the files can be cached for a year (`immutable`)
@@ -35,6 +37,7 @@ const ASSETS_PATH = "/dashboard/assets";
 const CONTENT_TYPES = {
   "dashboard.css": "text/css; charset=utf-8",
   "dashboard.js": "text/javascript; charset=utf-8",
+  "html-editor.js": "text/javascript; charset=utf-8",
 } as const;
 
 /** Name of a served file. */
@@ -85,6 +88,7 @@ function loadAsset(name: AssetName): LoadedAsset {
 const loaded: Record<AssetName, LoadedAsset> = {
   "dashboard.css": loadAsset("dashboard.css"),
   "dashboard.js": loadAsset("dashboard.js"),
+  "html-editor.js": loadAsset("html-editor.js"),
 };
 
 /** The file as it should be served now: re-read in development, cached otherwise. */
@@ -142,4 +146,9 @@ export function PageAssets() {
       <script src={assetUrl("dashboard.js")}></script>
     </>
   );
+}
+
+/** The visual editor's script, beside each `HtmlEditor` (#540). */
+export function HtmlEditorScript() {
+  return <script src={assetUrl("html-editor.js")}></script>;
 }
