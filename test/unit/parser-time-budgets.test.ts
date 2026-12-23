@@ -45,7 +45,12 @@ async function timedAsync(run: () => Promise<unknown>): Promise<number> {
 }
 
 describe("looksLikeDmarcReport at 10 MB", () => {
-  const BUDGET_MS = 500;
+  /**
+   * About 8 ms in CI, but now and then over 500 ms (#548), probably a run
+   * whose regular expressions are not compiled. Quadratic time would need
+   * minutes at this size, so 3 s still catches it.
+   */
+  const BUDGET_MS = 3_000;
 
   test.each([
     ["many non-matching Subject lines", () => "Subject: hello\n".repeat(TEN_MB / 15)],
