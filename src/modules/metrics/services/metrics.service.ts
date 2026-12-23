@@ -123,13 +123,14 @@ gauge(
 gauge(
   registry,
   "bunmail_emails",
-  "Live emails not yet final, by status (queued includes scheduled retries; trashed rows excluded).",
+  "Live emails not yet final, by status (queued includes retries that wait; scheduled emails before their time are counted as scheduled; trashed rows excluded).",
   ["status"],
   async () => {
     const queue = (await dbSnapshot())?.queue;
     if (queue === undefined) return [];
     return [
       { labels: { status: "queued" }, value: queue.queued },
+      { labels: { status: "scheduled" }, value: queue.scheduled },
       { labels: { status: "sending" }, value: queue.sending },
     ];
   },
@@ -194,7 +195,7 @@ gauge(
 export const emailsFinished = counter(
   registry,
   "bunmail_emails_finished_total",
-  "Emails that reached a final status, by status (sent, bounced, failed) and source (api, smtp).",
+  "Emails that reached a final status, by status (sent, bounced, failed, cancelled) and source (api, smtp).",
   ["status", "source"],
 );
 

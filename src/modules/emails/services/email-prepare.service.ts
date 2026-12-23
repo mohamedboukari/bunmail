@@ -6,11 +6,14 @@ import {
   MAX_RENDERED_SUBJECT_LENGTH,
   renderTemplate,
 } from "../../templates/services/template.service.ts";
-import { isSuppressed } from "../../suppressions/services/suppression.service.ts";
-import { SuppressedRecipientError } from "../../suppressions/errors.ts";
 import { findById as findApiKeyById } from "../../api-keys/services/api-key.service.ts";
-import { InactiveApiKeyError, UnauthorizedSenderError } from "../../api-keys/errors.ts";
+import { InactiveApiKeyError } from "../../api-keys/errors.ts";
 import { checkSenderDomain } from "./sender-domain.service.ts";
+import {
+  assertRecipientsNotSuppressed,
+  assertSenderAllowed,
+} from "./send-policy.service.ts";
+import { checkScheduledAt } from "./email-schedule.service.ts";
 import { validateCustomHeaders } from "./custom-headers.ts";
 import { checkFromName, describeFromNameProblem } from "./from-name.ts";
 import { checkTags, describeTagProblem } from "./tags.ts";
@@ -42,7 +45,7 @@ import { config } from "../../../config.ts";
 import { generateId } from "../../../utils/id.ts";
 import { logger } from "../../../utils/logger.ts";
 import { redactEmail } from "../../../utils/redact.ts";
-import { isEmailAddress, parseRecipients } from "../../../utils/recipients.ts";
+import { isEmailAddress } from "../../../utils/recipients.ts";
 import type { SendEmailInput, EmailSource, SendWarning } from "../types/email.types.ts";
 
 /** A send that passed every check, ready to insert. */
@@ -87,6 +90,11 @@ export async function prepareEmail(
     throw new InvalidFromAddressError();
   }
   /** Exactly one `@` (checked above), so this is the address's domain. */
+  /** The time to send at (#539); null for a normal send. */
+  const scheduledAt =
+    input.scheduledAt === undefined
+      ? null
+      : checkScheduledAt(input.scheduledAt, { id, apiKeyId });
   const senderDomain = input.from.slice(input.from.indexOf("@") + 1);
   /** The `to` list (#178), normalized once: everything below reads it. */
   const toList = normalizeToList(input.to);
@@ -252,56 +260,14 @@ export async function prepareEmail(
   }
 
   /**
-   * Suppression gate (#25). Reject sends to addresses on the per-API-key
-   * suppression list (and, with `SUPPRESSIONS_SHARED_HARD=true`, the
-   * shared hard suppressions, #250) before any other work: no template
-   * lookup, no domain check, no INSERT into `emails`. The error class is
-   * mapped to HTTP 422 by the global `onError` handler in `src/app.ts`,
-   * with the `suppressionId` surfaced in the body so callers can pivot
-   * directly to `DELETE /api/v1/suppressions/:id` when they want to undo
-   * (`null` for a shared suppression, which is not theirs to lift).
-   *
-   * **Covers `to`, `cc`, and `bcc`** (#87). Pre-multi-MX, suppressed
-   * CC/BCC addresses were silently dropped by the single-MX send anyway:
-   * the suppression list was effective by accident. Now that
-   * multi-MX delivery actually reaches CC/BCC, unchecked CC/BCC would
-   * let suppressed addresses receive mail. We iterate the parsed
-   * recipient list (every `to` address included, #178) and reject on the
-   * first match.
+   * Suppression gate (#25), before any other work: no template lookup, no
+   * domain check, no INSERT into `emails`.
    */
-  const recipients = parseRecipients(toAddress, input.cc, input.bcc);
-  for (const rcpt of recipients) {
-    const match = await isSuppressed(apiKeyId, rcpt.address);
-    if (!match) continue;
-    /**
-     * A shared suppression (#250) is another key's row: its id and reason
-     * are neither logged nor returned, only that the address is suppressed.
-     */
-    const own = match.shared ? null : match.suppression;
-    logger.warn("Send blocked by suppression list", {
-      id,
-      apiKeyId,
-      recipient: redactEmail(rcpt.address),
-      kind: rcpt.kind,
-      suppressionId: own?.id ?? null,
-      reason: own?.reason,
-      shared: match.shared,
-    });
-    throw new SuppressedRecipientError({
-      suppressionId: own?.id ?? null,
-      recipient: rcpt.address,
-    });
-  }
+  await assertRecipientsNotSuppressed(
+    { to: toAddress, cc: input.cc ?? null, bcc: input.bcc ?? null },
+    { id, apiKeyId },
+  );
 
-  /**
-   * Sender-authorization gate (#126). If the calling key carries a
-   * non-empty `allowedSenders` allowlist, the message's `From` must be on
-   * it, otherwise a key could spoof any identity on any registered domain
-   * (DKIM-signed, so it passes auth). Empty list = unrestricted (the
-   * default), so this is a no-op for keys that haven't opted in. Runs for
-   * both the REST send API and the SMTP submission server, since both call
-   * `createEmail`.
-   */
   const key = await findApiKeyById(apiKeyId);
   /**
    * The key must still be active. REST auth already rejects revoked keys,
@@ -312,17 +278,8 @@ export async function prepareEmail(
     logger.warn("Send blocked: API key revoked or missing", { id, apiKeyId });
     throw new InactiveApiKeyError();
   }
-  if (key.allowedSenders.length > 0) {
-    const fromLower = input.from.trim().toLowerCase();
-    if (!key.allowedSenders.includes(fromLower)) {
-      logger.warn("Send blocked by allowed-senders list", {
-        id,
-        apiKeyId,
-        from: redactEmail(input.from),
-      });
-      throw new UnauthorizedSenderError(input.from);
-    }
-  }
+  /** Sender-authorization gate (#126). */
+  assertSenderAllowed(key.allowedSenders, input.from, { id, apiKeyId });
 
   let subject = input.subject ?? "";
   let htmlContent = input.html ?? null;
@@ -432,6 +389,9 @@ export async function prepareEmail(
       tags,
       trackOpens: tracking.opens,
       trackClicks: tracking.clicks,
+      scheduledAt,
+      /** The queue claims a row once this has passed; unset = now. */
+      ...(scheduledAt === null ? {} : { nextAttemptAt: scheduledAt }),
     },
     warnings,
     senderDomain,

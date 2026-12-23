@@ -30,6 +30,7 @@ describe("readQueueSnapshot", () => {
   test("an empty queue is all zeros", async () => {
     expect(await readQueueSnapshot()).toEqual({
       queued: 0,
+      scheduled: 0,
       sending: 0,
       due: 0,
       oldestDueAgeSeconds: 0,

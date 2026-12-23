@@ -197,6 +197,7 @@ const EMAIL: Email = {
   firstClickedAt: null,
   attempts: 1,
   nextAttemptAt: new Date("2026-10-19T10:00:00Z"),
+  scheduledAt: null,
   lockedBy: null,
   leaseUntil: null,
   lastError: null,

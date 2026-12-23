@@ -119,6 +119,38 @@ export function readIdempotencyKeyTtlHours(
   );
 }
 
+/** Default and bounds of `SCHEDULED_EMAILS_MAX_PER_API_KEY` (#539). */
+export const DEFAULT_SCHEDULED_EMAILS_MAX_PER_API_KEY = 1_000;
+export const MIN_SCHEDULED_EMAILS_MAX_PER_API_KEY = 1;
+export const MAX_SCHEDULED_EMAILS_MAX_PER_API_KEY = 100_000;
+
+/**
+ * Reads `SCHEDULED_EMAILS_MAX_PER_API_KEY`, how many scheduled emails one
+ * API key may have waiting (#539): they are stored with their attachments
+ * for up to 30 days, so the number bounds what a key can pile up. Unset or
+ * blank: 1000. Anything other than a whole number from 1 to 100000 refuses
+ * to boot.
+ */
+export function readScheduledEmailsMaxPerApiKey(
+  raw: string | undefined = process.env["SCHEDULED_EMAILS_MAX_PER_API_KEY"],
+): number {
+  return optionalBoundedInt(
+    "SCHEDULED_EMAILS_MAX_PER_API_KEY",
+    DEFAULT_SCHEDULED_EMAILS_MAX_PER_API_KEY,
+    MIN_SCHEDULED_EMAILS_MAX_PER_API_KEY,
+    MAX_SCHEDULED_EMAILS_MAX_PER_API_KEY,
+    raw,
+  );
+}
+
+/** Scheduled emails (#539). */
+export function buildScheduledEmailsConfig() {
+  return {
+    /** Most scheduled emails one API key may have waiting. */
+    maxPerApiKey: readScheduledEmailsMaxPerApiKey(),
+  } as const;
+}
+
 /** Trash / soft-delete retention */
 export function buildTrashConfig() {
   return {

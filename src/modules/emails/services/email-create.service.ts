@@ -13,6 +13,7 @@ import {
   type IdempotencyRecord,
 } from "./idempotency.service.ts";
 import { IdempotencyKeyReusedError } from "../errors.ts";
+import { assertScheduleCapacity } from "./email-schedule.service.ts";
 import { attachmentStorage } from "./attachment-storage.ts";
 import { logger } from "../../../utils/logger.ts";
 import { enqueueEvent } from "../../webhooks/services/webhook-dispatch.service.ts";
@@ -198,6 +199,8 @@ async function insertPreparedEmail(
 ): Promise<CreatedEmail> {
   const { values, warnings, senderDomain, attachments } = prepared;
   const { id, apiKeyId, source, domainId, headers, tags } = values;
+  const scheduledAt = values.scheduledAt ?? null;
+  if (scheduledAt !== null) await assertScheduleCapacity(tx, apiKeyId);
   const [email] = await tx.insert(emails).values(values).returning();
   await attachmentStorage.saveAttachments(tx, id, attachments);
   await enqueueEvent(
@@ -210,6 +213,8 @@ async function insertPreparedEmail(
       subject: values.subject,
       tags: tags ?? null,
       source,
+      /** The time it was scheduled for (#539); null for a normal send. */
+      scheduledAt: scheduledAt?.toISOString() ?? null,
     },
     { apiKeyId },
   );
@@ -217,6 +222,7 @@ async function insertPreparedEmail(
   logger.debug("Email created and queued", {
     id,
     status: email!.status,
+    scheduledAt,
     domainId,
     customHeaders: headers ? Object.keys(headers) : [],
     /** Keys only: tag values may hold customer ids (#189). */

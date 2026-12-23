@@ -7,6 +7,7 @@ import {
   InvalidAttachmentError,
   InvalidFromAddressError,
   InvalidFromNameError,
+  InvalidScheduledAtError,
   InvalidTagError,
 } from "../errors.ts";
 
@@ -84,10 +85,15 @@ export function serializeSendError(error: unknown): SerializedSendError | null {
   }
 
   /**
-   * An invalid tag or tag filter (#189), or an attachment refused on its
-   * input (#181): the same shape, naming the key or the index only.
+   * An invalid tag or tag filter (#189), an attachment refused on its
+   * input (#181) or a `scheduledAt` (#539): the same shape, naming the key,
+   * the index or the field only.
    */
-  if (error instanceof InvalidTagError || error instanceof InvalidAttachmentError) {
+  if (
+    error instanceof InvalidTagError ||
+    error instanceof InvalidAttachmentError ||
+    error instanceof InvalidScheduledAtError
+  ) {
     return {
       status: error.status,
       body: {

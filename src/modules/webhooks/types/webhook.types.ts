@@ -19,6 +19,8 @@ export interface CreateWebhookInput {
  */
 export const WEBHOOK_EVENT_TYPES = [
   "email.queued",
+  /** A scheduled email cancelled before it was sent (#539). */
+  "email.cancelled",
   "email.sent",
   "email.failed",
   "email.bounced",

@@ -72,10 +72,10 @@ No label carries an email address, a domain, an API key or a raw path, so the nu
 | `process_start_time_seconds`, `process_resident_memory_bytes` | gauge | | The usual process metrics |
 | `process_cpu_seconds_total` | counter | | User and system CPU time |
 | `bunmail_metrics_db_up` | gauge | | 1 when the last database snapshot worked, 0 when it failed (the database gauges are then absent) |
-| `bunmail_emails` | gauge | `status` (`queued`, `sending`) | Live emails not yet final; `queued` includes scheduled retries, trashed rows are excluded |
+| `bunmail_emails` | gauge | `status` (`queued`, `scheduled`, `sending`) | Live emails not yet final; `queued` includes retries that wait, `scheduled` is the scheduled emails (#539) whose time has not come, trashed rows are excluded |
 | `bunmail_emails_due` | gauge | | Queued emails whose next attempt is due now |
-| `bunmail_queue_oldest_due_age_seconds` | gauge | | How long the most overdue queued email has been due. Near 0 on a healthy queue, however old its scheduled retries are |
-| `bunmail_emails_finished_total` | counter | `status` (`sent`, `bounced`, `failed`), `source` (`api`, `smtp`) | Emails that reached a final status, counted once when the outcome is stored |
+| `bunmail_queue_oldest_due_age_seconds` | gauge | | How long the most overdue queued email has been due. Near 0 on a healthy queue, however old its waiting retries are |
+| `bunmail_emails_finished_total` | counter | `status` (`sent`, `bounced`, `failed`, `cancelled`), `source` (`api`, `smtp`) | Emails that reached a final status, counted once when the outcome is stored |
 | `bunmail_email_send_attempt_duration_seconds` | histogram | | One send attempt (every MX group of one email), claim to stored outcome |
 | `bunmail_mx_deliveries_total` | counter | `tls` (`starttls`, `plaintext`) | Recipient MX groups delivered, by transport security. Counts every MX delivery the server makes, system mail included (inbound "new mail" notifications, invitations), while `bunmail_emails_finished_total` counts only queued emails |
 | `bunmail_http_requests_total` | counter | `area`, `method`, `code_class` (`2xx` to `5xx`) | HTTP requests |
@@ -119,8 +119,8 @@ groups:
         for: 5m
       - alert: BunMailFailureRateHigh
         expr: |
-          sum(rate(bunmail_emails_finished_total{status!="sent"}[1h]))
-            / sum(rate(bunmail_emails_finished_total[1h])) > 0.05
+          sum(rate(bunmail_emails_finished_total{status=~"bounced|failed"}[1h]))
+            / sum(rate(bunmail_emails_finished_total{status!="cancelled"}[1h])) > 0.05
         for: 30m
         annotations: { summary: "Over 5% of emails bounced or failed in the last hour" }
       - alert: BunMailServerErrors

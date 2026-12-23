@@ -142,6 +142,7 @@ Queue a new email for delivery. Supports direct content or template-based sendin
 | `category`   | string | No       | `transactional` or `marketing` (#250). Rules below. Returned as `category` on email responses (`null` when unset). |
 | `tags`       | object | No       | Labels, key to value (#189), e.g. `{"flow": "password-reset", "tenant": "t_42"}`, for filtering the list (`?tag=key:value`) and routing webhooks. Never sent to the recipient. Rules below. Returned as `tags` on email responses (`null` when unset). |
 | `attachments` | array | No       | Files to attach (#181), Resend-compatible: `[{ "filename", "content", "contentType"?, "contentId"? }]`, `content` in base64. Rules below. Returned as `attachments` on email responses, metadata only. |
+| `scheduledAt` | string | No      | When to send it (#539), e.g. `2027-01-31T08:00:00+01:00`; unset sends now. Rules below. Returned as `scheduledAt` on email responses, in UTC (`null` when unset). |
 | `tracking`   | object | No       | Open and click tracking (#187): `{ "opens"?: boolean, "clicks"?: boolean }`. Rules below. Returned as `tracking` on email responses. |
 
 Oversize bodies return `422 Unprocessable Entity` from the validation layer.
@@ -170,7 +171,7 @@ Oversize bodies return `422 Unprocessable Entity` from the validation layer.
 - **Allowed, with care:** archives (zip and others, password-protected ones included, whose contents are not inspected) and Office documents with macros. Gmail and Outlook block more types on their side (for example some archives holding executables), and may reject or strip such a message.
 - Template sends take attachments too. `[]` is the same as none. Nothing is queued when any rule refuses.
 
-The files are stored with the email and kept only until it reaches a final state (sent, failed or bounced); after that the response reports `"available": false` and only the metadata remains (see [emails.md](emails.md#attachments-181)). There is no REST download endpoint; the dashboard's email page offers a download while the bytes are stored.
+The files are stored with the email and kept only until it reaches a final state (sent, failed, bounced or cancelled); after that the response reports `"available": false` and only the metadata remains (see [emails.md](emails.md#attachments-181)). There is no REST download endpoint; the dashboard's email page offers a download while the bytes are stored.
 
 Returned on email responses as `attachments`, in order, metadata only:
 
@@ -199,6 +200,18 @@ Returned on email responses as `attachments`, in order, metadata only:
 - Template sends take tags too. `{}` is the same as no tags.
 
 A refused tag is `422 VALIDATION_ERROR` with `details[].path` `/tags/<key>` (or `/tags` when the key itself is invalid, or there are more than 10); the message names the key only when it is valid and never echoes the value, and nothing is queued. Tags may hold your own identifiers (a customer or tenant id): BunMail logs tag keys only, never values.
+
+**Scheduled sending** (`scheduledAt`, #539):
+
+- **Format:** a date and time with an offset (RFC 3339): `2027-01-31T08:00:00Z` or `2027-01-31T08:00:00+01:00`. A time without an offset is refused, because the server cannot know which zone you mean.
+- **Range:** in the future and at most **30 days** ahead. Anything else is `422 VALIDATION_ERROR` at `/scheduledAt`, and nothing is queued.
+- **While it waits** the email is `queued` with `scheduledAt` set, `nextAttemptAt` equal to it and `attempts: 0`. List these with `GET /api/v1/emails?scheduled=true`; change the time, send now or cancel with the [three routes below](#patch-apiv1emailsidschedule). The content cannot be changed: cancel the email and send a new one.
+- **Checked twice.** Every rule of a send applies when it is accepted. When it is due, the API key, its allowed senders, the suppression list and the sender domain are checked again; a send that would no longer be accepted becomes `failed` with the reason in `lastError` and an `email.failed` event. With `REQUIRE_VERIFIED_DOMAIN=true`, a domain whose DKIM record is not verified at that moment is retried like a temporary failure, since a DNS error can cause it.
+- **Limit:** an API key may have `SCHEDULED_EMAILS_MAX_PER_API_KEY` emails waiting (default 1000); one more is `422 SCHEDULED_LIMIT_REACHED`.
+- **Rate limit:** the send counts when it is scheduled, not when it goes out.
+- **Retries** after a temporary failure run for `MAIL_RETRY_MAX_AGE_HOURS` from the scheduled time.
+- Delivery starts within one queue poll (`QUEUE_POLL_INTERVAL_MS`, default 2 seconds) of the time, later when the queue is busy.
+- Works on `/send` and per item on `/batch`, not on SMTP submission.
 
 **Tracking** (`tracking`, #187). Opens are counted with a 1x1 pixel and clicks through a redirect on `APP_BASE_URL` (see [Public tracking endpoints](#public-tracking-endpoints-187)); the text part is never changed. Each kind (`opens`, `clicks`) is decided once, when the email is created:
 
@@ -241,6 +254,7 @@ A name or value with bad syntax, or more than 20 headers, fails validation (`422
     "firstClickedAt": null,
     "attempts": 0,
     "nextAttemptAt": "2026-03-15T12:00:00.000Z",
+    "scheduledAt": null,
     "createdAt": "2026-03-15T12:00:00.000Z",
     "deliveryState": []
   },
@@ -250,7 +264,7 @@ A name or value with bad syntax, or more than 20 headers, fails validation (`422
 
 `warnings` (#245) lists why the email may fail authentication at the receiver, from the sender domain's stored DNS verification flags: `dkim_unverified`, `spf_unverified`, `dmarc_unverified` (that record of the registered domain is not verified), or, in development only, `domain_unregistered` (sent unsigned). It is `[]` when the domain is registered and all three records are verified. It also carries `tracking_disabled` (#187) when the send asked for tracking (`true`) that a gate keeps off (see Tracking above). The email is queued either way, unless `REQUIRE_VERIFIED_DOMAIN=true`, which refuses a domain whose DKIM record is still unverified after one inline DNS re-check (a failure is remembered for 5 minutes per domain) with `422 SENDER_DOMAIN_UNVERIFIED`.
 
-**Errors specific to this endpoint:** `422 SENDER_DOMAIN_NOT_REGISTERED` (production, or `REQUIRE_VERIFIED_DOMAIN=true`: register the domain first), `422 SENDER_DOMAIN_UNVERIFIED` (`REQUIRE_VERIFIED_DOMAIN=true`: publish the domain's DKIM TXT record), `404 TEMPLATE_NOT_FOUND` (`templateId` is not a template of this key), `422 SUBJECT_REQUIRED` (no inline subject and no template), `422 BODY_REQUIRED` (neither html nor text, inline or from the template, #250), `422 INVALID_CUSTOM_HEADER` (a custom header is reserved, duplicated, or over the 8 KB total, #177), `422 IDEMPOTENCY_KEY_REUSED` (the `Idempotency-Key` was used with another body, #188), `422 MARKETING_REQUIRES_ONE_CLICK` (`category: "marketing"` with more than one recipient or without an https `APP_BASE_URL`, #250), `422 TOO_MANY_RECIPIENTS` (more than 50 `to` addresses, or more than 100 unique recipients across `to`, `cc` and `bcc`, #178), `422 TOO_MANY_ATTACHMENTS` (more than 10, #181), `422 ATTACHMENTS_TOO_LARGE` (over `ATTACHMENTS_MAX_TOTAL_MB` decoded, #181), `422 ATTACHMENT_TYPE_NOT_ALLOWED` (an executable, script or installer, by extension or content, with its `index`, #181), `413` (a body over the HTTP limit), `422 VALIDATION_ERROR` (also for an invalid `fromName`, tag or attachment, or a `from` that is not one bare address, with the field, `/tags/<key>` or `/attachments/<i>/<field>` in `details`), plus `RECIPIENT_SUPPRESSED`, `UNAUTHORIZED_SENDER` and `TEMPLATE_OUTPUT_TOO_LARGE` below.
+**Errors specific to this endpoint:** `422 SENDER_DOMAIN_NOT_REGISTERED` (production, or `REQUIRE_VERIFIED_DOMAIN=true`: register the domain first), `422 SENDER_DOMAIN_UNVERIFIED` (`REQUIRE_VERIFIED_DOMAIN=true`: publish the domain's DKIM TXT record), `404 TEMPLATE_NOT_FOUND` (`templateId` is not a template of this key), `422 SUBJECT_REQUIRED` (no inline subject and no template), `422 BODY_REQUIRED` (neither html nor text, inline or from the template, #250), `422 INVALID_CUSTOM_HEADER` (a custom header is reserved, duplicated, or over the 8 KB total, #177), `422 IDEMPOTENCY_KEY_REUSED` (the `Idempotency-Key` was used with another body, #188), `422 MARKETING_REQUIRES_ONE_CLICK` (`category: "marketing"` with more than one recipient or without an https `APP_BASE_URL`, #250), `422 TOO_MANY_RECIPIENTS` (more than 50 `to` addresses, or more than 100 unique recipients across `to`, `cc` and `bcc`, #178), `422 TOO_MANY_ATTACHMENTS` (more than 10, #181), `422 ATTACHMENTS_TOO_LARGE` (over `ATTACHMENTS_MAX_TOTAL_MB` decoded, #181), `422 ATTACHMENT_TYPE_NOT_ALLOWED` (an executable, script or installer, by extension or content, with its `index`, #181), `413` (a body over the HTTP limit), `422 SCHEDULED_LIMIT_REACHED` (`SCHEDULED_EMAILS_MAX_PER_API_KEY` scheduled emails already waiting, #539), `422 VALIDATION_ERROR` (also for an invalid `fromName`, tag, attachment or `scheduledAt`, or a `from` that is not one bare address, with the field, `/tags/<key>` or `/attachments/<i>/<field>` in `details`), plus `RECIPIENT_SUPPRESSED`, `UNAUTHORIZED_SENDER` and `TEMPLATE_OUTPUT_TOO_LARGE` below.
 
 **Idempotency keys** (#188). Send an optional `Idempotency-Key` request header (the convention of [draft-ietf-httpapi-idempotency-key-header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/), as Stripe and Resend use it) to make a send safe to retry after a timeout or a 5xx:
 
@@ -266,7 +280,7 @@ A name or value with bad syntax, or more than 20 headers, fails validation (`422
 - **Rate limit:** a replay is still a request and counts toward the per-key rate limit.
 - **REST only:** the SMTP submission server has no idempotency keys.
 
-`nextAttemptAt` is set while `status` is `queued`: the earliest time the next delivery attempt can run. After a temporary failure (for example greylisting) it moves out with the retry backoff; it is `null` once the email is sending or done.
+`nextAttemptAt` is set while `status` is `queued`: the earliest time the next delivery attempt can run. For a scheduled email (#539) it is `scheduledAt`. After a temporary failure (for example greylisting) it moves out with the retry backoff; it is `null` once the email is sending or done.
 
 The `source` field is the ingress channel the email arrived through: `api` (this REST endpoint) or `smtp` (the SMTP submission server, #120).
 
@@ -371,7 +385,8 @@ List emails for the authenticated API key with pagination.
 |----------|--------|---------|----------------------------------------------|
 | `page`   | number | 1       | Page number (1-based, max 1,000,000)         |
 | `limit`  | number | 20      | Items per page (1-100)                       |
-| `status` | string | none    | Filter: `queued`, `sending`, `sent`, `failed`, `bounced` |
+| `status` | string | none    | Filter: `queued`, `sending`, `sent`, `failed`, `bounced`, `cancelled` |
+| `scheduled` | `true` | none  | Only the scheduled emails still waiting for their time (#539), the next one due first |
 | `source` | string | none    | Filter by ingress channel: `api` or `smtp` (#137) |
 | `tag`    | string | none    | Filter by tag, `key:value` (#189). Repeatable, at most 10: every tag must match |
 
@@ -404,9 +419,33 @@ The recorded opens and clicks of one email (open and click tracking, #187), **ol
 
 ---
 
+#### `PATCH /api/v1/emails/:id/schedule`
+
+Move a scheduled email (#539) to another time while it waits.
+
+```json
+{ "scheduledAt": "2027-01-31T09:30:00+01:00" }
+```
+
+The [`scheduledAt` rules](#post-apiv1emailssend) of a send apply. Returns `200` with the updated email. `404` when the key has no such email (or it is in the trash). `409` with `code: "EMAIL_NOT_SCHEDULED"` when it is not waiting: it was never scheduled, the queue has started sending it, or it is already sent, failed or cancelled. The same two errors apply to the next two routes.
+
+---
+
+#### `POST /api/v1/emails/:id/send-now`
+
+Send a waiting scheduled email as soon as possible. Its `scheduledAt` becomes the current time. No body.
+
+---
+
+#### `POST /api/v1/emails/:id/cancel`
+
+Cancel a waiting scheduled email. No body. Its status becomes `cancelled`, which is final, its attachments are dropped and `email.cancelled` is sent to the key's webhooks. It cannot be undone.
+
+---
+
 #### `DELETE /api/v1/emails/:id`
 
-Move an email to trash (soft-delete). The email is automatically purged after `TRASH_RETENTION_DAYS` days unless restored. Returns `404` if not found or not owned by the calling key.
+Move an email to trash (soft-delete). A scheduled email still waiting is cancelled by it (#539), so restoring it never sends it. The email is automatically purged after `TRASH_RETENTION_DAYS` days unless restored. Returns `404` if not found or not owned by the calling key.
 
 ---
 
@@ -779,7 +818,7 @@ Register a new webhook endpoint.
 | `url`    | string   | Yes      | HTTPS endpoint URL                                 |
 | `events` | string[] | Yes      | Events to subscribe to (min 1)                     |
 
-Allowed events: `email.queued`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.received`, `email.unsubscribed` (#249), `email.opened`, `email.clicked` (#187), `domain.verification_failed`, `domain.verified` (#250)
+Allowed events: `email.queued`, `email.cancelled` (#539), `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.received`, `email.unsubscribed` (#249), `email.opened`, `email.clicked` (#187), `domain.verification_failed`, `domain.verified` (#250)
 
 Events are delivered only for the requesting key's own emails. `email.received` (inbound mail) and the domain events are admin-only, and reach only admin keys of the workspace that received the mail or owns the domain (#521): a restricted key subscribing to one gets `403` with `code: "INBOUND_EVENTS_REQUIRE_ADMIN"`.
 
@@ -1111,6 +1150,6 @@ Some responses carry additional structured fields: e.g. suppression-list rejecti
 | 403    | Authenticated but not permitted: `From` not in the key's allowed-senders list (`UNAUTHORIZED_SENDER`), or a restricted key calling an admin-only endpoint (`ADMIN_REQUIRED`, #130), or a restricted key subscribing a webhook to `email.received`, `domain.verified` or `domain.verification_failed` (`INBOUND_EVENTS_REQUIRE_ADMIN`), or creating an API key with a key whose dashboard user is deactivated or removed (`API_KEY_CREATOR_INACTIVE`, #219) |
 | 404    | Resource not found, or a send's `templateId` is not a template of the calling key (`TEMPLATE_NOT_FOUND`, #245) |
 | 413    | Request body larger than the limit, rejected before it is read: 12 MiB plus the base64 of `ATTACHMENTS_MAX_TOTAL_MB` plus 64 KiB (about 19.3 MB with the default 5 MB, #181) |
-| 422    | Validation error: `VALIDATION_ERROR` with `details: [{ path, message }]` (the submitted values are never echoed), a webhook URL rejected by the SSRF guard (`WEBHOOK_URL_BLOCKED`, #128; an admin key may use the [internal hosts the operator trusts](webhooks.md#trusted-internal-hosts-538)), a rendered template over its size limit (`TEMPLATE_OUTPUT_TOO_LARGE`), or a send refused on its sender, subject or body (#245, #250): `SENDER_DOMAIN_NOT_REGISTERED`, `SENDER_DOMAIN_UNVERIFIED` (`REQUIRE_VERIFIED_DOMAIN=true`), `SUBJECT_REQUIRED` or `BODY_REQUIRED`, or a suppressed recipient (`RECIPIENT_SUPPRESSED`), or on a custom header (`INVALID_CUSTOM_HEADER`, #177), or an `Idempotency-Key` reused with another body (`IDEMPOTENCY_KEY_REUSED`, #188), or a `marketing` send that cannot carry the one-click unsubscribe link (`MARKETING_REQUIRES_ONE_CLICK`, #250), or a send over the recipient caps (`TOO_MANY_RECIPIENTS`, #178), or an `Idempotency-Key` header on the batch endpoint (`IDEMPOTENCY_KEY_NOT_SUPPORTED`, #178), or a send refused on its attachments (`TOO_MANY_ATTACHMENTS`, `ATTACHMENTS_TOO_LARGE`, `ATTACHMENT_TYPE_NOT_ALLOWED`, #181), or a webhook create past `WEBHOOKS_MAX_PER_API_KEY` (`WEBHOOK_LIMIT_REACHED`, #258), or a DKIM selector that is not one lowercase DNS label (`VALIDATION_ERROR` on `POST /api/v1/domains`; `INVALID_DKIM_SELECTOR` from the service, #250), or a domain name that is not a host name once normalised (`INVALID_DOMAIN_NAME` on `POST /api/v1/domains`, #406) |
-| 409    | `DOMAIN_ALREADY_REGISTERED`: `POST /api/v1/domains` with a name already registered, compared case-insensitively after normalisation (#406); a DKIM key rotation step refused on the domain's state (#250): `DKIM_ROTATION_PENDING`, `DKIM_NO_PENDING_ROTATION`, `DKIM_PENDING_NOT_PUBLISHED`, `DKIM_PENDING_KEY_UNREADABLE` |
+| 422    | Validation error: `VALIDATION_ERROR` with `details: [{ path, message }]` (the submitted values are never echoed), a webhook URL rejected by the SSRF guard (`WEBHOOK_URL_BLOCKED`, #128; an admin key may use the [internal hosts the operator trusts](webhooks.md#trusted-internal-hosts-538)), a rendered template over its size limit (`TEMPLATE_OUTPUT_TOO_LARGE`), or a send refused on its sender, subject or body (#245, #250): `SENDER_DOMAIN_NOT_REGISTERED`, `SENDER_DOMAIN_UNVERIFIED` (`REQUIRE_VERIFIED_DOMAIN=true`), `SUBJECT_REQUIRED` or `BODY_REQUIRED`, or a suppressed recipient (`RECIPIENT_SUPPRESSED`), or on a custom header (`INVALID_CUSTOM_HEADER`, #177), or an `Idempotency-Key` reused with another body (`IDEMPOTENCY_KEY_REUSED`, #188), or a `marketing` send that cannot carry the one-click unsubscribe link (`MARKETING_REQUIRES_ONE_CLICK`, #250), or a send over the recipient caps (`TOO_MANY_RECIPIENTS`, #178), or an `Idempotency-Key` header on the batch endpoint (`IDEMPOTENCY_KEY_NOT_SUPPORTED`, #178), or a send refused on its attachments (`TOO_MANY_ATTACHMENTS`, `ATTACHMENTS_TOO_LARGE`, `ATTACHMENT_TYPE_NOT_ALLOWED`, #181), or a scheduled send past `SCHEDULED_EMAILS_MAX_PER_API_KEY` (`SCHEDULED_LIMIT_REACHED`, #539), or a webhook create past `WEBHOOKS_MAX_PER_API_KEY` (`WEBHOOK_LIMIT_REACHED`, #258), or a DKIM selector that is not one lowercase DNS label (`VALIDATION_ERROR` on `POST /api/v1/domains`; `INVALID_DKIM_SELECTOR` from the service, #250), or a domain name that is not a host name once normalised (`INVALID_DOMAIN_NAME` on `POST /api/v1/domains`, #406) |
+| 409    | `DOMAIN_ALREADY_REGISTERED`: `POST /api/v1/domains` with a name already registered, compared case-insensitively after normalisation (#406); a DKIM key rotation step refused on the domain's state (#250): `DKIM_ROTATION_PENDING`, `DKIM_NO_PENDING_ROTATION`, `DKIM_PENDING_NOT_PUBLISHED`, `DKIM_PENDING_KEY_UNREADABLE`; a change of a scheduled email that is not waiting (`EMAIL_NOT_SCHEDULED`, #539) |
 | 429    | Rate limit exceeded, or a delivery replayed 5 times this hour (`REPLAY_LIMIT_REACHED`, #258); both send `Retry-After` |

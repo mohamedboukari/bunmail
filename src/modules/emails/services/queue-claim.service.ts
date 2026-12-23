@@ -30,7 +30,9 @@ export const WORKER_ID =
   `${hostname()}:${process.pid}:${randomBytes(4).toString("hex")}`.slice(0, 64);
 
 /**
- * A claimed row, plus its age on the database clock. `created_at` has no
+ * A claimed row, plus its age on the database clock: since it was created,
+ * or since its scheduled time (#539), so waiting for that time does not use
+ * up the retry window. `created_at` has no
  * time zone and is written by the database, so its age is computed there
  * rather than against the app's clock.
  */
@@ -153,7 +155,7 @@ export async function claimNextEmails(n: number): Promise<ClaimedEmail[]> {
     .returning({
       ...getTableColumns(emails),
       ageMs:
-        sql<number>`(extract(epoch from (NOW() - ${emails.createdAt})) * 1000)::float8`.mapWith(
+        sql<number>`(extract(epoch from (NOW() - GREATEST(${emails.createdAt}::timestamptz, ${emails.scheduledAt}))) * 1000)::float8`.mapWith(
           Number,
         ),
     });

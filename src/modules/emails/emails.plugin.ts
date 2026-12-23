@@ -5,10 +5,11 @@ import { listEmailsDto } from "./dtos/list-emails.dto.ts";
 import { listEmailEventsDto } from "./dtos/list-email-events.dto.ts";
 import { serializeEmailEvent } from "./serializations/email-event.serialization.ts";
 import { listEmailEvents } from "./services/email-events.service.ts";
+import { serializeEmail } from "./serializations/email.serialization.ts";
 import {
-  serializeEmail,
-  type SerializedEmail,
-} from "./serializations/email.serialization.ts";
+  serializeEmails,
+  serializeOneEmail,
+} from "./serializations/stored-email.serialization.ts";
 import { serializeEmailTombstone } from "./serializations/email-tombstone.serialization.ts";
 import * as emailService from "./services/email.service.ts";
 import * as tombstoneService from "./services/tombstone.service.ts";
@@ -17,16 +18,7 @@ import { authMiddleware } from "../../middleware/auth.ts";
 import { rateLimitMiddleware } from "../../middleware/rate-limit.ts";
 import { logger } from "../../utils/logger.ts";
 import { redactEmail } from "../../utils/redact.ts";
-import type { CreatedEmail, Email, SendResponse } from "./types/email.types.ts";
-
-/**
- * Serializes emails with their attachment metadata (#181), read in one
- * query for the whole page and never with the bytes.
- */
-async function serializeEmails(rows: Email[]): Promise<SerializedEmail[]> {
-  const attachments = await emailService.attachmentsFor(rows.map((row) => row.id));
-  return rows.map((row) => serializeEmail(row, attachments.get(row.id) ?? []));
-}
+import type { CreatedEmail, SendResponse } from "./types/email.types.ts";
 
 /**
  * The `/send` response for a created email: `200` with the email and its
@@ -48,12 +40,6 @@ function sendResponse(
   };
 }
 
-/** One email with its attachment metadata (#181). */
-async function serializeOneEmail(row: Email): Promise<SerializedEmail> {
-  const attachments = await emailService.attachmentsFor([row.id]);
-  return serializeEmail(row, attachments.get(row.id) ?? []);
-}
-
 /**
  * Emails plugin: registers all email-related routes under /api/v1/emails.
  *
@@ -71,6 +57,8 @@ async function serializeOneEmail(row: Email): Promise<SerializedEmail> {
  * - POST /:id/restore           → Restore a trashed email
  * - DELETE /:id/permanent       → Permanently delete a trashed email
  * - POST /trash/empty           → Permanently delete all trashed emails for this key
+ *
+ * Scheduled emails (#539) are changed in `emails-schedule.plugin.ts`.
  *
  * All routes are protected by Bearer token auth and rate limiting.
  */
@@ -140,7 +128,7 @@ export const emailsPlugin = new Elysia({
         tags: ["Emails"],
         summary: "Send an email",
         description:
-          "Queue a new email for delivery. The email is inserted with status 'queued' and the queue processor handles SMTP delivery asynchronously. `to` is one address or an array of up to 50 (one message whose To header lists them all; at most 100 unique recipients with cc and bcc, else 422 TOO_MANY_RECIPIENTS); the response's `to` is an array when the request gave one, a string otherwise. `warnings` lists the sender domain's DNS records that are not verified (empty when all are). An optional `Idempotency-Key` header makes the request safe to retry: a repeat with the same key and body returns the first response with `Idempotent-Replayed: true` instead of sending again. Optional `attachments` (at most 10, at most ATTACHMENTS_MAX_TOTAL_MB decoded in total) are stored until the email reaches a final state; executables, scripts and installers are refused.",
+          "Queue a new email for delivery. The email is inserted with status 'queued' and the queue processor handles SMTP delivery asynchronously, at once or at the optional `scheduledAt` (a date and time with an offset, at most 30 days ahead). `to` is one address or an array of up to 50 (one message whose To header lists them all; at most 100 unique recipients with cc and bcc, else 422 TOO_MANY_RECIPIENTS); the response's `to` is an array when the request gave one, a string otherwise. `warnings` lists the sender domain's DNS records that are not verified (empty when all are). An optional `Idempotency-Key` header makes the request safe to retry: a repeat with the same key and body returns the first response with `Idempotent-Replayed: true` instead of sending again. Optional `attachments` (at most 10, at most ATTACHMENTS_MAX_TOTAL_MB decoded in total) are stored until the email reaches a final state; executables, scripts and installers are refused.",
         security: [{ bearerAuth: [] }],
       },
     },
@@ -208,6 +196,7 @@ export const emailsPlugin = new Elysia({
         limit: query.limit,
         status: query.status,
         source: query.source,
+        scheduled: query.scheduled,
         tagKeys: tags.map((tag) => tag.key),
       });
 
@@ -216,6 +205,7 @@ export const emailsPlugin = new Elysia({
         limit: query.limit ?? 20,
         status: query.status,
         source: query.source,
+        scheduled: query.scheduled === "true" ? true : undefined,
         tags,
       });
 
@@ -235,7 +225,7 @@ export const emailsPlugin = new Elysia({
         tags: ["Emails"],
         summary: "List emails",
         description:
-          "Returns a paginated list of emails for the current API key. Supports optional status, source and tag filters; `tag=key:value` may repeat, and every tag must match.",
+          "Returns a paginated list of emails for the current API key. Supports optional status, source, scheduled and tag filters; `tag=key:value` may repeat, and every tag must match.",
         security: [{ bearerAuth: [] }],
       },
     },

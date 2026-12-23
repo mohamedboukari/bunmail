@@ -1,0 +1,2 @@
+ALTER TABLE "emails" ADD COLUMN "scheduled_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "idx_emails_scheduled" ON "emails" USING btree ("api_key_id","scheduled_at") WHERE scheduled_at IS NOT NULL AND status = 'queued' AND attempts = 0 AND deleted_at IS NULL;

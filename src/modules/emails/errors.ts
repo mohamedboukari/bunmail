@@ -2,6 +2,7 @@ import type { CustomHeaderProblem } from "./services/custom-headers.ts";
 import type { FromNameProblem } from "./services/from-name.ts";
 import type { TagProblem } from "./services/tags.ts";
 import type { AttachmentProblem } from "./services/attachments.ts";
+import type { ScheduleProblem } from "./services/schedule-time.ts";
 
 /**
  * Rejections `email.service.createEmail` raises for a send it refuses on
@@ -349,6 +350,41 @@ export class TooManyRecipientsError extends EmailSendRejectedError {
     );
     this.field = field;
     this.max = max;
+  }
+}
+
+/**
+ * `scheduledAt` (#539) is not a date and time with an offset, not in the
+ * future, or too far ahead (`services/schedule-time.ts`). Answered like a
+ * TypeBox validation failure at `/scheduledAt`; the value is never echoed.
+ */
+export class InvalidScheduledAtError extends EmailSendRejectedError {
+  override readonly name = "InvalidScheduledAtError";
+  readonly status = 422;
+  readonly code = "VALIDATION_ERROR";
+  readonly path = "/scheduledAt";
+  /** Which rule it broke. */
+  readonly problem: ScheduleProblem;
+
+  constructor(problem: ScheduleProblem, message: string) {
+    super(message);
+    this.problem = problem;
+  }
+}
+
+/**
+ * The API key already holds `SCHEDULED_EMAILS_MAX_PER_API_KEY` scheduled
+ * emails that are still waiting (#539). Nothing is queued.
+ */
+export class ScheduledLimitReachedError extends EmailSendRejectedError {
+  override readonly name = "ScheduledLimitReachedError";
+  readonly status = 422;
+  readonly code = "SCHEDULED_LIMIT_REACHED";
+
+  constructor(limit: number) {
+    super(
+      `This API key already has ${limit} scheduled emails waiting, the most it may have.`,
+    );
   }
 }
 

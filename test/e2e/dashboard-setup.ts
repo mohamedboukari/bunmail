@@ -837,6 +837,10 @@ export function registerDashboardMocks(): void {
      *  without stripping fields they depend on. */
     trashEmail: mock(() => Promise.resolve(undefined)),
     trashEmails: mock(() => Promise.resolve(0)),
+    /** Scheduled emails (#539): API only. */
+    rescheduleEmail: mock(() => Promise.resolve({ ok: false, reason: "not_found" })),
+    sendScheduledNow: mock(() => Promise.resolve({ ok: false, reason: "not_found" })),
+    cancelScheduledEmail: mock(() => Promise.resolve({ ok: false, reason: "not_found" })),
     trashWorkspaceEmail: mock(() => Promise.resolve(undefined)),
     trashWorkspaceEmails: mock(() => Promise.resolve(0)),
     restoreEmail: mock(() => Promise.resolve(undefined)),

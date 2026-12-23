@@ -20,6 +20,11 @@ export {
   getWorkspaceEmail,
 } from "./email-query.service.ts";
 export {
+  cancelScheduledEmail,
+  rescheduleEmail,
+  sendScheduledNow,
+} from "./email-schedule.service.ts";
+export {
   trashEmail,
   trashEmails,
   listTrashedEmails,

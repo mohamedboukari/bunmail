@@ -110,6 +110,7 @@ Indexes:
 | Event              | Fired when                                                     |
 |--------------------|----------------------------------------------------------------|
 | `email.queued`     | An email is accepted and inserted into the queue, from any path (REST send, batch item, SMTP submission, dashboard), in the same transaction as the email row (#371). Not for a refused send, and not again for an idempotent replay |
+| `email.cancelled`  | A scheduled email was cancelled before it was sent (#539): with the cancel route, or by moving it to trash. In the same transaction as the status change |
 | `email.sent`       | An email is successfully delivered                             |
 | `email.failed`     | An email permanently fails (temporary failures are retried with backoff until it is `MAIL_RETRY_MAX_AGE_HOURS` old). `data.blocked: true` when a receiver refused the sender (blocklist, reputation, SPF/DKIM/DMARC), not the recipient (#246). Also fired, with `blocked: true`, when a DSN at a signed return path reports such a block (`5.7.x`) for a `sent` email, which it marks `failed` (#250) |
 | `email.bounced`    | The recipient's MX accepted the SMTP transaction but later returned a Delivery Status Notification to the recipient's signed return path (#236): DSN parsed by the bounce module, original `emails` row marked `bounced`, that recipient auto-suppressed (#24). Not for a DSN reporting a sender policy block (`5.7.x`, #250): that one fires `email.failed` with `blocked: true` and suppresses nobody. Also fired for a hard `5xx` at send time (`source: "inline"`), and with `bounceType: "soft"` for a recipient whose mailbox stayed full (`4.2.2`) until the retry window ran out (#250, `source: "inline"`, alongside the email's `email.failed`). See [docs/bounces.md](bounces.md). |
@@ -127,7 +128,7 @@ The list lives once, as `WEBHOOK_EVENT_TYPES` in `types/webhook.types.ts` (#425)
 
 Events are scoped to the API key that owns the webhook:
 
-- `email.queued`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.unsubscribed`, `email.opened`, `email.clicked`: delivered only to webhooks owned by the API key that sent the email. Another key's webhooks never see them, even if they subscribe to the same event type.
+- `email.queued`, `email.cancelled`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.unsubscribed`, `email.opened`, `email.clicked`: delivered only to webhooks owned by the API key that sent the email. Another key's webhooks never see them, even if they subscribe to the same event type.
 - `email.received`: inbound mail has no owning key, so it is delivered only to webhooks owned by **admin** keys of the workspace that received it (#521), matching the admin-only inbound API (#130). A message for addresses of two workspaces is one event in each, with only that workspace's `envelopeRecipients`. A restricted key that tries to subscribe to it gets `403` with `code: "INBOUND_EVENTS_REQUIRE_ADMIN"`.
 - `domain.verification_failed`, `domain.verified` (#250): domains have no owning key and managing them is admin-only, so these too go only to webhooks of **admin** keys of the domain's workspace (#521), and a restricted key that subscribes gets the same `403 INBOUND_EVENTS_REQUIRE_ADMIN`.
 - Webhooks of a **revoked** key receive nothing, and deliveries already queued for them are marked `failed` instead of sent.
@@ -135,7 +136,7 @@ Events are scoped to the API key that owns the webhook:
 
 ## Webhook Payload
 
-`email.queued` (#371): the email as accepted, before any delivery; `source` is `api` or `smtp`:
+`email.queued` (#371): the email as accepted, before any delivery; `source` is `api` or `smtp`, and `scheduledAt` is the time a scheduled email (#539) waits for, `null` for a normal send:
 
 ```json
 {
@@ -147,7 +148,25 @@ Events are scoped to the API key that owns the webhook:
     "to": "user@example.com",
     "subject": "Welcome!",
     "tags": { "flow": "welcome" },
-    "source": "api"
+    "source": "api",
+    "scheduledAt": null
+  }
+}
+```
+
+`email.cancelled` (#539): a scheduled email that will not be sent; `scheduledAt` is the time it waited for:
+
+```json
+{
+  "event": "email.cancelled",
+  "timestamp": "2026-03-15T12:00:00.000Z",
+  "data": {
+    "emailId": "msg_abc123...",
+    "from": "hello@example.com",
+    "to": "user@example.com",
+    "subject": "Welcome!",
+    "tags": { "flow": "welcome" },
+    "scheduledAt": "2026-03-16T08:00:00.000Z"
   }
 }
 ```
@@ -171,7 +190,7 @@ Events are scoped to the API key that owns the webhook:
 
 **`to`** is the email's `to` list as stored: one address, or several comma-separated (`"a@example.com, b@example.org"`) for a send with an array `to` (#178). It stays a string, unlike the REST email's `to`, so existing consumers keep working.
 
-**`tags`** (#189): every `email.*` event built from an email row (`email.queued`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.unsubscribed`, `email.opened`, `email.clicked`) carries the email's tags as set on the send, key to value, or `null` when it has none, so a consumer can route on them. `email.received` (an inbound message, not a sent email) and `domain.*` do not carry it. The examples below leave it out for brevity.
+**`tags`** (#189): every `email.*` event built from an email row (`email.queued`, `email.cancelled`, `email.sent`, `email.failed`, `email.bounced`, `email.complained`, `email.unsubscribed`, `email.opened`, `email.clicked`) carries the email's tags as set on the send, key to value, or `null` when it has none, so a consumer can route on them. `email.received` (an inbound message, not a sent email) and `domain.*` do not carry it. The examples below leave it out for brevity.
 
 `email.received` (admin keys only):
 

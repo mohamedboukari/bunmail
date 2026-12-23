@@ -22,11 +22,20 @@ export const listEmailsDto = t.Object({
       t.Literal("sent"),
       t.Literal("failed"),
       t.Literal("bounced"),
+      t.Literal("cancelled"),
     ]),
   ),
 
   /** Optional filter: only return emails from this ingress channel (#137) */
   source: t.Optional(t.Union([t.Literal("api"), t.Literal("smtp")])),
+
+  /** Optional filter: only scheduled emails still waiting (#539) */
+  scheduled: t.Optional(
+    t.Literal("true", {
+      description:
+        "true: only scheduled emails that are still waiting, the next one to send first.",
+    }),
+  ),
 
   /**
    * Optional tag filter (#189), `key:value`, repeatable (all must match).

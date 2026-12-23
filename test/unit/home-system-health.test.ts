@@ -33,7 +33,7 @@ const stats = {
 
 function snapshot(overrides: Partial<DbSnapshot> = {}): DbSnapshot {
   return {
-    queue: { queued: 7, sending: 2, due: 3, oldestDueAgeSeconds: 4 },
+    queue: { queued: 7, scheduled: 0, sending: 2, due: 3, oldestDueAgeSeconds: 4 },
     webhooks: { pending: 5, due: 1 },
     suppressions: [
       { reason: "bounce", count: 12 },
@@ -75,6 +75,7 @@ describe("System health card", () => {
       snapshot: snapshot({
         queue: {
           queued: 1,
+          scheduled: 0,
           sending: 0,
           due: 1,
           oldestDueAgeSeconds: QUEUE_STUCK_AFTER_SECONDS + 420,

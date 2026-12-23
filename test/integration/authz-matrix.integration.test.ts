@@ -83,6 +83,14 @@ const ROUTES: Record<string, RouteSpec> = {
   "DELETE /api/v1/emails/:id": { access: "key", owned: "email" },
   "DELETE /api/v1/emails/:id/permanent": { access: "key", owned: "email" },
   "POST /api/v1/emails/:id/restore": { access: "key", owned: "email" },
+  /** Scheduled emails (#539): the owner of an email already sent gets 409. */
+  "PATCH /api/v1/emails/:id/schedule": {
+    access: "key",
+    owned: "email",
+    body: { scheduledAt: new Date(Date.now() + 3_600_000).toISOString() },
+  },
+  "POST /api/v1/emails/:id/send-now": { access: "key", owned: "email" },
+  "POST /api/v1/emails/:id/cancel": { access: "key", owned: "email" },
   "POST /api/v1/emails/bulk-delete": { access: "key", body: { ids: ["msg_missing"] } },
   "POST /api/v1/emails/trash/empty": { access: "key" },
 

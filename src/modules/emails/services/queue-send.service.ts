@@ -38,6 +38,7 @@ import {
   recordSendOutcome,
   releaseRowWithEvents,
 } from "./queue-outcome.service.ts";
+import { checkScheduledEmail } from "./scheduled-check.service.ts";
 import { trackingForEmail } from "../../tracking/services/tracking-injection.ts";
 
 /** The mailer, injectable so tests can drive the queue without SMTP. */
@@ -96,6 +97,13 @@ export async function sendClaimedEmail(
   /** Set once the mailer has run; the outcome is recorded after the try. */
   let sent: SentAttempt;
   try {
+    /** A scheduled email (#539) is checked again now that it is due. */
+    const verdict = await checkScheduledEmail(email, key.allowedSenders);
+    if (verdict.action !== "send") {
+      await refuseScheduled(email, claim, verdict.action, verdict.error);
+      return;
+    }
+
     /**
      * Look up DKIM keys + unsubscribe overrides for the sender's domain.
      * Both fall back gracefully.
@@ -416,6 +424,38 @@ async function holdForDkimKey(
     domain: domainName,
     attempt: claim.attempt,
   });
+}
+
+/**
+ * A due scheduled email that may not be sent (#539, see
+ * {@link checkScheduledEmail}). `fail`: `failed` with `email.failed`.
+ * `retry`: back on the retry backoff, `failed` once the retry window,
+ * which counts from the scheduled time, is over. Nothing was sent.
+ */
+async function refuseScheduled(
+  email: ClaimedEmail,
+  claim: Claim,
+  action: "fail" | "retry",
+  lastError: string,
+): Promise<void> {
+  if (action === "retry") {
+    const retrySeconds = await requeueOnBackoff(email, claim, lastError);
+    if (retrySeconds !== null) {
+      logger.warn("Scheduled email held: sender domain not verified", {
+        emailId: email.id,
+        attempt: claim.attempt,
+        retryInSeconds: retrySeconds,
+      });
+      return;
+    }
+  }
+  await failBeforeSend(email, claim, lastError);
+  logger.warn("Scheduled email failed: a send check no longer passes", {
+    emailId: email.id,
+    apiKeyId: email.apiKeyId,
+    attempt: claim.attempt,
+  });
+  emailsFinished.inc({ status: "failed", source: metricSource(email) });
 }
 
 /**

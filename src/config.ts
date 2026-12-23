@@ -24,6 +24,7 @@ import {
   buildAuditLogConfig,
   buildDomainReverifyConfig,
   buildIdempotencyConfig,
+  buildScheduledEmailsConfig,
   buildTrashConfig,
   buildWebhookDeliveryConfig,
 } from "./config/retention.ts";
@@ -100,6 +101,7 @@ export {
   readAuditLogRetentionDays,
   readDomainReverifyIntervalHours,
   readIdempotencyKeyTtlHours,
+  readScheduledEmailsMaxPerApiKey,
   readWebhookDeliveryRetentionDays,
   readWebhooksMaxPerApiKey,
   readWebhookTrustedInternalHosts,
@@ -319,6 +321,9 @@ export const config = {
 
   /** Idempotency keys on the send API (#188); see {@link buildIdempotencyConfig}. */
   idempotency: buildIdempotencyConfig(),
+
+  /** Scheduled emails (#539); see {@link buildScheduledEmailsConfig}. */
+  scheduledEmails: buildScheduledEmailsConfig(),
 
   /** Webhook delivery queue (#30); see {@link buildWebhookDeliveryConfig}. */
   webhookDelivery: buildWebhookDeliveryConfig(),

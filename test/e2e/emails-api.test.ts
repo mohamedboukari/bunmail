@@ -167,6 +167,10 @@ void mock.module("../../src/modules/emails/services/email.service.ts", () => ({
     Promise.resolve(id === "msg_test123" ? mockTrashedEmail : undefined),
   ),
   trashEmails: mock((ids: string[]) => Promise.resolve(ids.length)),
+  /** Scheduled emails (#539): tested against the database. */
+  rescheduleEmail: mock(() => Promise.resolve({ ok: false, reason: "not_found" })),
+  sendScheduledNow: mock(() => Promise.resolve({ ok: false, reason: "not_found" })),
+  cancelScheduledEmail: mock(() => Promise.resolve({ ok: false, reason: "not_found" })),
   listTrashedEmails: mock(() => Promise.resolve({ data: [mockTrashedEmail], total: 1 })),
   listWorkspaceTrashedEmails: mock(() =>
     Promise.resolve({ data: [mockTrashedEmail], total: 1 }),
