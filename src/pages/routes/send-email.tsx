@@ -1,6 +1,7 @@
 import { BaseLayout } from "../layouts/base.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { EmailChipInput } from "../components/email-chip-input.tsx";
+import { ScheduleField } from "../components/schedule-field.tsx";
 import { LiveHtmlPreview, LiveHtmlPreviewData } from "../components/html-preview.tsx";
 import type { ApiKey } from "../../modules/api-keys/types/api-key.types.ts";
 
@@ -299,6 +300,13 @@ export function SendEmailPage({
             ></p>
           </div>
 
+          {/* Send later (#539): the button says "Schedule Email" once a time is picked. */}
+          <ScheduleField
+            id="scheduledLocal"
+            label="Send later (optional)"
+            hint="Leave empty to send now. The time is in your time zone."
+          />
+
           {/* A refusal from before the route ran (a proxy's 413), written by `dashboard.js`. */}
           <p
             class="hidden px-3 py-2 text-sm rounded-lg border border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-900/20 dark:text-red-200"
@@ -308,6 +316,7 @@ export function SendEmailPage({
 
           <button
             type="submit"
+            data-schedule-label="Schedule Email"
             class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
           >
             Send Email

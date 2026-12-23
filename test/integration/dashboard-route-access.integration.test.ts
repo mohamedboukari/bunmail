@@ -175,6 +175,13 @@ const ROUTES: Record<string, RouteSpec> = {
   /** Same guard as the email page (#181). */
   "GET /dashboard/emails/:id/attachments/:position": { access: "member" },
   "POST /dashboard/emails/:id/trash": { access: "admin" },
+  /** Scheduled emails (#539): members too, for their own API keys' emails. */
+  "POST /dashboard/emails/:id/schedule": {
+    access: "member",
+    body: { scheduledAt: "2027-01-31T08:00:00Z" },
+  },
+  "POST /dashboard/emails/:id/send-now": { access: "member" },
+  "POST /dashboard/emails/:id/cancel": { access: "member" },
   "POST /dashboard/emails/:id/restore": { access: "member" },
   "POST /dashboard/emails/:id/permanent": { access: "admin" },
   "POST /dashboard/emails/bulk-trash": { access: "admin", body: { ids: DUMMY_ID } },

@@ -8,6 +8,7 @@ import { webhooks } from "../../webhooks/models/webhook.schema.ts";
 import { inboundEmails } from "../../inbound/models/inbound-email.schema.ts";
 import { logger } from "../../../utils/logger.ts";
 import { deliveryRates } from "./delivery-rates.ts";
+import { waitingScheduled } from "./email-schedule.service.ts";
 
 /**
  * Dashboard stats: aggregated counts for the home page.
@@ -23,8 +24,10 @@ export interface DashboardStats {
   sentCount: number;
   /** Outbound emails currently with status "failed" */
   failedCount: number;
-  /** Outbound emails currently with status "queued" */
+  /** Outbound emails in the queue, without the scheduled ones still waiting */
   queuedCount: number;
+  /** Scheduled emails (#539) waiting for their time */
+  scheduledCount: number;
   /** Outbound emails currently with status "bounced" (#250) */
   bouncedCount: number;
   /** Outbound emails sent within the last 24h (status = sent) */
@@ -89,7 +92,8 @@ export async function getDashboardStats(workspaceId: string): Promise<DashboardS
       total: sql<number>`count(*)::int`,
       sent: sql<number>`count(*) filter(where ${emails.status} = 'sent')::int`,
       failed: sql<number>`count(*) filter(where ${emails.status} = 'failed')::int`,
-      queued: sql<number>`count(*) filter(where ${emails.status} = 'queued')::int`,
+      queued: sql<number>`count(*) filter(where ${emails.status} = 'queued' and not ${waitingScheduled()})::int`,
+      scheduled: sql<number>`count(*) filter(where ${waitingScheduled()})::int`,
       bounced: sql<number>`count(*) filter(where ${emails.status} = 'bounced')::int`,
       sentLast24h: sql<number>`count(*) filter(where ${emails.status} = 'sent' and ${emails.sentAt} >= ${since24h})::int`,
       failedLast24h: sql<number>`count(*) filter(where ${emails.status} = 'failed' and ${emails.updatedAt} >= ${since24h})::int`,
@@ -175,6 +179,7 @@ export async function getDashboardStats(workspaceId: string): Promise<DashboardS
     sentCount: sent,
     failedCount: failed,
     queuedCount: emailStats[0]?.queued ?? 0,
+    scheduledCount: emailStats[0]?.scheduled ?? 0,
     bouncedCount: bounced,
     sentLast24h: emailStats[0]?.sentLast24h ?? 0,
     failedLast24h: emailStats[0]?.failedLast24h ?? 0,

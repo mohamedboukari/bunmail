@@ -6,14 +6,16 @@ import { attachmentDownloadHeaders } from "../../modules/emails/services/attachm
 import { memberGuard } from "../guards.tsx";
 import * as emailService from "../../modules/emails/services/email.service.ts";
 import { listEmailEvents } from "../../modules/emails/services/email-events.service.ts";
-import type { emailTrashPages } from "./emails-trash.plugin.tsx";
+import { isWaitingScheduled } from "../../modules/emails/services/schedule-time.ts";
+import { FLASH_QUERY, toFlash } from "../lib/flash.ts";
+import { mayChangeEmailsOf, type emailSchedulePages } from "./emails-schedule.plugin.tsx";
 
 /**
  * The email detail and its attachment downloads (#181). Takes the
- * instance the trash routes were registered on, so the route types
+ * instance the schedule routes were registered on, so the route types
  * chain exactly as in one `emailPages` chain.
  */
-export function emailDetailPages(app: ReturnType<typeof emailTrashPages>) {
+export function emailDetailPages(app: ReturnType<typeof emailSchedulePages>) {
   return (
     app
       /**
@@ -40,12 +42,16 @@ export function emailDetailPages(app: ReturnType<typeof emailTrashPages>) {
           );
           /** Opens and clicks (#187): at most 70 per email (the caps), so one page holds them all. */
           const events = await listEmailEvents(email.id, null, { page: 1, limit: 100 });
+          const canChangeSchedule =
+            isWaitingScheduled(email) && (await mayChangeEmailsOf(auth, email.apiKeyId));
           return (
             <EmailDetailPage
               email={email}
               isTrashed={live === undefined}
               attachments={attachments ?? []}
               events={events?.data ?? []}
+              canChangeSchedule={canChangeSchedule}
+              flash={toFlash(query.flash, query.flashN)}
               remoteImages={query.images === "1"}
             />
           );
@@ -58,6 +64,7 @@ export function emailDetailPages(app: ReturnType<typeof emailTrashPages>) {
           /** `?images=1` loads remote images in the HTML preview (#419); anything else keeps them blocked. */
           query: t.Object({
             images: t.Optional(t.String()),
+            ...FLASH_QUERY,
           }),
         },
       )
