@@ -11,9 +11,17 @@
 # ever turns up in a real dependency. To check, run both scans without
 # this file (see docs/security-ci.md).
 #
-# No active suppressions as of #170 (2026-10-17): the fs and image
-# scans (Trivy v0.74.0, HIGH/CRITICAL, --ignore-unfixed) are clean
-# without any. The 15 esbuild Go-stdlib entries that used to live here
-# went stale when #56 / #163 removed esbuild, drizzle-kit and the
-# TypeScript binary from the image; the fs scan skips node_modules and
-# never matched them in the first place.
+# domutils 3.2.2, through mailparser > html-to-text > htmlparser2 (#547).
+# Why: BunMail runs none of its functions. The only call in the installed
+#   packages is getFeed() in htmlparser2's parseFeed(), which nothing calls:
+#   html-to-text uses parseDocument() alone. Parsing HTML mail gives the same
+#   result with every domutils function replaced by one that throws.
+# Real mitigation: domutils 4.1.0, once html-to-text depends on it. There is
+#   no fix for 3.x, and htmlparser2 10 does not accept 4.x.
+# Revisit: 2027-03-23, or on any mailparser or html-to-text update.
+CVE-2026-145158
+CVE-2026-145164
+CVE-2026-145165
+CVE-2026-145166
+CVE-2026-145167
+CVE-2026-145168
