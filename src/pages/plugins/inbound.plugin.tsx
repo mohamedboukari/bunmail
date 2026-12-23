@@ -437,8 +437,10 @@ export function inboundPages(app: GuardedDashboard) {
               return map[c]!;
             });
 
+          /** The writer's own part, before the quoted email. */
+          const replyStart = "<p></p>";
           const quotedHtml = inbound.html
-            ? `<p></p><p>${escapeHtml(attribution)}</p><blockquote style="margin:0 0 0 0.8em;padding-left:1em;border-left:2px solid #ccc;color:#555;">${inbound.html}</blockquote>`
+            ? `${replyStart}<p>${escapeHtml(attribution)}</p><blockquote style="margin:0 0 0 0.8em;padding-left:1em;border-left:2px solid #ccc;color:#555;">${inbound.html}</blockquote>`
             : undefined;
 
           const quotedText = inbound.textContent
@@ -469,6 +471,7 @@ export function inboundPages(app: GuardedDashboard) {
                 to: inbound.fromAddress,
                 subject: replySubject,
                 html: quotedHtml,
+                htmlQuoteFrom: quotedHtml === undefined ? undefined : replyStart.length,
                 text: quotedText,
                 /** Threading headers are computed from it on send (#192). */
                 inboundId: inbound.id,

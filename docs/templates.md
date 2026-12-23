@@ -64,6 +64,10 @@ The subject, HTML, and text bodies are all rendered with the provided variables.
 
 Limits: a template's `html` and `text` are at most 5 MB each, and it declares at most 100 variable names (`^\w+$`, up to 100 characters). A send passes at most 100 variables with values up to 100 KB. Variables multiply a template's size, so rendering is bounded too: it stops with `422 TEMPLATE_OUTPUT_TOO_LARGE` as soon as a body would pass 5 MB or the subject 500 characters, before the oversized string is built.
 
+## Dashboard editor
+
+The template create and edit pages have a **Visual** mode beside the HTML one (#540): formatting buttons instead of tags, with `{{variable}}` typed as plain text or used as a link address. HTML that Visual mode could change (tables, `<style>`, comments) stays in HTML mode. See [docs/dashboard.md](dashboard.md#visual-editor-540).
+
 ## Dashboard HTML Preview
 
 The template create and edit pages (`/dashboard/templates` and `/dashboard/templates/:id`) render a **live HTML preview** beside the HTML editor. As you type, the markup is rendered into a sandboxed iframe so you can see what the email will look like without saving or sending.

@@ -20,6 +20,7 @@ The files that start a receiving MX need `node` on `PATH`: `test/unit/mx-transpo
 bun run test                          # unit + e2e (fast)
 bun run test:unit                     # unit only
 bun run test:e2e                      # e2e only
+bun run test:browser                  # visual editor in a real browser (needs Chrome, see below)
 bun run test:integration              # integration only (needs Postgres)
 bun run test:integration:setup        # one-shot: create bunmail_test + migrate
 bun run test:all                      # all three tiers (this is what pre-commit + CI run)
@@ -37,6 +38,14 @@ bun run test:integration:setup
 That creates `bunmail_test` on your local Postgres and applies all migrations. After that, every commit re-runs unit + e2e + integration in ~3 seconds. If integration fails because Postgres isn't running, the hook errors clearly and points you at the setup script.
 
 The pre-commit + CI parity is deliberate: cross-platform / cross-tier regressions should fail at commit time, not after a CI cycle.
+
+## Browser tests (#540)
+
+`test/browser/` drives the visual HTML editor in a real browser with `Bun.WebView`, so there is no extra dependency: Chrome (which must be installed), and on macOS WebKit too, Safari's engine. The two differ where it matters: WebKit runs no listener on a sandboxed frame without `allow-scripts`, and edits lists differently.
+
+- The tests render the real Send and Templates pages under the real page CSP and serve them from a local port. No database is needed.
+- `bun run test:browser` runs in CI (Chrome on Linux), not in the pre-commit hook, so a machine without Chrome can still commit. Run it after changing `src/pages/assets/html-editor.js` or `src/pages/components/html-editor.tsx`.
+- `Bun.WebView`'s `click(selector)` waits until the element is on screen: call `scrollTo(selector)` first.
 
 ## How the integration tier works
 
@@ -113,6 +122,7 @@ Every route needs an entry in the test's `ROUTES` table (access level, a minimal
 - bun run test:unit:coverage
 - bun run test:e2e:coverage
 - bun test test/unit --randomize --seed=N   # and test/e2e, for N = 1, 42, 1337
+- bun run test:browser                # visual editor in Chrome (#540)
 - bun run db:migrate                  # apply schema to bunmail_test
 - bun run test:integration            # 600+ tests against real Postgres
 ```

@@ -53,6 +53,7 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  * - POST /dashboard/reset           → set the new password, sign out everywhere, sign in (public, #277)
  * - GET  /dashboard/assets/dashboard.css → the self-hosted stylesheet (public, #255)
  * - GET  /dashboard/assets/dashboard.js  → the dashboard script (public, #255)
+ * - GET  /dashboard/assets/html-editor.js → the visual editor script (public, #540)
  * - GET  /dashboard                 → home (stats overview)
  * - GET  /dashboard/account/password → change password form (any role, #279)
  * - POST /dashboard/account/password → change own password, sign out everywhere else (any role, #279)
@@ -156,13 +157,16 @@ export const pagesPlugin = new Elysia({
   /* ─── Public Routes (no session required) ─── */
 
   /**
-   * GET /dashboard/assets/dashboard.css, GET /dashboard/assets/dashboard.js
-   * The stylesheet and script every page loads (#255, part 2), public so
+   * GET /dashboard/assets/dashboard.css, GET /dashboard/assets/dashboard.js,
+   * GET /dashboard/assets/html-editor.js
+   * The stylesheet and script every page loads (#255, part 2) and the
+   * visual editor of the send and template pages (#540), public so
    * the login and setup pages can use them. Cached for a year: the pages
    * link them with a content-hash `?v=` (see `static-assets.tsx`).
    */
   .get("/assets/dashboard.css", () => assetResponse("dashboard.css"))
   .get("/assets/dashboard.js", () => assetResponse("dashboard.js"))
+  .get("/assets/html-editor.js", () => assetResponse("html-editor.js"))
 
   /** Login, logout, owner setup, invitation accept, password reset. */
   .use(authPages)

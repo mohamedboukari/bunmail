@@ -157,6 +157,7 @@ describe("envelope recipients (#506)", () => {
       fromAddress: "alice@sender.example.net",
       toAddress: `inbox@${DOMAIN}`,
       subject: "legacy",
+      html: "<table><tr><td>quoted</td></tr></table>",
     });
     const [row] = await db
       .select({ envelopeRecipients: inboundEmails.envelopeRecipients })
@@ -176,6 +177,13 @@ describe("envelope recipients (#506)", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain(`value="inbox@${DOMAIN}"`);
+    const html = await res.text();
+    expect(html).toContain(`value="inbox@${DOMAIN}"`);
+    /** The visual editor is told where the quoted email starts (#540). */
+    expect(html).toContain('data-quote-from="7"');
+    const field = /<textarea id="html"[\s\S]*?font-mono">([^<]*)/.exec(html)?.[1] ?? "";
+    const value = field.replaceAll("&lt;", "<").replaceAll("&gt;", ">");
+    expect(value.slice(0, 7)).toBe("<p></p>");
+    expect(value.slice(7)).toMatch(/^<p>On .* wrote:<\/p><blockquote /);
   });
 });

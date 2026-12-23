@@ -16,6 +16,7 @@
 /* Every class in the pages, the components and the dashboard script. */
 @source "../**/*.{ts,tsx}";
 @source "./dashboard.js";
+@source "./html-editor.js";
 
 /*
  * `dark:` follows the `dark` class the theme toggle sets on `<html>`, with

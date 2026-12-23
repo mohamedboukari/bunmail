@@ -109,6 +109,7 @@ const ROUTES: Record<string, RouteSpec> = {
   /** The self-hosted stylesheet and script every page loads, login included (#255). */
   "GET /dashboard/assets/dashboard.css": { access: "public" },
   "GET /dashboard/assets/dashboard.js": { access: "public" },
+  "GET /dashboard/assets/html-editor.js": { access: "public" },
 
   "GET /dashboard/": { access: "member" },
   /** Every role changes its own password (#279); a policy failure changes nothing. */

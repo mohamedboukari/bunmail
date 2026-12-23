@@ -2,7 +2,7 @@ import { BaseLayout } from "../layouts/base.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { EmailChipInput } from "../components/email-chip-input.tsx";
 import { ScheduleField } from "../components/schedule-field.tsx";
-import { LiveHtmlPreview, LiveHtmlPreviewData } from "../components/html-preview.tsx";
+import { HtmlEditor } from "../components/html-editor.tsx";
 import type { ApiKey } from "../../modules/api-keys/types/api-key.types.ts";
 
 /**
@@ -28,6 +28,8 @@ interface SendEmailPageProps {
     to?: string;
     subject?: string;
     html?: string;
+    /** Where the quoted email starts in `html` (#540). */
+    htmlQuoteFrom?: number;
     text?: string;
     /**
      * The inbound email this is a reply to (#192): posted back as an opaque
@@ -209,43 +211,23 @@ export function SendEmailPage({
             />
           </div>
 
-          {/* html */}
-          <div>
-            <label
-              for="html"
-              class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-            >
-              HTML Body
-            </label>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              <textarea
-                id="html"
-                name="html"
-                rows="12"
-                placeholder="<p>Hello, world!</p>"
-                class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-hidden focus:ring-2 focus:ring-gray-400 dark:focus:ring-gray-500 focus:border-transparent font-mono"
-                safe
-              >
-                {prefill?.html ?? ""}
-              </textarea>
-              {/* Live preview. A reply quotes the inbound email, whose HTML
-                  is not the operator's: its remote images stay blocked (#419). */}
-              <div class="border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900 p-3 overflow-auto">
-                <LiveHtmlPreview
-                  textareaId="html"
-                  initialHtml={prefill?.html}
-                  title="Email HTML preview"
-                  samples={false}
-                  untrusted={isReply}
-                />
-              </div>
-            </div>
-            <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
-              {isReply
-                ? "Live preview. Remote images are not loaded here: the quoted email could track the open."
-                : "Live preview of the HTML body."}
-            </p>
-          </div>
+          {/* html: a reply quotes the inbound email, whose HTML is not the
+              operator's: its remote images stay blocked in the preview (#419)
+              and Visual mode leaves it out (#540). */}
+          <HtmlEditor
+            label="HTML Body"
+            placeholder="<p>Hello, world!</p>"
+            value={prefill?.html}
+            previewTitle="Email HTML preview"
+            hint={
+              isReply
+                ? "Visual mode edits your own text and keeps the quoted email as it is. Remote images are not loaded here: the quoted email could track the open."
+                : "Live preview of the HTML body."
+            }
+            samples={false}
+            untrusted={isReply}
+            quoteFrom={prefill?.htmlQuoteFrom}
+          />
 
           {/* text */}
           <div>
@@ -323,7 +305,6 @@ export function SendEmailPage({
           </button>
         </form>
       </div>
-      <LiveHtmlPreviewData />
     </BaseLayout>
   );
 }

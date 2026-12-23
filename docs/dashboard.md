@@ -411,6 +411,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/login/two-factor  | Second login step: the authenticator or recovery code, and/or a passkey (standalone, public, needs a pending session, #220, #223) |
 | GET /dashboard/assets/dashboard.css | Self-hosted stylesheet, public, cached 1 year (#255)              |
 | GET /dashboard/assets/dashboard.js  | Dashboard script, public, cached 1 year (#255)                    |
+| GET /dashboard/assets/html-editor.js | Visual editor script, public, cached 1 year (#540)               |
 | GET /dashboard/setup             | Owner setup form from the one-time link (standalone, public, #215) |
 | GET /dashboard/invite            | Invitation accept form from the invitation link (standalone, public, #217) |
 | GET /dashboard/invite/accept     | Confirm joining a workspace with the signed-in account (standalone, public, #533) |
@@ -494,9 +495,22 @@ The HTML of an email is shown on the outbound (`/dashboard/emails/:id`) and inbo
 
 The open and click tracking pixel (#187) is never in the stored HTML, so the outbound preview never counts an open. The live template preview (templates pages) is unchanged: the template's own author wrote its HTML. The Send form's live preview follows the same rule for a new email. On the reply form the body quotes the inbound email, so that preview is treated like an email preview: its first paint is the sanitized document above with remote images blocked, and the script's re-renders declare the same policy and turn every `<link`, `<meta`, `<base` and `<iframe` start tag into text (the browser has no `HTMLRewriter`, so they are made inert, not removed; `<svg>`, `<math>` and `<noscript>` content the first paint removed shows again after the first keystroke, still under the policy). There is no "Load remote images" link on the reply form.
 
+## Visual editor (#540)
+
+The HTML field of the Send, reply, new template and edit template forms (`HtmlEditor`, `src/pages/components/html-editor.tsx`) has two modes, **Visual** and **HTML**. The last one chosen is remembered in the browser (`localStorage('bm-editor-mode')`); the first time it is Visual.
+
+- **HTML is the source.** The `<textarea>` stays the form field, and Visual mode writes to it only after an edit, so switching modes changes not one character. After an edit the whole field is written back as simple HTML: paragraphs, headings, lists and links, with inline styles for color and alignment. Without JavaScript the textarea is all there is.
+- **Visual mode never drops what it cannot show.** HTML with a table, a `<style>` block, a comment, a doctype, an `id` or anything else outside its lists stays in HTML mode, and a line under the field names what it found.
+- **A reply keeps the quoted email as it is.** Visual mode edits only the text before it (`data-quote-from` says where it starts). Once the quote is changed by hand in HTML mode, the whole field counts as the writer's own.
+- **Tools:** bold, italic, underline, headings 1 to 3, text color, lists, alignment, links (Ctrl or Cmd+K), clear formatting. A link takes a web address, an email address or a `{{variable}}`. Pictures and tables are added in HTML mode.
+- **Pasted or dropped content is cleaned:** structure, links, bold, italic, underline and strikethrough stay. Scripts, event handlers, styles, colors, fonts and pictures go, and a table becomes one line per row.
+- **Keyboard and screen reader:** the toolbar is one Tab stop with arrow keys inside it, each button has a name and a pressed state, and the editing area is a named multi-line text box.
+
+**Isolation.** The editing area is a `srcdoc` iframe that starts empty and declares the email preview's policy (`default-src 'none'; style-src 'unsafe-inline'; img-src data:`), on top of the page's own. So no script, handler or `javascript:` link runs in it, and no remote picture loads. Its content is built node by node from the editor's lists of allowed elements and attributes, never parsed from the source. Its sandbox includes `allow-scripts`, unlike the previews: WebKit runs no listener of the page on a frame without it, so a paste in Safari would go in uncleaned. The policy is what keeps scripts out there, and `test/browser/` checks it in Chrome and WebKit with markup put in past every other check.
+
 ## Assets and scripts (#255)
 
-The pages load exactly two files, both served by BunMail (`src/pages/static-assets.tsx`) and linked from every page's `<head>` with a content hash (`?v=<12 hex>`, computed at startup), so they are cached for a year (`Cache-Control: public, max-age=31536000, immutable`) and a deploy reaches every browser at once:
+The pages load two files (the Send, reply and template pages a third, the visual editor's script), all served by BunMail (`src/pages/static-assets.tsx`) and linked from every page's `<head>` with a content hash (`?v=<12 hex>`, computed at startup), so they are cached for a year (`Cache-Control: public, max-age=31536000, immutable`) and a deploy reaches every browser at once:
 
 - **`/dashboard/assets/dashboard.css`**: built by the Tailwind v4 CLI from `src/pages/assets/dashboard.input.css` (`bun run build:css`). It is a build artefact: gitignored, built by `bun run dev` before the server starts and by the Docker image (`css` stage). While it is missing the server logs `Dashboard asset missing` once, answers 404 for it and the pages render unstyled. In development the files are re-read on every page, so `bun run dev:css` (the Tailwind watcher, in a second terminal) shows new classes on the next reload.
 - **`/dashboard/assets/dashboard.js`**: hand-written browser JavaScript, served as committed. It is loaded synchronously in `<head>` so the dark theme is applied before the first paint; everything else waits for `DOMContentLoaded`. Markup asks for behaviour with attributes, never with inline code:
@@ -516,6 +530,8 @@ The pages load exactly two files, both served by BunMail (`src/pages/static-asse
 | `data-schedule-field`, `data-schedule-max-days`, `data-schedule-local`, `data-schedule-at`, `data-schedule-summary`, `data-schedule-label` | A time to send at (#539, `schedule-field.tsx`): the instant of the picked local time goes in the hidden `scheduledAt` input, the summary line shows it with its zone, a time in the past or too far ahead blocks the submit, and the form's `[data-schedule-label]` button takes that label while a time is set |
 | `data-passkey="create"` / `"get"`, `data-passkey-options`, `data-passkey-start`, `data-passkey-finish`, `data-passkey-error`, `data-passkey-unsupported` | A passkey ceremony (#223, `components/passkey-ceremony.tsx`): fetch the options (same-origin `POST`), call `navigator.credentials.create` / `get`, put the base64url JSON result in the finish form's `credential` field and submit it; errors written as text; the unsupported note shown when the browser has no WebAuthn |
 | `iframe.html-preview-frame`, `iframe.live-html-preview-frame` | Email / template / Send form previews: theme sync and auto height; the live preview follows the textarea named by `data-source` and reads its style block and sample values from a `<script type="application/json" id="bm-live-preview-data">` data block. `data-samples="off"` (Send form) leaves `{{variable}}` as typed; `data-csp` (reply form) is declared by every document the script builds, with `<link`, `<meta`, `<base` and `<iframe` start tags turned into text |
+
+- **`/dashboard/assets/html-editor.js`** (#540): the visual HTML editor, hand-written too and loaded only by the pages with an `HtmlEditor`, next to it. See [Visual editor](#visual-editor-540).
 
 Server data a script needs goes in a `data-*` attribute or a JSON data block, never in code. `bun run lint:xss` fails on any `on*=` attribute, inline `<script>` or Tailwind CDN reference under `src/pages`.
 
@@ -607,6 +623,7 @@ src/pages/
 ├── assets/
 │   ├── dashboard.input.css   ← Tailwind v4 source of dashboard.css (`bun run build:css`, output gitignored)
 │   ├── dashboard.js          ← The only script every page loads (#255)
+│   ├── html-editor.js        ← The visual editor, on the send and template pages (#540)
 │   └── icons.tsx             ← Inline SVG icons
 ├── layouts/
 │   └── base.tsx              ← HTML shell, self-hosted CSS + JS, sidebar nav (admin-only links by viewer role; the Account group, Active sessions, Change password and Two-factor, for every role)
@@ -661,6 +678,7 @@ src/pages/
     ├── stats-card.tsx        ← Metric display card
     ├── status-badge.tsx      ← Status + verification badges
     ├── schedule-field.tsx    ← Date and time field in the viewer's time zone (#539)
+    ├── html-editor.tsx       ← HTML field with a Visual mode and a live preview (#540)
     ├── pagination.tsx        ← "Showing X to Y of Z", rows per page, numbered pages (#429)
     ├── flash-message.tsx     ← Success/error banners
     ├── empty-state.tsx       ← Empty table placeholder

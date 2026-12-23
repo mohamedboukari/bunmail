@@ -89,6 +89,17 @@ describe("Dashboard E2E: sign-in, sessions and sign-out", () => {
       expect(await linkedVersion("dashboard.js")).toBe(hash.slice(0, 12));
     });
 
+    test("the visual editor's script is public, typed and cached too (#540)", async () => {
+      const response = await withHeaders.handle(
+        new Request("http://localhost/dashboard/assets/html-editor.js"),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+      expect(response.headers.get("cache-control")).toContain("immutable");
+      /** Only the pages with an editor load it. */
+      expect(await linkedVersion("html-editor.js")).toBeUndefined();
+    });
+
     test("the stylesheet is served when built, a plain 404 otherwise", async () => {
       const built = await Bun.file(
         new URL("../../src/pages/assets/dashboard.css", import.meta.url),
