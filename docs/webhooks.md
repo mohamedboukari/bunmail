@@ -6,12 +6,33 @@ Sends real-time event notifications to registered HTTP endpoints when email stat
 
 Because BunMail fetches webhook URLs server-side (and the response is readable via the delivery API), URLs are validated at **creation** and re-validated **before every delivery attempt**:
 
-- Must be **`https`**. To allow plaintext `http` targets, set `WEBHOOK_ALLOW_INSECURE_HTTP=true` (the private-range block below still applies).
+- Must be **`https`**. To allow plaintext `http` targets, set `WEBHOOK_ALLOW_INSECURE_HTTP=true` (the private-range block below still applies). The one exception to both rules is a [trusted internal host](#trusted-internal-hosts-538).
 - The host is **DNS-resolved**, and the URL is **rejected if any resolved address is private/loopback/link-local/ULA/CGNAT/metadata**: `127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (incl. `169.254.169.254`), `100.64/10`, `::1`, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`, the local-use NAT64 prefix `64:ff9b:1::/48`, scoped addresses (with a zone id), and IPv6 addresses that embed one of these IPv4 ranges (IPv4-mapped, IPv4-compatible, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`; dotted or hex-group notation alike).
 - **The request goes to the validated address.** At delivery the host is resolved once, and the POST is sent to the address that passed the check, not to the name; if the request URL cannot carry exactly that address, the attempt fails. The receiver still sees its own host name: the `Host` header carries the configured host (and port), and for `https` the host name is sent as SNI and the certificate is verified against it before the request is sent. When a name has both IPv4 and IPv6 addresses, IPv4 is used. Each attempt opens a fresh connection.
 - **Redirects are not followed** (`redirect: "manual"`): a 3xx counts as a failed delivery, so it can't bounce into an internal address.
 
 A rejected URL at create time returns **HTTP 422** `{ "code": "WEBHOOK_URL_BLOCKED" }`. A URL that only becomes internal later (DNS rebinding, or a row created before this guard) is caught at delivery time and recorded as a failed attempt.
+
+### Trusted internal hosts (#538)
+
+A receiver on the same Docker or private network (for example `bunmail-mailbox`) resolves to a private address, so the guard refuses it. The operator can name such receivers in `WEBHOOK_TRUSTED_INTERNAL_HOSTS`, a comma-separated list of exact `host:port` pairs:
+
+```bash
+WEBHOOK_TRUSTED_INTERNAL_HOSTS=mailbox:8080
+# several, an IP address, an IPv6 address
+WEBHOOK_TRUSTED_INTERNAL_HOSTS=mailbox:8080,10.0.0.5:9000,[fd12::1]:8080
+```
+
+The webhook URL is then `http://mailbox:8080/<path>`. The rules:
+
+- **Exact match only.** No wildcards, no address ranges, and the port counts: `mailbox:8080` does not open `mailbox:9090`. The scheme and the path are not part of the entry. A URL without a port means 443 for `https` and 80 for `http`.
+- **Admin API keys only**, of any workspace. A restricted key gets the same `422 WEBHOOK_URL_BLOCKED` as for any private address.
+- **Checked again before every attempt.** If the key is no longer an admin key, or the host is taken off the list (after a restart), the next attempt fails.
+- **`http` is accepted only while every address of the host is internal**, whatever `WEBHOOK_ALLOW_INSECURE_HTTP` says; a listed host that resolves to a public address needs `https` like any other.
+- **Still refused, also for a listed host:** link-local addresses (`169.254.0.0/16`, `fe80::/10`), the cloud metadata addresses inside private ranges (`100.100.100.200`, `fd00:ec2::/32`, `fd00:c1::/32`, `fd20:ce::254`), multicast and reserved ranges, and IPv6 forms that embed an IPv4 address. What a listed host may resolve to: `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `127/8`, `::1` and `fc00::/7`.
+- **The rest of the guard stays:** the connection is pinned to the validated address, and redirects are not followed.
+
+A malformed entry, or an IP address that can never be trusted, refuses to boot. Unset (the default), nothing changes. The setting applies to webhooks only, not to the BIMI logo check or TLS reports. **List only receivers made to be called by BunMail:** an admin key can send signed POST requests to any path of a listed host and read the start of its answer in the delivery log.
 
 ## Module Layout
 

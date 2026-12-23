@@ -17,8 +17,14 @@ import { isIP } from "net";
  * resolution by `fetch` could return a different answer than the one that
  * was checked.
  *
- * Config-free by design (the caller passes `allowHttp`) so it unit-tests
- * with no environment and no `mock.module`.
+ * An operator may list internal receivers that webhooks can reach (#538,
+ * `WEBHOOK_TRUSTED_INTERNAL_HOSTS`): exact `host:port` entries, see
+ * {@link webhookHostKey} and {@link isTrustableInternalIp}. Only webhook
+ * creation and delivery pass that list; the other users of the guard (BIMI
+ * logos, TLS-RPT) never do.
+ *
+ * Config-free by design (the caller passes `allowHttp` and the trusted
+ * hosts) so it unit-tests with no environment and no `mock.module`.
  */
 
 /** Thrown when a URL is refused by the guard. Callers map it to 4xx / a failed delivery. */
@@ -170,6 +176,81 @@ export function isBlockedIp(ip: string): boolean {
   return true; // not a valid IP → refuse
 }
 
+/* ─── Trusted internal hosts (#538) ─── */
+
+/** No trusted internal host: the guard refuses every private address. */
+export const NO_TRUSTED_HOSTS: ReadonlySet<string> = new Set();
+
+/**
+ * True if a trusted internal host may resolve to this address: loopback,
+ * the private IPv4 ranges, the shared range `100.64.0.0/10` (overlay
+ * networks such as Tailscale) and IPv6 unique local addresses.
+ *
+ * Cloud metadata services stay refused even for a listed host, because
+ * reading one gives out the server's own credentials. Most are link-local
+ * (`169.254.0.0/16`), which is not in the list above, but some sit inside
+ * the ranges it does allow, so they are named here:
+ * - `100.100.100.200` (Alibaba Cloud)
+ * - `fd00:ec2::/32` (AWS: metadata, DNS, time and EKS credentials)
+ * - `fd20:ce::254` (Google Cloud)
+ * - `fd00:c1::/32` (Oracle Cloud)
+ *
+ * Everything else fails closed: link-local, multicast, reserved, scoped
+ * (zone id) and IPv6 forms that embed an IPv4 address.
+ */
+export function isTrustableInternalIp(ip: string): boolean {
+  if (ip.includes("%")) return false;
+  const version = isIP(ip);
+  if (version === 4) {
+    const n = ipv4ToInt(ip);
+    if (n === null || ip === "100.100.100.200") return false;
+    const first = n >>> 24;
+    return (
+      first === 10 || // 10.0.0.0/8
+      first === 127 || // 127.0.0.0/8
+      n >>> 20 === 0xac1 || // 172.16.0.0/12
+      n >>> 16 === 0xc0a8 || // 192.168.0.0/16
+      n >>> 22 === 0x191 // 100.64.0.0/10
+    );
+  }
+  if (version !== 6) return false;
+  const groups = parseIpv6(ip);
+  if (groups === null) return false;
+  const [first = 0, second = 0] = groups;
+  if (groups.slice(0, 7).every((x) => x === 0) && groups[7] === 1) return true; // ::1
+  if ((first & 0xfe00) !== 0xfc00) return false; // only fc00::/7 from here
+  if (first === 0xfd00 && (second === 0x0ec2 || second === 0x00c1)) return false;
+  const isGoogleMetadata =
+    first === 0xfd20 &&
+    second === 0x00ce &&
+    groups.slice(2, 7).every((x) => x === 0) &&
+    groups[7] === 0x0254;
+  return !isGoogleMetadata;
+}
+
+/**
+ * The `host:port` a webhook URL connects to, in one canonical spelling, to
+ * compare with the operator's list: lowercase and IDN-normalised (done by
+ * `URL`), no trailing dot, the scheme's default port written out.
+ */
+export function webhookHostKey(url: URL): string {
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  return `${url.hostname.replace(/\.$/, "")}:${port}`;
+}
+
+/** True if this URL's exact host and port are in `trustedHosts`. Never throws. */
+export function isTrustedWebhookUrl(
+  rawUrl: string,
+  trustedHosts: ReadonlySet<string>,
+): boolean {
+  if (trustedHosts.size === 0) return false;
+  try {
+    return trustedHosts.has(webhookHostKey(new URL(rawUrl)));
+  } catch {
+    return false;
+  }
+}
+
 /* ─── URL validation ─── */
 
 /** A DNS lookup returning every address for a host (injectable for tests). */
@@ -201,9 +282,16 @@ export interface PublicWebhookTarget {
  * ({@link buildPinnedRequest}): connecting by name would resolve again,
  * and that second answer was never checked.
  *
+ * A URL whose exact host and port are in `trustedHosts` (#538) may also
+ * resolve to an internal address ({@link isTrustableInternalIp}), and may
+ * use `http:` when every address it resolves to is internal: plain text
+ * then never leaves the operator's network. Every other rule still applies.
+ *
  * @param rawUrl    The URL to validate.
  * @param allowHttp Permit `http:` in addition to `https:` (operator opt-in).
  * @param resolver  DNS lookup returning every address, injectable for tests.
+ * @param trustedHosts Internal `host:port` targets ({@link webhookHostKey})
+ *   this caller may reach; none by default.
  * @returns The parsed URL, its host name and one validated address (IPv4
  *   preferred, as for MX delivery: an IPv6 route is not always available).
  * @throws BlockedUrlError if the URL must not be fetched.
@@ -212,6 +300,7 @@ export async function resolvePublicWebhookTarget(
   rawUrl: string,
   allowHttp = false,
   resolver: ResolveAll = lookupAll,
+  trustedHosts: ReadonlySet<string> = NO_TRUSTED_HOSTS,
 ): Promise<PublicWebhookTarget> {
   let url: URL;
   try {
@@ -220,14 +309,22 @@ export async function resolvePublicWebhookTarget(
     throw new BlockedUrlError("Webhook URL is not a valid absolute URL.");
   }
 
-  const scheme = url.protocol.toLowerCase();
-  if (scheme !== "https:" && !(allowHttp && scheme === "http:")) {
-    throw new BlockedUrlError(
+  const trusted = trustedHosts.has(webhookHostKey(url));
+  const refusedScheme = (): BlockedUrlError =>
+    new BlockedUrlError(
       allowHttp
         ? "Webhook URL must use http or https."
         : "Webhook URL must use https (set WEBHOOK_ALLOW_INSECURE_HTTP=true to allow http).",
     );
+  const scheme = url.protocol.toLowerCase();
+  if (scheme !== "https:" && !((allowHttp || trusted) && scheme === "http:")) {
+    throw refusedScheme();
   }
+  /** `http:` only because the host is trusted: its addresses decide below. */
+  const httpNeedsInternal = scheme === "http:" && !allowHttp;
+  const isRefused = (address: string): boolean =>
+    address.includes("%") ||
+    (isBlockedIp(address) && !(trusted && isTrustableInternalIp(address)));
 
   /** `URL.hostname` keeps the brackets of an IPv6 literal; strip them. */
   const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
@@ -235,11 +332,12 @@ export async function resolvePublicWebhookTarget(
 
   /** If the host is a literal IP, check it directly (no DNS). */
   if (isIP(host)) {
-    if (isBlockedIp(host)) {
+    if (isRefused(host)) {
       throw new BlockedUrlError(
         `Webhook URL host ${host} is a private/reserved address.`,
       );
     }
+    if (httpNeedsInternal && !isTrustableInternalIp(host)) throw refusedScheme();
     return {
       url,
       hostname: host,
@@ -265,10 +363,16 @@ export async function resolvePublicWebhookTarget(
    * Deliberately no address in the message: it is returned to the caller
    * and stored as the delivery's `lastError`.
    */
-  if (addresses.some(({ address }) => address.includes("%") || isBlockedIp(address))) {
+  if (addresses.some(({ address }) => isRefused(address))) {
     throw new BlockedUrlError(
       `Webhook URL host "${host}" resolves to a private/reserved address.`,
     );
+  }
+  if (
+    httpNeedsInternal &&
+    !addresses.every(({ address }) => isTrustableInternalIp(address))
+  ) {
+    throw refusedScheme();
   }
   const chosen = addresses.find(({ address }) => isIP(address) === 4) ?? addresses[0];
   if (!chosen) {
@@ -295,12 +399,14 @@ function familyOf(address: string): 4 | 6 {
  *
  * @param rawUrl    The URL to validate.
  * @param allowHttp Permit `http:` in addition to `https:` (operator opt-in).
+ * @param trustedHosts Internal targets this caller may reach (#538).
  */
 export async function assertPublicWebhookUrl(
   rawUrl: string,
   allowHttp = false,
+  trustedHosts: ReadonlySet<string> = NO_TRUSTED_HOSTS,
 ): Promise<void> {
-  await resolvePublicWebhookTarget(rawUrl, allowHttp);
+  await resolvePublicWebhookTarget(rawUrl, allowHttp, lookupAll, trustedHosts);
 }
 
 /* ─── Pinned request ─── */

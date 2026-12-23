@@ -97,6 +97,8 @@ export async function claimDueDeliveries(
     url: string;
     /** The signing secret in plaintext, or `null` when it cannot be decrypted. */
     secret: string | null;
+    /** Whether the owning key is an admin key now (#538: trusted internal hosts). */
+    keyIsAdmin: boolean;
   }>
 > {
   /**
@@ -162,6 +164,7 @@ export async function claimDueDeliveries(
         /** Deliverable only while the owning key is active too: rows
          *  queued before a key was revoked are not sent afterwards. */
         keyActive: apiKeys.isActive,
+        keyIsAdmin: apiKeys.isAdmin,
       })
       .from(webhooks)
       .innerJoin(apiKeys, eq(apiKeys.id, webhooks.apiKeyId))
@@ -223,6 +226,7 @@ export async function claimDueDeliveries(
         attempts: row.attempts - 1,
         url: hook.url,
         secret: readWebhookSecret(hook.secret, hook.id),
+        keyIsAdmin: hook.keyIsAdmin,
       };
     });
   });

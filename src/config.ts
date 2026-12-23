@@ -102,6 +102,7 @@ export {
   readIdempotencyKeyTtlHours,
   readWebhookDeliveryRetentionDays,
   readWebhooksMaxPerApiKey,
+  readWebhookTrustedInternalHosts,
 } from "./config/retention.ts";
 /** @public */
 export {

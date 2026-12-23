@@ -8,7 +8,11 @@ import { encryptSecret } from "../../../utils/crypto.ts";
 import { generateId } from "../../../utils/id.ts";
 import { logger } from "../../../utils/logger.ts";
 import { redactUrl } from "../../../utils/redact.ts";
-import { assertPublicWebhookUrl } from "../../../utils/ssrf-guard.ts";
+import {
+  assertPublicWebhookUrl,
+  isTrustedWebhookUrl,
+  NO_TRUSTED_HOSTS,
+} from "../../../utils/ssrf-guard.ts";
 import { config } from "../../../config.ts";
 import type { Webhook, CreateWebhookInput } from "../types/webhook.types.ts";
 import { keyWorkspace } from "../../workspaces/services/key-workspace.service.ts";
@@ -22,6 +26,30 @@ const ADMIN_ONLY_EVENTS: ReadonlySet<string> = new Set([
   "domain.verified",
   "domain.verification_failed",
 ]);
+
+/**
+ * The trusted internal hosts (#538) this key may point a webhook at: the
+ * operator's list for an admin key, none for a restricted one, which then
+ * gets the same refusal as for any private address. The key is only read
+ * when the URL is on the list. Every delivery attempt checks the key again,
+ * so a key demoted right after this stops reaching the host.
+ */
+async function trustedHostsFor(
+  url: string,
+  apiKeyId: string,
+): Promise<ReadonlySet<string>> {
+  const trustedHosts = config.webhookDelivery.trustedInternalHosts;
+  if (!isTrustedWebhookUrl(url, trustedHosts)) return NO_TRUSTED_HOSTS;
+  const [key] = await db
+    .select({ isAdmin: apiKeys.isAdmin })
+    .from(apiKeys)
+    .where(eq(apiKeys.id, apiKeyId));
+  if (key?.isAdmin === true) return trustedHosts;
+  logger.warn("Webhook to a trusted internal host refused: not an admin key", {
+    apiKeyId,
+  });
+  return NO_TRUSTED_HOSTS;
+}
 
 /**
  * Creates a new webhook endpoint.
@@ -44,7 +72,12 @@ export async function createWebhook(
    * before we ever store or deliver to them. Throws `BlockedUrlError`,
    * mapped to HTTP 422 by the global error handler.
    */
-  await assertPublicWebhookUrl(input.url, config.webhookDelivery.allowInsecureHttp);
+  const trustedHosts = await trustedHostsFor(input.url, apiKeyId);
+  await assertPublicWebhookUrl(
+    input.url,
+    config.webhookDelivery.allowInsecureHttp,
+    trustedHosts,
+  );
 
   const id = generateId("whk");
   const secret = randomBytes(32).toString("hex");
@@ -94,6 +127,8 @@ export async function createWebhook(
       events: input.events,
       apiKeyId,
       createdByUserId,
+      /** The URL is on the operator's list of internal hosts (#538). */
+      trustedInternalHost: trustedHosts.size > 0,
     });
 
     const [created] = await tx

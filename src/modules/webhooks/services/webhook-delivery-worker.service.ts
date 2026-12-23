@@ -150,6 +150,7 @@ export async function runPollCycle(): Promise<{ claimed: number }> {
           event: row.event,
           deliveryId: row.id,
           attempt: row.attempts + 1,
+          keyIsAdmin: row.keyIsAdmin,
         });
         try {
           await recordAttempt({
