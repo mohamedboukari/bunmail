@@ -257,6 +257,49 @@ describe("the guard with a trusted host", () => {
   });
 });
 
+describe("what a refusal says (#543)", () => {
+  const listed = new Set(["mailbox:8080"]);
+
+  const toPrivate: ResolveAll = () => Promise.resolve([{ address: "10.0.0.5" }]);
+
+  /** The refusal's text for a host that resolves to a private address. */
+  async function refusal(
+    url: string,
+    allowHttp: boolean,
+    hosts?: ReadonlySet<string>,
+  ): Promise<string> {
+    const outcome = await resolvePublicWebhookTarget(
+      url,
+      allowHttp,
+      toPrivate,
+      hosts,
+    ).catch((error: unknown) => error);
+    if (!(outcome instanceof BlockedUrlError)) throw new Error("not refused");
+    return outcome.message;
+  }
+
+  test.each([
+    ["http, not allowed", "http://mailbox:8081/", false],
+    ["http, allowed for public hosts", "http://mailbox:8081/", true],
+    ["https", "https://mailbox:8081/", false],
+    ["a private IP address", "https://10.0.0.6:8081/", false],
+  ])("%s: names the setting for internal receivers", async (_label, url, allowHttp) => {
+    const message = await refusal(url, allowHttp, listed);
+    expect(message).toContain("WEBHOOK_TRUSTED_INTERNAL_HOSTS");
+    /** Never the resolved address or an entry of the list. */
+    expect(message).not.toContain("10.0.0.5");
+    expect(message).not.toContain("8080");
+    /** The same words when nothing is listed. */
+    expect(await refusal(url, allowHttp)).toBe(message);
+  });
+
+  test("http refused: says that the other setting covers public hosts only", async () => {
+    expect(await refusal("http://mailbox:8081/", false)).toMatch(
+      /WEBHOOK_ALLOW_INSECURE_HTTP=true allows http to public hosts/,
+    );
+  });
+});
+
 describe("isTrustedWebhookUrl", () => {
   test("exact host and port only, and never throws", () => {
     const trusted = new Set(["mailbox:8080"]);

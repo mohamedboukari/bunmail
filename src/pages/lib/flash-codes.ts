@@ -85,7 +85,7 @@ export const FLASH_MESSAGES = {
   webhook_created: success("Webhook created"),
   webhook_create_failed: failure("Failed to create webhook"),
   webhook_url_blocked: failure(
-    "The webhook URL was refused: it must be a valid https:// URL (http:// only where this server allows it) whose host resolves to a public address.",
+    "The webhook URL was refused: it must be a valid https:// URL (http:// only where this server allows it) whose host resolves to a public address, or an internal receiver listed in WEBHOOK_TRUSTED_INTERNAL_HOSTS, with an admin API key.",
   ),
   webhook_no_event: failure("Select at least one event"),
   webhook_unknown_event: failure("Unknown webhook event"),
