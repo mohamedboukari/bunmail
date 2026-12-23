@@ -94,6 +94,23 @@ export function emailSendPages(app: GuardedDashboard) {
             return "";
           }
 
+          /**
+           * A picked time whose instant is missing (#539): the page's script
+           * did not run. Refused, or the email would go out at once.
+           */
+          if (body.scheduledLocal && !body.scheduledAt) {
+            logger.warn("Dashboard send refused: scheduled time without its instant", {
+              apiKeyId: chosenKey.id,
+              userId: auth.user.id,
+            });
+            set.status = 302;
+            set.headers["location"] = flashUrl(
+              "/dashboard/send",
+              "schedule_needs_script",
+            );
+            return "";
+          }
+
           try {
             /**
              * A reply to an inbound email (#192): the form names the email
@@ -120,6 +137,7 @@ export function emailSendPages(app: GuardedDashboard) {
                 text: body.text || undefined,
                 ...(headers ? { headers } : {}),
                 ...(attachments.length > 0 ? { attachments } : {}),
+                ...(body.scheduledAt ? { scheduledAt: body.scheduledAt } : {}),
                 /**
                  * Never tracked (#187): a message written by hand (often a
                  * reply) and the form has no opt-out, so it always opts out.
@@ -133,12 +151,13 @@ export function emailSendPages(app: GuardedDashboard) {
               to: redactEmail(body.to),
               apiKeyId: chosenKey.id,
               attachmentCount: attachments.length,
+              scheduledAt: body.scheduledAt || undefined,
             });
             set.status = 302;
             /** Unverified sender-domain records are named in the flash (#245). */
             set.headers["location"] = flashUrl(
               "/dashboard/send",
-              sendSuccessFlash(warnings),
+              sendSuccessFlash(warnings, Boolean(body.scheduledAt)),
             );
           } catch (error) {
             /**
@@ -195,6 +214,12 @@ export function emailSendPages(app: GuardedDashboard) {
             text: t.Optional(t.String()),
             /** The inbound email a reply answers (#192): an id, never header text. */
             inboundId: t.Optional(t.String({ maxLength: 36 })),
+            /**
+             * Send later (#539): the instant `dashboard.js` computed from the
+             * picked local time, and that time as typed (see `ScheduleField`).
+             */
+            scheduledAt: t.Optional(t.String({ maxLength: 40 })),
+            scheduledLocal: t.Optional(t.String({ maxLength: 40 })),
             /**
              * Files to attach (#488). Count, size, type and filename are
              * checked by `createEmail`, as for a REST send.

@@ -204,8 +204,11 @@ export interface ListEmailsFilters {
   /** Filter by ingress channel: API vs SMTP submission (#137) */
   source?: EmailSource;
 
-  /** Only scheduled emails still waiting, the next one to send first (#539). */
-  scheduled?: true;
+  /**
+   * Scheduled emails still waiting (#539): `true` lists only them, the next
+   * one to send first; `false` leaves them out (the dashboard's Queued tab).
+   */
+  scheduled?: boolean;
 
   /**
    * Filter by the sending API key (#137). Dashboard-only: the public

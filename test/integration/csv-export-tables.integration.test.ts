@@ -313,14 +313,14 @@ const TABLES: Array<{
   {
     path: () => "/dashboard/emails/export.csv",
     header: cols(
-      "id created_at status source category api_key_id domain_id from_address from_name to_address cc bcc reply_to subject tags message_id attempts last_error sent_at first_opened_at first_clicked_at",
+      "id created_at status source category api_key_id domain_id from_address from_name to_address cc bcc reply_to subject tags message_id attempts last_error sent_at first_opened_at first_clicked_at scheduled_at",
     ),
     rows: 2,
   },
   {
     path: () => "/dashboard/emails/trash/export.csv",
     header: cols(
-      "id created_at status source category api_key_id domain_id from_address from_name to_address cc bcc reply_to subject tags message_id attempts last_error sent_at first_opened_at first_clicked_at deleted_at",
+      "id created_at status source category api_key_id domain_id from_address from_name to_address cc bcc reply_to subject tags message_id attempts last_error sent_at first_opened_at first_clicked_at scheduled_at deleted_at",
     ),
     rows: 1,
   },

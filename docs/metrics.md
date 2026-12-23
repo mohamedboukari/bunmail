@@ -102,7 +102,7 @@ The database gauges (the queue, the webhook backlog, the suppressions) come from
 
 ## On the dashboard
 
-Admins and the owner see a **System health** card on the dashboard home, from the same snapshot (so the page and a scrape never disagree): the queue (due now, sending, queued with retries, and a **moving** or **stuck?** badge once the most overdue email has waited over 5 minutes), the webhook backlog (due now, pending) and the active suppressions by reason. When the database does not answer, the card says so instead of showing zeros. It needs no `METRICS_TOKEN`: it is for operators without a monitoring stack.
+Admins and the owner see a **System health** card on the dashboard home, from the same snapshot (so the page and a scrape never disagree): the queue (due now, sending, queued with retries, scheduled emails that wait for their time, and a **moving** or **stuck?** badge once the most overdue email has waited over 5 minutes), the webhook backlog (due now, pending) and the active suppressions by reason. When the database does not answer, the card says so instead of showing zeros. It needs no `METRICS_TOKEN`: it is for operators without a monitoring stack.
 
 ## Example alerts
 

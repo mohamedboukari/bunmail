@@ -341,7 +341,7 @@ A send may carry up to 10 files, `[{ filename, content, contentType?, contentId?
 
 ## Scheduled emails (#539)
 
-A send with `scheduledAt` (REST `/send` and `/batch` items) is an ordinary `queued` row whose `next_attempt_at` is the scheduled time. The queue claims it like any other once it is due, so a restart or a crash loses nothing and several replicas never send it twice.
+A send with `scheduledAt` (REST `/send` and `/batch` items, and **Send later** in the dashboard) is an ordinary `queued` row whose `next_attempt_at` is the scheduled time. The queue claims it like any other once it is due, so a restart or a crash loses nothing and several replicas never send it twice.
 
 **Waiting** means `scheduled_at` is set, the status is `queued`, `attempts` is 0 and the row is not in trash. A claim raises `attempts`, so from then on the email can no longer be changed.
 

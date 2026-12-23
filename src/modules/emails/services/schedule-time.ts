@@ -54,3 +54,22 @@ export function describeScheduleProblem(problem: ScheduleProblem): string {
       return `scheduledAt must be at most ${MAX_SCHEDULE_DAYS} days ahead.`;
   }
 }
+
+/**
+ * Whether an email still waits for its scheduled time (#539), so it can be
+ * moved, sent now or cancelled. The same rule as `waitingScheduled` in
+ * `email-schedule.service.ts`, for a row already read.
+ */
+export function isWaitingScheduled(email: {
+  scheduledAt: Date | null;
+  status: string;
+  attempts: number;
+  deletedAt: Date | null;
+}): boolean {
+  return (
+    email.scheduledAt !== null &&
+    email.status === "queued" &&
+    email.attempts === 0 &&
+    email.deletedAt === null
+  );
+}

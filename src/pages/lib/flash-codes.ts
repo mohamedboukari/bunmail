@@ -1,5 +1,5 @@
 import { PASSKEY_NAME_MAX_LENGTH } from "../../modules/users/services/passkey-policy.service.ts";
-import { queuedWithWarningsText } from "../send-warnings.ts";
+import { queuedWithWarningsText, scheduledWithWarningsText } from "../send-warnings.ts";
 import { PASSKEYS_OFF } from "./passkeys.ts";
 
 /**
@@ -231,6 +231,26 @@ export const FLASH_MESSAGES = {
   send_invalid_attachment: failure(
     "An attachment is not valid: check its filename and try again.",
   ),
+
+  /* ─── Scheduled emails (#539) ─── */
+  email_scheduled: success("Email scheduled. It is listed under Emails, Scheduled."),
+  email_scheduled_unregistered: success(
+    "Email scheduled. Warning: the sender domain is not registered in BunMail, so the email goes out without a DKIM signature (allowed in development only). Add it on the Domains page.",
+  ),
+  scheduled_moved: success("The new time is saved."),
+  scheduled_sent_now: success("The email is on its way: the queue sends it next."),
+  scheduled_cancelled: success("Scheduled email cancelled."),
+  scheduled_not_waiting: failure(
+    "This email is not waiting any more: it is already being sent, sent, failed or cancelled.",
+  ),
+  scheduled_not_yours: failure(
+    "You can change only scheduled emails sent with your own API keys.",
+  ),
+  schedule_needs_script: failure(
+    "Nothing was saved: the time could not be read in your time zone. Allow JavaScript for this page and try again.",
+  ),
+  schedule_invalid: failure("Choose a valid date and time."),
+  schedule_past: failure("Choose a time in the future."),
 
   /* ─── Emails and inbound: trash ─── */
   email_not_found: failure("Email not found"),
@@ -470,6 +490,19 @@ export const NUMERIC_FLASH_MESSAGES = {
   },
   /** `n`: the unverified records as bits (DKIM 1, SPF 2, DMARC 4), see `send-warnings.ts`. */
   email_queued_unverified: { type: "success", text: queuedWithWarningsText },
+  /** `n`: the same bits, for a scheduled email (#539). */
+  email_scheduled_unverified: { type: "success", text: scheduledWithWarningsText },
+  /** `n`: how many days ahead an email may be scheduled (#539). */
+  schedule_too_far: {
+    type: "error",
+    text: (n) => `Choose a time at most ${n} days ahead.`,
+  },
+  /** `n`: the limit of waiting scheduled emails per API key (#539). */
+  schedule_limit_reached: {
+    type: "error",
+    text: (n) =>
+      `This API key already has ${n} scheduled emails waiting, the most it may have.`,
+  },
   /** `n`: how many other sessions were signed out. */
   sessions_revoked_others: {
     type: "success",

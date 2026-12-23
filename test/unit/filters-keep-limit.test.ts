@@ -136,7 +136,7 @@ describe("Emails page filters keep the size (#435)", () => {
     const html = await render(50);
     const tabs = linksTo(hrefsOf(html), "/dashboard/emails");
     const options = linksTo(optionValuesOf(html), "/dashboard/emails");
-    expect(tabs.length).toBe(7);
+    expect(tabs.length).toBe(8);
     expect(options.length).toBe(5);
     expectLinks([...tabs, ...options], "50");
   });

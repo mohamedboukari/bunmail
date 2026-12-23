@@ -7,6 +7,8 @@ import {
   InvalidCustomHeaderError,
   InvalidFromAddressError,
   InvalidFromNameError,
+  InvalidScheduledAtError,
+  ScheduledLimitReachedError,
   SenderDomainNotRegisteredError,
   SenderDomainUnverifiedError,
   SubjectRequiredError,
@@ -30,6 +32,7 @@ import {
 } from "../modules/webhooks/errors.ts";
 import { BlockedUrlError } from "../utils/ssrf-guard.ts";
 import { BYTES_PER_MB } from "../config/smtp.ts";
+import { MAX_SCHEDULE_DAYS } from "../modules/emails/services/schedule-time.ts";
 import type { FlashCode } from "./lib/flash-codes.ts";
 import type { Flash } from "./lib/flash.ts";
 
@@ -45,6 +48,18 @@ import type { Flash } from "./lib/flash.ts";
  * left out: the user knows what they typed, and the URL then carries no
  * text at all. A limit travels as the numeric code's number.
  */
+
+/** The error flash of a refused `scheduledAt` (#539). */
+export function scheduleTimeErrorFlash(error: InvalidScheduledAtError): Flash {
+  switch (error.problem) {
+    case "format":
+      return "schedule_invalid";
+    case "past":
+      return "schedule_past";
+    case "too_far":
+      return { code: "schedule_too_far", n: MAX_SCHEDULE_DAYS };
+  }
+}
 
 /** The error flash of a refused or failed send from the Send page. */
 export function sendErrorFlash(error: unknown): Flash {
@@ -74,6 +89,10 @@ export function sendErrorFlash(error: unknown): Flash {
   if (error instanceof AttachmentTypeNotAllowedError)
     return "send_attachment_type_blocked";
   if (error instanceof InvalidAttachmentError) return "send_invalid_attachment";
+  if (error instanceof InvalidScheduledAtError) return scheduleTimeErrorFlash(error);
+  if (error instanceof ScheduledLimitReachedError) {
+    return { code: "schedule_limit_reached", n: error.limit };
+  }
   if (error instanceof SuppressedRecipientError) return "send_recipient_suppressed";
   if (error instanceof UnauthorizedSenderError) return "send_sender_not_allowed";
   if (error instanceof InactiveApiKeyError) return "send_key_revoked";

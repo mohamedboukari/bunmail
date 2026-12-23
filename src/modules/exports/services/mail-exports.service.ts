@@ -44,6 +44,7 @@ const EMAIL_FIELDS = {
   sentAt: emails.sentAt,
   firstOpenedAt: emails.firstOpenedAt,
   firstClickedAt: emails.firstClickedAt,
+  scheduledAt: emails.scheduledAt,
   deletedAt: emails.deletedAt,
 };
 
@@ -69,6 +70,7 @@ interface EmailExportRow extends KeysetRow {
   sentAt: Date | null;
   firstOpenedAt: Date | null;
   firstClickedAt: Date | null;
+  scheduledAt: Date | null;
   deletedAt: Date | null;
 }
 
@@ -104,6 +106,7 @@ const EMAIL_COLUMNS: readonly ExportColumn<EmailExportRow>[] = [
   { header: "sent_at", value: (r) => r.sentAt },
   { header: "first_opened_at", value: (r) => r.firstOpenedAt },
   { header: "first_clicked_at", value: (r) => r.firstClickedAt },
+  { header: "scheduled_at", value: (r) => r.scheduledAt },
 ];
 
 /** The emails trash adds when each row was trashed. */
