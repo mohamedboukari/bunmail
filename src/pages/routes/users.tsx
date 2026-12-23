@@ -1,4 +1,5 @@
 import { BaseLayout } from "../layouts/base.tsx";
+import { AccountName } from "../components/account-name.tsx";
 import { ExportCsvLink } from "../components/export-csv-link.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { EmptyState } from "../components/empty-state.tsx";
@@ -285,12 +286,7 @@ export function UsersPage({
               {accounts.map((account) => (
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors align-top">
                   <td class="px-4 py-3 font-medium text-gray-900 dark:text-gray-100">
-                    <span safe>{account.name ?? "(no name)"}</span>
-                    {account.id === viewerId && (
-                      <span class="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">
-                        (you)
-                      </span>
-                    )}
+                    <AccountName name={account.name} isViewer={account.id === viewerId} />
                   </td>
                   <td class="px-4 py-3 text-gray-600 dark:text-gray-300" safe>
                     {account.email}

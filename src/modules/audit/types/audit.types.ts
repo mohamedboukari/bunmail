@@ -245,6 +245,8 @@ export interface AuditMetadataByAction {
   "user.invitation.accepted": { role: AuditRole; invitedBy: string | null };
   /** A role in one workspace. `reason` with a refused password (`to: "owner"` asks for it, #533). */
   "user.role.changed": { from: AuditRole; to: AuditRole; reason?: "wrong_password" };
+  /** An account changed its own display name (#546): never the name itself. */
+  "user.name.changed": { removed: boolean };
   "user.deactivated": { sessionsRevoked: number; keysDisabled: number };
   "user.reactivated": null;
   "user.removed": { role: AuditRole; keysDisabled: number };
@@ -335,6 +337,7 @@ export const AUDIT_ACTION_LABELS: { readonly [A in AuditAction]: string } = {
   "user.invitation.revoked": "Invitation revoked",
   "user.invitation.accepted": "Invitation accepted",
   "user.role.changed": "Role changed",
+  "user.name.changed": "Name changed",
   "user.deactivated": "Account deactivated",
   "user.reactivated": "Account reactivated",
   "user.removed": "Account removed",

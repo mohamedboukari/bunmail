@@ -105,6 +105,7 @@ recordAuditEvent(input, tx?)
 | `user.role.changed` | user | user | `from`, `to`: the role in the event's workspace; making an owner with a wrong password: outcome `failure`, `reason` (#533) |
 | `member.removed` / `member.left` (#533) | user | user | `role` (the one held), `keysDisabled` |
 | `member.owner_named` (#533) | user (the instance owner) | user (the new owner) | `from` (null when it was not a member); on a wrong password: outcome `failure`, `reason` |
+| `user.name.changed` (#546) | user (its own account) | user | `removed` (the name was cleared); never the name, old or new |
 | `user.deactivated` | user | user | `sessionsRevoked`, `keysDisabled` |
 | `user.reactivated` | user | user | |
 | `user.removed` | user | user (label kept) | `role`, `keysDisabled` |

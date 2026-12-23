@@ -49,6 +49,8 @@ import {
   PasswordResetPage,
 } from "../../src/pages/routes/reset.tsx";
 import { UsersPage } from "../../src/pages/routes/users.tsx";
+import { AccountProfilePage } from "../../src/pages/routes/account-profile.tsx";
+import { AccountName } from "../../src/pages/components/account-name.tsx";
 import { AccountPasswordPage } from "../../src/pages/routes/account-password.tsx";
 import { AccountSessionsPage } from "../../src/pages/routes/account-sessions.tsx";
 import { AccountTwoFactorPage } from "../../src/pages/routes/account-two-factor.tsx";
@@ -836,6 +838,35 @@ describe("Dashboard page render smoke tests", () => {
       expect(html).toContain("Change password");
       const other = await TemplatesPage({ templates: [], creators, viewer });
       expect(other).toContain('href="/dashboard/account/password"');
+    });
+  });
+
+  describe("Profile page (#546)", () => {
+    test("shows the stored name and the email, escaped; no name is an empty field", async () => {
+      const html = await AccountProfilePage({
+        email: "<b>@example.com",
+        name: '"><script>alert(1)</script>',
+      });
+      expect(html).toContain('action="/dashboard/account/profile"');
+      expect(html).toContain("&lt;b&gt;@example.com");
+      expect(html).toMatch(/<input[^>]*name="name"[^>]*value="&#34;>/);
+      expect(await AccountProfilePage({ email: "a@example.com", name: null })).toMatch(
+        /<input[^>]*name="name"[^>]*value=""/,
+      );
+    });
+
+    test("only the viewer's own row links to it", async () => {
+      const link = 'href="/dashboard/account/profile"';
+      const own = await AccountName({ name: "Ann <i>", isViewer: true });
+      expect(own).toContain("Ann &lt;i&gt;");
+      expect(own).toContain(link);
+      const nameless = await AccountName({ name: null, isViewer: true });
+      expect(nameless).toContain(link);
+      expect(nameless).toContain("(no name)");
+      const other = await AccountName({ name: null, isViewer: false });
+      expect(other).toContain("(no name)");
+      expect(other).not.toContain(link);
+      expect(other).not.toContain("(you)");
     });
   });
 

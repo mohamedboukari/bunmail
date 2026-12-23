@@ -118,6 +118,8 @@ const ROUTES: Record<string, RouteSpec> = {
     body: { current: "x", password: "x", confirm: "x" },
   },
   /** Every role sees and signs out only its own sessions (#281); a dummy id is not found. */
+  "GET /dashboard/account/profile": { access: "member" },
+  "POST /dashboard/account/profile": { access: "member", body: { name: "Ann" } },
   "GET /dashboard/account/sessions": { access: "member" },
   "POST /dashboard/account/sessions/revoke-others": { access: "member" },
   "POST /dashboard/account/sessions/:id/revoke": { access: "member" },

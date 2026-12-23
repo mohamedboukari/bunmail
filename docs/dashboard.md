@@ -93,7 +93,7 @@ The role is the one the account holds in the workspace the session works in (#53
 
 | Helper | Lets through | Used for |
 |---|---|---|
-| `memberGuard` | any signed-in account | home, change password (form and `POST`, #279), active sessions (the page and both sign-out actions, own sessions only, #281), two-factor authentication (the page and its four actions, own account only, #220), send (form and `POST`), emails and inbound lists and detail pages, restore from trash (single message), inbound reply form, tombstones, templates (view and create; edit and delete of the member's own templates, checked in the service, #219), API keys (#219: the page, create, allowed senders and revoke, scoped in the service to the member's own keys; a member's keys are always restricted), and the view pages (`GET`) of domains, webhooks and their deliveries, DMARC reports and suppressions |
+| `memberGuard` | any signed-in account | home, profile (your own name, #546), change password (form and `POST`, #279), active sessions (the page and both sign-out actions, own sessions only, #281), two-factor authentication (the page and its four actions, own account only, #220), send (form and `POST`), emails and inbound lists and detail pages, restore from trash (single message), inbound reply form, tombstones, templates (view and create; edit and delete of the member's own templates, checked in the service, #219), API keys (#219: the page, create, allowed senders and revoke, scoped in the service to the member's own keys; a member's keys are always restricted), and the view pages (`GET`) of domains, webhooks and their deliveries, DMARC reports and suppressions |
 | `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound, and the Members page and its actions (#533; the owner-only rules are checked in the service). Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
 | `instanceGuard` | the owner of the BunMail instance, whatever its role in the current workspace (#533) | the Users page and its actions (#218, including Reset password #277 and naming a workspace's owner), and the users CSV export: they act on accounts of the whole instance |
 | `ownerGuard` | owners | no route: changing roles and making owners (#533) are owner-only inside the member service, which checks the live role in its transaction |
@@ -417,6 +417,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/reset             | Password reset form from a one-time link (standalone, public, #277) |
 | GET /dashboard                   | Stats overview: outbound, inbound, configuration sections. Outbound shows **Success Rate** (`sent ÷ (sent + failed + bounced)`, #250), **Bounced** and **Bounce Rate** (`bounced ÷ (sent + bounced)`, 0 with neither, #250); above 2% (`BOUNCE_RATE_WARNING_THRESHOLD` in `routes/home.tsx`) the bounce card turns red with a list hygiene hint. For admins and the owner, a **Server identity** card (#248): each sending IP (`MAIL_PUBLIC_IP` or the A/AAAA records of `MAIL_HOSTNAME`) with whether its PTR names `MAIL_HOSTNAME` and resolves back. The result comes from the boot check and refreshes in the background every 10 minutes, so the page never waits on DNS. Next to it, a **Blocklists** card (#250): the latest DNSBL self-check of each sending IP on Spamhaus ZEN, Barracuda and SpamCop (IPv6 on ZEN only), per zone `listed` (with each return code's meaning and a link to the zone's lookup and removal page; a Spamhaus PBL-only listing is shown as a `policy listing` warning), `not listed`, `unavailable` (the zone refused the query, with the public-resolver hint), `unknown`, or "Not checked yet" before the first run, with the time of the last check. Off with `SENDING_IP_DNSBL_CHECK=false`. Information only: a listing never holds mail. Above them, for admins and the owner, a **System health** card (#362): the queue (due now, sending, queued with retries, and a `moving` or `stuck?` badge once the most overdue email has waited over 5 minutes, `QUEUE_STUCK_AFTER_SECONDS`), the webhook backlog (due now, pending) and the active suppressions by reason, from the same cached database snapshot as `/metrics` (refreshed at most every 15 s); an outage shows as such, not as zeros. See [metrics.md](metrics.md#on-the-dashboard) |
 | GET /dashboard/account/password  | Change your own password; signs out every other session (any role, #279) |
+| GET /dashboard/account/profile   | Your own display name, with your email read only; linked from your own row on the Members and Users pages (any role, #546) |
 | GET /dashboard/account/sessions  | Your own live sessions: device, IP, approximate location, signed in, last active, this device marked; sign out one or all others (any role, #281) |
 | GET /dashboard/account/two-factor | Your own two-factor authentication: set up (QR code and key), recovery codes left, new recovery codes, turn off; recovery codes shown once (any role, #220) |
 | GET /dashboard/account/passkeys  | Your own passkeys: name, added, last used; add (name and current password, then the browser prompt), rename, remove (current password) (any role, #223) |
@@ -541,6 +542,7 @@ src/pages/
 │   ├── auth-reset.plugin.tsx ← Password reset (#277)
 │   ├── home.plugin.tsx       ← Stats overview
 │   ├── account.plugin.tsx    ← The signed-in user's own account: active sessions (#281), change password (#279), two-factor (#220); composes the account-* groups below, in this order (#387)
+│   ├── account-profile.plugin.tsx ← Profile page: your own name (#546)
 │   ├── account-sessions.plugin.tsx ← Active sessions page and its actions (#281)
 │   ├── account-two-factor.plugin.tsx ← Two-factor page, enrolment start and confirm (#220)
 │   ├── account-two-factor-manage.plugin.tsx ← New recovery codes, turning two-factor off (#220)
@@ -615,6 +617,7 @@ src/pages/
 │   ├── audit-log.tsx         ← Audit log page: events table, filters (#221)
 │   ├── reset.tsx             ← Password reset form and invalid-link page (#277)
 │   ├── account-password.tsx  ← Change password form for the signed-in user (#279)
+│   ├── account-profile.tsx   ← Profile page: your own name (#546)
 │   ├── account-sessions.tsx  ← Active sessions page for the signed-in user (#281)
 │   ├── account-two-factor.tsx ← Two-factor page for the signed-in user: QR code, recovery codes, disable (#220)
 │   ├── account-sso.tsx       ← Sign-in methods page: SSO links, link and unlink forms (#224)
@@ -650,6 +653,7 @@ src/pages/
 │   ├── dmarc-reports.tsx     ← DMARC reports list + domain filter (#41)
 │   └── dmarc-report-detail.tsx ← DMARC report detail (#41)
 └── components/
+    ├── account-name.tsx      ← A name on Members and Users, linked to Profile on your own row (#546)
     ├── stats-card.tsx        ← Metric display card
     ├── status-badge.tsx      ← Status + verification badges
     ├── pagination.tsx        ← "Showing X to Y of Z", rows per page, numbered pages (#429)
@@ -729,6 +733,7 @@ A new flash: add its code (lower snake case, never reused for another meaning) t
 - Issue a password reset link → `POST /dashboard/users/:id/reset-password`
 - Reset a password → `POST /dashboard/reset` (public; form fields: `token`, `password`, `confirm`)
 - Change your own password → `POST /dashboard/account/password` (any role; form fields: `current`, `password`, `confirm`; signs out every other session, #279)
+- Change your own name → `POST /dashboard/account/profile` (any role; form field `name`, at most 100 characters, no control or invisible characters; empty removes it; #546)
 - Sign out one of your sessions → `POST /dashboard/account/sessions/:id/revoke` (any role, own sessions only; the current one signs this browser out, #281)
 - Sign out all your other sessions → `POST /dashboard/account/sessions/revoke-others` (any role, #281)
 - Start two-factor setup → `POST /dashboard/account/two-factor/start` (any role; form field: `password`, the current one, #220)
