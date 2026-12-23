@@ -142,7 +142,7 @@ describe("webhookCreateErrorFlash", () => {
 
 describe("webhookCreateErrorFlash: a URL the SSRF guard refuses", () => {
   test.each([
-    "Webhook URL must use https (set WEBHOOK_ALLOW_INSECURE_HTTP=true to allow http).",
+    "Webhook URL must use https (WEBHOOK_ALLOW_INSECURE_HTTP=true allows http to public hosts).",
     "Webhook URL must use http or https.",
     "Webhook URL host 10.0.0.1 is a private/reserved address.",
     'Webhook URL host "internal.example" could not be resolved.',
@@ -153,7 +153,7 @@ describe("webhookCreateErrorFlash: a URL the SSRF guard refuses", () => {
     expect(url).toBe("/dashboard/webhooks?flash=webhook_url_blocked");
     expect(flashOfLocation(url)).toEqual({
       message:
-        "The webhook URL was refused: it must be a valid https:// URL (http:// only where this server allows it) whose host resolves to a public address.",
+        "The webhook URL was refused: it must be a valid https:// URL (http:// only where this server allows it) whose host resolves to a public address, or an internal receiver listed in WEBHOOK_TRUSTED_INTERNAL_HOSTS, with an admin API key.",
       type: "error",
     });
   });

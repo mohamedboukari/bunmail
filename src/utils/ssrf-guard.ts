@@ -27,6 +27,14 @@ import { isIP } from "net";
  * hosts) so it unit-tests with no environment and no `mock.module`.
  */
 
+/**
+ * How an operator allows an internal receiver, added to the refusals it can
+ * solve (#543). The same words whether or not the host is listed, so the
+ * answer never tells a restricted key what the list holds.
+ */
+const TRUSTED_HOSTS_HINT =
+  "An internal receiver must be listed in WEBHOOK_TRUSTED_INTERNAL_HOSTS (admin API keys only).";
+
 /** Thrown when a URL is refused by the guard. Callers map it to 4xx / a failed delivery. */
 export class BlockedUrlError extends Error {
   override readonly name = "BlockedUrlError";
@@ -314,7 +322,7 @@ export async function resolvePublicWebhookTarget(
     new BlockedUrlError(
       allowHttp
         ? "Webhook URL must use http or https."
-        : "Webhook URL must use https (set WEBHOOK_ALLOW_INSECURE_HTTP=true to allow http).",
+        : `Webhook URL must use https (WEBHOOK_ALLOW_INSECURE_HTTP=true allows http to public hosts). ${TRUSTED_HOSTS_HINT}`,
     );
   const scheme = url.protocol.toLowerCase();
   if (scheme !== "https:" && !((allowHttp || trusted) && scheme === "http:")) {
@@ -334,7 +342,7 @@ export async function resolvePublicWebhookTarget(
   if (isIP(host)) {
     if (isRefused(host)) {
       throw new BlockedUrlError(
-        `Webhook URL host ${host} is a private/reserved address.`,
+        `Webhook URL host ${host} is a private/reserved address. ${TRUSTED_HOSTS_HINT}`,
       );
     }
     if (httpNeedsInternal && !isTrustableInternalIp(host)) throw refusedScheme();
@@ -365,7 +373,7 @@ export async function resolvePublicWebhookTarget(
    */
   if (addresses.some(({ address }) => isRefused(address))) {
     throw new BlockedUrlError(
-      `Webhook URL host "${host}" resolves to a private/reserved address.`,
+      `Webhook URL host "${host}" resolves to a private/reserved address. ${TRUSTED_HOSTS_HINT}`,
     );
   }
   if (
