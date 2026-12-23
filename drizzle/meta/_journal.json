@@ -393,6 +393,13 @@
       "when": 1797958600595,
       "tag": "0055_invitation_events_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798030311036,
+      "tag": "0056_scheduled_emails",
+      "breakpoints": true
     }
   ]
 }

@@ -105,9 +105,10 @@ Run [mail-tester.com](https://www.mail-tester.com) to get a deliverability score
 - **SPF / DKIM / DMARC verification**: DNS checks built into the dashboard, with the records to publish per domain, the parsed DMARC policy and where the MX points, re-run daily in the background so a record that drifts is caught (`domain.verification_failed`); a BIMI readiness check per domain (record, DMARC policy, SVG Tiny PS logo)
 - **Email queue**: Postgres-backed with MTA-style retry backoff (up to 48 h for temporary failures such as greylisting), lease-based crash recovery that is safe with several replicas, and no double sends between concurrent workers
 - **Several recipients and batch sends**: `to` takes an array of up to 50 addresses for one message (100 recipients with cc and bcc, delivered per recipient domain, bcc never in a header), and `POST /api/v1/emails/batch` queues up to 100 distinct emails in one request, each item validated and created on its own with per-item idempotency keys ([docs/api.md](docs/api.md#post-apiv1emailsbatch))
+- **Scheduled sending**: `scheduledAt` on a send (or a batch item) delivers it later, up to 30 days ahead; until then it can be moved, sent now or cancelled over the API, and its suppressions, sender and domain are checked again when it is due ([docs/api.md](docs/api.md#post-apiv1emailssend))
 - **Idempotency keys**: an optional `Idempotency-Key` header on the send API makes retries safe; a repeat with the same key and body returns the first response instead of sending twice, even under concurrent retries ([docs/api.md](docs/api.md#post-apiv1emailssend))
 - **Templates**: Mustache-style `{{variable}}` substitution, HTML-escaped in the HTML body (`{{{variable}}}` inserts raw HTML)
-- **Webhooks**: HMAC-signed events with timestamp-bound replay protection: `email.queued`, `email.sent`, `email.failed`, `email.bounced`, `email.complained` (feedback-loop spam complaints, #191), `email.received`, `email.unsubscribed`, `email.opened` and `email.clicked` (open and click tracking, opt-in), `domain.verification_failed`, `domain.verified`
+- **Webhooks**: HMAC-signed events with timestamp-bound replay protection: `email.queued`, `email.cancelled` (a scheduled email called off), `email.sent`, `email.failed`, `email.bounced`, `email.complained` (feedback-loop spam complaints, #191), `email.received`, `email.unsubscribed`, `email.opened` and `email.clicked` (open and click tracking, opt-in), `domain.verification_failed`, `domain.verified`
 - **Inbound SMTP**: receive and store incoming mail with DNSBL, recipient validation, and per-IP rate limiting, optional STARTTLS, and an opt-in per-domain MTA-STS policy so senders require TLS ([docs/inbound.md](docs/inbound.md#mta-sts-policy-472)); reply from the dashboard with RFC 5322 threading headers, and see which of your emails a received reply answers
 - **Inbound notifications**: per-domain "you have new mail" email on receive, DKIM-signed from the recipient domain, with no content of the inbound message by default, automatic mail skipped and per-address and per-domain throttles; opt-in via each domain's `notify_email`
 - **API key auth**: SHA-256 hashed Bearer tokens with per-key rate limiting, shared across replicas with the optional `REDIS_URL`
@@ -139,6 +140,9 @@ All endpoints (except `/health`, the public unsubscribe pages at `/u/:token`, th
 | GET | `/api/v1/emails` | List emails (excludes trash) |
 | GET | `/api/v1/emails/trash` | List trashed emails |
 | GET | `/api/v1/emails/:id` | Get email by ID |
+| PATCH | `/api/v1/emails/:id/schedule` | Change the time of a scheduled email |
+| POST | `/api/v1/emails/:id/send-now` | Send a scheduled email now |
+| POST | `/api/v1/emails/:id/cancel` | Cancel a scheduled email |
 | DELETE | `/api/v1/emails/:id` | Move to trash |
 | POST | `/api/v1/emails/bulk-delete` | Bulk move to trash |
 | POST | `/api/v1/emails/:id/restore` | Restore from trash |

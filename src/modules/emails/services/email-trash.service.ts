@@ -1,11 +1,32 @@
-import { eq, desc, and, sql, inArray, isNull, isNotNull } from "drizzle-orm";
+import { eq, desc, and, sql, inArray, isNull, isNotNull, type SQL } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { emails } from "../models/email.schema.ts";
 import { deleteEmailsWithTombstones } from "./tombstone.service.ts";
+import { cancelWaiting, noteCancelled } from "./email-schedule.service.ts";
 import { logger } from "../../../utils/logger.ts";
 import type { ListEmailsFilters, Email } from "../types/email.types.ts";
 
 /* ─── Trash / Soft-Delete ─── */
+
+/**
+ * Moves the matching live emails to trash and returns their ids (never the
+ * rows: a bulk call would load up to 100 bodies). A scheduled email that is
+ * still waiting is cancelled first (#539): restored after its time, it
+ * would otherwise be sent at once.
+ */
+async function moveToTrash(where: SQL | undefined): Promise<{ id: string }[]> {
+  const live = and(where, isNull(emails.deletedAt));
+  const { trashed, cancelled } = await db.transaction(async (tx) => ({
+    cancelled: await cancelWaiting(tx, live),
+    trashed: await tx
+      .update(emails)
+      .set({ deletedAt: new Date() })
+      .where(live)
+      .returning({ id: emails.id }),
+  }));
+  noteCancelled(cancelled, "trashed");
+  return trashed;
+}
 
 /**
  * Moves an email to trash by setting `deletedAt = NOW()`. Scoped to apiKeyId
@@ -20,14 +41,12 @@ export async function trashEmail(
 ): Promise<Email | undefined> {
   logger.info("Trashing email", { id, apiKeyId });
 
-  const [email] = await db
-    .update(emails)
-    .set({ deletedAt: new Date() })
-    .where(
-      and(eq(emails.id, id), eq(emails.apiKeyId, apiKeyId), isNull(emails.deletedAt)),
-    )
-    .returning();
+  const [moved] = await moveToTrash(
+    and(eq(emails.id, id), eq(emails.apiKeyId, apiKeyId)),
+  );
+  if (!moved) return undefined;
 
+  const [email] = await db.select().from(emails).where(eq(emails.id, moved.id));
   return email;
 }
 
@@ -40,17 +59,9 @@ export async function trashEmails(ids: string[], apiKeyId: string): Promise<numb
   if (ids.length === 0) return 0;
   logger.info("Bulk-trashing emails", { count: ids.length, apiKeyId });
 
-  const rows = await db
-    .update(emails)
-    .set({ deletedAt: new Date() })
-    .where(
-      and(
-        inArray(emails.id, ids),
-        eq(emails.apiKeyId, apiKeyId),
-        isNull(emails.deletedAt),
-      ),
-    )
-    .returning({ id: emails.id });
+  const rows = await moveToTrash(
+    and(inArray(emails.id, ids), eq(emails.apiKeyId, apiKeyId)),
+  );
 
   return rows.length;
 }
@@ -200,19 +211,11 @@ export async function getWorkspaceTrashedEmail(
 export async function trashWorkspaceEmail(
   id: string,
   workspaceId: string,
-): Promise<Email | undefined> {
+): Promise<{ id: string } | undefined> {
   logger.info("Trashing email", { workspaceId, id });
-  const [email] = await db
-    .update(emails)
-    .set({ deletedAt: new Date() })
-    .where(
-      and(
-        eq(emails.id, id),
-        eq(emails.workspaceId, workspaceId),
-        isNull(emails.deletedAt),
-      ),
-    )
-    .returning();
+  const [email] = await moveToTrash(
+    and(eq(emails.id, id), eq(emails.workspaceId, workspaceId)),
+  );
   return email;
 }
 
@@ -223,17 +226,9 @@ export async function trashWorkspaceEmails(
 ): Promise<number> {
   if (ids.length === 0) return 0;
   logger.info("Bulk-trashing emails", { workspaceId, count: ids.length });
-  const rows = await db
-    .update(emails)
-    .set({ deletedAt: new Date() })
-    .where(
-      and(
-        inArray(emails.id, ids),
-        eq(emails.workspaceId, workspaceId),
-        isNull(emails.deletedAt),
-      ),
-    )
-    .returning({ id: emails.id });
+  const rows = await moveToTrash(
+    and(inArray(emails.id, ids), eq(emails.workspaceId, workspaceId)),
+  );
   return rows.length;
 }
 

@@ -34,6 +34,7 @@ describe("serializeEmail", () => {
     firstClickedAt: null,
     attempts: 1,
     nextAttemptAt: new Date("2024-01-01"),
+    scheduledAt: null,
     lockedBy: null,
     leaseUntil: null,
     lastError: null,

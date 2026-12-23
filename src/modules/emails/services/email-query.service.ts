@@ -1,4 +1,4 @@
-import { eq, desc, and, sql, isNull, type SQL } from "drizzle-orm";
+import { asc, eq, desc, and, sql, isNull, type SQL } from "drizzle-orm";
 import { db } from "../../../db/index.ts";
 import { emails } from "../models/email.schema.ts";
 import { describeTagProblem, parseTagFilters, type TagFilter } from "./tags.ts";
@@ -9,6 +9,7 @@ import {
   type AttachmentMeta,
   type LoadedAttachment,
 } from "./attachment-storage.ts";
+import { waitingScheduled } from "./email-schedule.service.ts";
 import { logger } from "../../../utils/logger.ts";
 import type { ListEmailsFilters, Email } from "../types/email.types.ts";
 
@@ -89,6 +90,11 @@ function tagClauses(filters: TagFilter[] | undefined) {
   );
 }
 
+/** Newest first; scheduled emails (#539) in the order they will be sent. */
+function listOrder(filters: ListEmailsFilters): SQL {
+  return filters.scheduled ? asc(emails.scheduledAt) : desc(emails.createdAt);
+}
+
 /** List filters as logged: tag keys only, never values (#189). */
 function loggableFilters(filters: ListEmailsFilters) {
   const { tags, ...rest } = filters;
@@ -142,6 +148,7 @@ export async function listEmails(
   const clauses = [eq(emails.apiKeyId, apiKeyId), isNull(emails.deletedAt)];
   if (filters.status) clauses.push(eq(emails.status, filters.status));
   if (filters.source) clauses.push(eq(emails.source, filters.source));
+  if (filters.scheduled) clauses.push(waitingScheduled());
   clauses.push(...tagClauses(filters.tags));
   const conditions = and(...clauses);
 
@@ -151,7 +158,7 @@ export async function listEmails(
       .select()
       .from(emails)
       .where(conditions)
-      .orderBy(desc(emails.createdAt))
+      .orderBy(listOrder(filters))
       .limit(filters.limit)
       .offset(offset),
 
@@ -181,6 +188,7 @@ export function workspaceEmailsWhere(
   const clauses = [eq(emails.workspaceId, workspaceId), isNull(emails.deletedAt)];
   if (filters.status) clauses.push(eq(emails.status, filters.status));
   if (filters.source) clauses.push(eq(emails.source, filters.source));
+  if (filters.scheduled) clauses.push(waitingScheduled());
   if (filters.apiKeyId) clauses.push(eq(emails.apiKeyId, filters.apiKeyId));
   clauses.push(...tagClauses(filters.tags));
   return and(...clauses);
@@ -214,7 +222,7 @@ export async function listWorkspaceEmails(
       .select()
       .from(emails)
       .where(conditions)
-      .orderBy(desc(emails.createdAt))
+      .orderBy(listOrder(filters))
       .limit(filters.limit)
       .offset(offset),
 

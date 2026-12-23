@@ -50,6 +50,7 @@ function claimed(overrides: Partial<ClaimedEmail> = {}): ClaimedEmail {
     firstClickedAt: null,
     attempts: 1,
     nextAttemptAt: new Date("2026-11-15T10:00:00Z"),
+    scheduledAt: null,
     lockedBy: "worker-1",
     leaseUntil: null,
     lastError: null,

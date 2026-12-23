@@ -1,4 +1,5 @@
 import { emailsPlugin } from "./emails/emails.plugin.ts";
+import { emailsSchedulePlugin } from "./emails/emails-schedule.plugin.ts";
 import { apiKeysPlugin } from "./api-keys/api-keys.plugin.ts";
 import { domainsPlugin } from "./domains/domains.plugin.ts";
 import { webhooksPlugin } from "./webhooks/webhooks.plugin.ts";
@@ -16,6 +17,7 @@ import { dmarcReportsPlugin } from "./dmarc-reports/dmarc-reports.plugin.ts";
  */
 export const apiPlugins = [
   emailsPlugin,
+  emailsSchedulePlugin,
   apiKeysPlugin,
   domainsPlugin,
   webhooksPlugin,

@@ -6,7 +6,15 @@ import type { AttachmentInput } from "../services/attachments.ts";
 import type { AttachmentMeta } from "../services/attachment-storage.ts";
 
 /** All possible statuses an email can be in during its lifecycle */
-export const EMAIL_STATUSES = ["queued", "sending", "sent", "failed", "bounced"] as const;
+export const EMAIL_STATUSES = [
+  "queued",
+  "sending",
+  "sent",
+  "failed",
+  "bounced",
+  /** A scheduled email cancelled before a worker claimed it (#539). */
+  "cancelled",
+] as const;
 export type EmailStatus = (typeof EMAIL_STATUSES)[number];
 
 /** Narrows a query-string value to a known status (dashboard filters). */
@@ -107,6 +115,13 @@ export interface SendEmailInput {
    * `services/tracking-decision.ts`.
    */
   tracking?: TrackingRequest;
+  /**
+   * When to send it (#539): an RFC 3339 date and time with an offset, in
+   * the future and at most 30 days ahead (`services/schedule-time.ts`; a
+   * violation throws `InvalidScheduledAtError`). Unset: as soon as
+   * possible.
+   */
+  scheduledAt?: string;
 }
 
 /** What a send asks for about open and click tracking (#187). */
@@ -188,6 +203,9 @@ export interface ListEmailsFilters {
 
   /** Filter by ingress channel: API vs SMTP submission (#137) */
   source?: EmailSource;
+
+  /** Only scheduled emails still waiting, the next one to send first (#539). */
+  scheduled?: true;
 
   /**
    * Filter by the sending API key (#137). Dashboard-only: the public

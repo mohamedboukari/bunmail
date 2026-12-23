@@ -217,7 +217,8 @@ The async-DSN path doesn't emit a `source` field today (consumers can treat its 
 
 | Status | Meaning |
 |---|---|
-| `queued` | Waiting for the queue processor |
+| `queued` | Waiting for the queue processor, or for its scheduled time (#539) |
+| `cancelled` | A scheduled email cancelled before it was sent (#539) |
 | `sending` | Mid-SMTP-transaction |
 | `sent` | SMTP transaction succeeded; recipient's MX accepted |
 | `failed` | All retries exhausted on temporary failures, the recipient domain cannot receive mail, or a sender policy block (#246); see [emails.md](emails.md#status-flow) |

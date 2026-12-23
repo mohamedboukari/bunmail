@@ -67,6 +67,12 @@ export interface SerializedEmail {
   firstClickedAt: Date | null;
   attempts: number;
   /**
+   * When the caller asked for the email to be sent (#539); null for a
+   * normal send. It is still waiting while `status` is `queued` and
+   * `attempts` is 0.
+   */
+  scheduledAt: Date | null;
+  /**
    * When a deferred email will be retried (#180): set while `status` is
    * `queued`, `null` otherwise.
    */
@@ -125,6 +131,7 @@ export function serializeEmail(
     firstOpenedAt: email.firstOpenedAt,
     firstClickedAt: email.firstClickedAt,
     attempts: email.attempts,
+    scheduledAt: email.scheduledAt,
     nextAttemptAt: email.status === "queued" ? email.nextAttemptAt : null,
     lastError: email.lastError,
     messageId: email.messageId,

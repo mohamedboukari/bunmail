@@ -281,6 +281,14 @@ export const emails = pgTable(
       .notNull()
       .defaultNow(),
 
+    /**
+     * When the caller asked for the email to be sent (#539); null for a
+     * normal send. `next_attempt_at` starts at the same time and moves with
+     * every retry, while this stays: the retry window counts from it, and
+     * the send checks run again when it is due.
+     */
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+
     /** Worker that holds the row while it is `sending` (#180). */
     lockedBy: varchar("locked_by", { length: 64 }),
 
@@ -338,6 +346,16 @@ export const emails = pgTable(
 
     /** Index for filtering emails by API key (list emails endpoint) */
     index("idx_emails_api_key_id").on(table.apiKeyId),
+
+    /**
+     * The scheduled emails still waiting (#539): the per-key limit, and the
+     * list in due order. Partial, so ordinary sends never touch it.
+     */
+    index("idx_emails_scheduled")
+      .on(table.apiKeyId, table.scheduledAt)
+      .where(
+        sql`scheduled_at IS NOT NULL AND status = 'queued' AND attempts = 0 AND deleted_at IS NULL`,
+      ),
 
     /** Index for trash list and purge queries (api_key + deleted_at) */
     index("idx_emails_api_key_deleted").on(table.apiKeyId, table.deletedAt),

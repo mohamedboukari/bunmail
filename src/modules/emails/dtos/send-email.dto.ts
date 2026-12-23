@@ -26,6 +26,16 @@ export const MAX_ATTACHMENT_BASE64_LENGTH = 24_000_000;
  * 2. Template: provide templateId + variables and the subject/body
  *    are rendered from the template.
  */
+/** A time to send an email at (#539), checked by `services/schedule-time.ts`. */
+const scheduledAtField = t.String({
+  maxLength: 64,
+  description:
+    "When to send the email: a date and time with an offset (RFC 3339), in the future and at most 30 days ahead, for example 2027-01-31T08:00:00+01:00. Unset: as soon as possible.",
+});
+
+/** Body of PATCH /api/v1/emails/:id/schedule (#539). */
+export const rescheduleEmailDto = t.Object({ scheduledAt: scheduledAtField });
+
 export const sendEmailDto = t.Object({
   from: t.String({ format: "email" }),
   /**
@@ -205,6 +215,13 @@ export const sendEmailDto = t.Object({
       },
     ),
   ),
+
+  /**
+   * When to send the email (#539). A string here; `createEmail` checks it
+   * (`services/schedule-time.ts`) and answers `422 VALIDATION_ERROR` at
+   * `/scheduledAt`.
+   */
+  scheduledAt: t.Optional(scheduledAtField),
 
   headers: t.Optional(
     t.Record(

@@ -22,7 +22,7 @@ Handles email queuing, delivery, and retrieval. Emails are queued via the REST A
 | `subject`       | varchar(500)   | NOT NULL                | Email subject line                          |
 | `html`          | text           | nullable                | HTML body                                   |
 | `text_content`  | text           | nullable                | Plain text body                             |
-| `status`        | varchar(20)    | NOT NULL, default queued | `queued` → `sending` → `sent` / `failed`. `sent` rows can later transition to `bounced` when a DSN comes back (#24). |
+| `status`        | varchar(20)    | NOT NULL, default queued | `queued` → `sending` → `sent` / `failed`, or `queued` → `cancelled` for a scheduled email (#539). `sent` rows can later transition to `bounced` when a DSN comes back (#24). |
 | `source`        | varchar(10)    | NOT NULL, default `api` | Ingress channel: `api` (REST `POST /api/v1/emails/send`) or `smtp` (SMTP submission server, #120). Existing rows backfill to `api` (#137). |
 | `category`      | varchar(20)    | nullable                | `transactional` or `marketing`, as set on the send (#250); null keeps the default `List-Unsubscribe` behaviour. See [Category](#category-250). |
 | `tags`          | jsonb          | nullable                | Labels set on the send (#189), key to value, stored as a jsonb object; null when none. At most 10, keys `^[A-Za-z0-9_-]{1,40}$` unique ignoring case, values 1 to 256 characters. See [Tags](#tags-189). |
@@ -31,7 +31,8 @@ Handles email queuing, delivery, and retrieval. Emails are queued via the REST A
 | `first_opened_at` | timestamptz  | nullable                | When the first open was recorded (#187), set once in the event's transaction; null until then. |
 | `first_clicked_at` | timestamptz | nullable                | When the first click was recorded (#187), set once in the event's transaction; null until then. |
 | `attempts`      | integer        | NOT NULL, default 0     | Number of delivery attempts                 |
-| `next_attempt_at` | timestamptz  | NOT NULL, default now   | Earliest time the queue may try the email; pushed out by the retry backoff (#180) |
+| `next_attempt_at` | timestamptz  | NOT NULL, default now   | Earliest time the queue may try the email; the scheduled time of a scheduled email (#539), pushed out by the retry backoff (#180) |
+| `scheduled_at`  | timestamptz    | nullable                | The time a scheduled email (#539) was asked to go out at; null for a normal send. See [Scheduled emails](#scheduled-emails-539). |
 | `locked_by`     | varchar(64)    | nullable                | Worker holding the row while `sending` (#180) |
 | `lease_until`   | timestamptz    | nullable                | Claim expiry while `sending`; renewed by the worker, reclaimable once passed (#180) |
 | `last_error`    | text           | nullable                | Error message from last failed attempt (a database error is stored as `Database query failed (SQLSTATE <code>)`, never with its query parameters, #458) |
@@ -53,6 +54,7 @@ Handles email queuing, delivery, and retrieval. Emails are queued via the REST A
 - `idx_emails_api_key_deleted` (`(api_key_id, deleted_at)`) trash list / purge queries
 - `idx_emails_due_per_key` (`(api_key_id, next_attempt_at, created_at)` WHERE `status = 'queued' AND deleted_at IS NULL`) fair queue claim of each key's due rows (#258, replaces `idx_emails_due` of #180)
 - `idx_emails_lease` (`(lease_until)` WHERE `status = 'sending'`) reclaim of expired leases (#180)
+- `idx_emails_scheduled` (`(api_key_id, scheduled_at)` WHERE the email waits for its scheduled time) the scheduled list and the count per key (migration `0056`, #539)
 - `idx_emails_message_id` (`(message_id)`) Message-ID lookups: linking an inbound reply to the email it answers (#192), and the bounce and complaint joins
 - `idx_emails_tags` (GIN on `tags` with `jsonb_path_ops`) the tag filter's `tags @> jsonb_build_object(key, value)` containment (#189)
 - `idx_emails_live_created_id` (`(created_at DESC, id DESC)` WHERE `deleted_at IS NULL`) and `idx_emails_trash_deleted_id` (`(deleted_at DESC, id DESC)` WHERE `deleted_at IS NOT NULL`) the CSV exports' keyset walks of the list and the trash (migration `0044`, #430)
@@ -119,6 +121,7 @@ Indexes: `idempotency_keys_api_key_key_unique` (unique `(api_key_id, key)`, the 
 ```
 src/modules/emails/
 ├── emails.plugin.ts                ← Routes: send, batch, list, get, events (#187), trash/restore/permanent/empty
+├── emails-schedule.plugin.ts       ← Routes of a waiting scheduled email: change time, send now, cancel (#539)
 ├── errors.ts                       ← Typed send rejections, each with HTTP status + code (#245, #177)
 ├── models/
 │   ├── email.schema.ts             ← Drizzle pgTable + indexes
@@ -135,6 +138,10 @@ src/modules/emails/
 │   ├── email.service.ts            ← CRUD + trash/restore + template resolution + domain linking: the public surface, re-exported from the files below (#380)
 │   ├── email-create.service.ts     ← createEmail, the idempotent send (#188) and the insert with attachments and `email.queued`
 │   ├── email-prepare.service.ts    ← Every check a send passes before it is inserted (`prepareEmail`)
+│   ├── send-policy.service.ts      ← Allowed senders and suppressions: checked when a send is accepted, and again when a scheduled one is due
+│   ├── schedule-time.ts            ← Pure `scheduledAt` rules: offset required, future, at most 30 days (#539)
+│   ├── email-schedule.service.ts   ← Scheduled emails: limit per key, change time, send now, cancel (#539)
+│   ├── scheduled-check.service.ts  ← The checks of a due scheduled email: send, fail or retry (#539)
 │   ├── email-query.service.ts      ← Reads and lists, tag filters (#189), attachment metadata and download lookups
 │   ├── email-trash.service.ts      ← Trash, restore, permanent delete and empty trash, per API key and per workspace (#527)
 │   ├── batch-send.service.ts       ← POST /batch: items in order, each created or refused on its own (#178)
@@ -185,6 +192,7 @@ src/modules/emails/
 │   └── delivery-rates.ts           ← Pure success and bounce rate math (#250)
 ├── serializations/
 │   ├── email.serialization.ts      ← Response mapper (hides apiKeyId, domainId); `to` string or array (#178)
+│   ├── stored-email.serialization.ts ← Serializes stored emails with their attachment metadata, shared by both plugins
 │   ├── email-event.serialization.ts ← Open and click event mapper, no internal ids (#187)
 │   ├── send-error.serialization.ts ← Status and body of a refused send, shared by onError and batch items (#178)
 │   ├── batch-item.serialization.ts ← One batch result: created, invalid, refused or internal error (#178)
@@ -327,9 +335,23 @@ A send may carry up to 10 files, `[{ filename, content, contentType?, contentId?
 
 **Delivery.** The queue loads the bytes for each attempt (`loadOutboundAttachments`) and passes them to `sendMail`; every transaction and every retry carries the same files. `buildMailOptions` gives each one to Nodemailer as inline content with its derived type: with a `contentId` it is an inline part (`cid`) in the `multipart/related` node beside the HTML, whose `cid:` references are left as they are; without one, `Content-Disposition: attachment`. Nodemailer never reads a file or a URL for a message (`disableFileAccess`, `disableUrlAccess`). DKIM signs the whole message, attachments included. An attachment whose bytes are missing while the email is still being sent fails the email (`email.failed`) instead of sending it without the file.
 
-**Retention.** The bytes are kept only while the email can still be sent. The outcome write that moves an email to `sent`, `failed` or `bounced` (`releaseRow` in `queue-claim.service.ts`, inside the outcome transaction of #184, the degraded save included, and the revoked-key and unreadable-DKIM-key paths) also sets `content = NULL` for its attachments; the metadata stays, and responses report `available: false`. A temporary failure keeps them for the retry. The trash purge and every hard delete drop them through the storage interface before the FK cascade removes the rows. Tombstones keep `filename`, `contentType` and `size` only; the idempotency snapshot keeps the response's attachment metadata, never the bytes, and a replay returns that stored metadata.
+**Retention.** The bytes are kept only while the email can still be sent. Cancelling a scheduled email (#539) drops them, and so does the outcome write that moves an email to `sent`, `failed` or `bounced` (`releaseRow` in `queue-claim.service.ts`, inside the outcome transaction of #184, the degraded save included, and the revoked-key and unreadable-DKIM-key paths), by setting `content = NULL`; the metadata stays, and responses report `available: false`. A temporary failure keeps them for the retry. The trash purge and every hard delete drop them through the storage interface before the FK cascade removes the rows. Tombstones keep `filename`, `contentType` and `size` only; the idempotency snapshot keeps the response's attachment metadata, never the bytes, and a replay returns that stored metadata.
 
 **Logs** carry attachment counts, sizes, indexes and positions, never a filename (it may carry personal data) or any content.
+
+## Scheduled emails (#539)
+
+A send with `scheduledAt` (REST `/send` and `/batch` items) is an ordinary `queued` row whose `next_attempt_at` is the scheduled time. The queue claims it like any other once it is due, so a restart or a crash loses nothing and several replicas never send it twice.
+
+**Waiting** means `scheduled_at` is set, the status is `queued`, `attempts` is 0 and the row is not in trash. A claim raises `attempts`, so from then on the email can no longer be changed.
+
+- **Accepted** (`prepareEmail`, `insertEmail`): `parseScheduledAt` requires an offset, a future time and at most 30 days (`InvalidScheduledAtError`, `422 VALIDATION_ERROR` at `/scheduledAt`). `assertScheduleCapacity` counts the key's waiting emails in the insert's transaction, holding a lock on the key's row so parallel sends cannot exceed `SCHEDULED_EMAILS_MAX_PER_API_KEY` (`ScheduledLimitReachedError`, `422 SCHEDULED_LIMIT_REACHED`). `email.queued` fires now, with `scheduledAt`.
+- **Changed** (`rescheduleEmail`, `sendScheduledNow`, `cancelScheduledEmail`): each is one conditional `UPDATE` on a waiting row. If a worker claims the row first, nothing is updated and the route answers `409 EMAIL_NOT_SCHEDULED`; if the change comes first, the claim sees it.
+- **Cancelled** (`cancelWaiting`): the final status `cancelled`, attachment bytes dropped and `email.cancelled` enqueued in one transaction. Moving a waiting email to trash (single, bulk, API or dashboard) cancels it the same way, so a restored one is never sent.
+- **Due** (`checkScheduledEmail`, before the first attempt only): up to 30 days have passed, so the key's allowed senders, the suppression list and the sender domain are checked again; the queue already checks that the key is active. A refusal is `failed` with the reason in `last_error` and `email.failed`. The one exception is a DKIM record that is not verified with `REQUIRE_VERIFIED_DOMAIN=true`: a DNS error can cause it, so the email goes back on the retry backoff.
+- **Retry window:** `MAIL_RETRY_MAX_AGE_HOURS` counts from the scheduled time, not from when the email was created.
+
+Tracking, tags, the template's output and the attachments are fixed when the email is accepted. DKIM keys are read when it is sent, so a key rotation in between is fine.
 
 ## Domain Linking
 
@@ -659,11 +681,15 @@ queued ──→ sending ──→ sent ✓        → webhook: email.sent
 
 queued ──→ sending ──→ failed ✗ (still failing when MAIL_RETRY_MAX_AGE_HOURS old)
                        → webhook: email.failed (never confirmed unreachable)
+
+queued ──→ cancelled ✗ (a scheduled email cancelled or trashed while it waited, #539)
+                       → webhook: email.cancelled
 ```
 
 | Status | Meaning |
 |---|---|
-| `queued` | Waiting for the queue processor |
+| `queued` | Waiting for the queue processor, or for its scheduled time when `scheduledAt` is set and `attempts` is 0 (#539) |
+| `cancelled` | A scheduled email cancelled before it was sent (#539). Final; nothing was delivered |
 | `sending` | Mid-SMTP-transaction |
 | `sent` | SMTP transaction succeeded; recipient's MX accepted |
 | `bounced` | The recipient is permanently unreachable. Set either when an inline 5xx came back during the SMTP transaction (#68) **or** when a DSN arrived later (#24). Auto-suppression fires in both cases. |
@@ -947,7 +973,7 @@ The `email.sent` webhook fires **once** when the row first transitions to having
 - **Polling interval:** `QUEUE_POLL_INTERVAL_MS`, default 2 seconds, +/-10% jitter so replicas don't poll in lockstep. A poll is scheduled only after the previous one has claimed its rows: polls never overlap (#176).
 - **Batch size:** `QUEUE_BATCH_SIZE`, default 5 emails per poll.
 - **Bounded concurrency (#176):** at most `QUEUE_MAX_CONCURRENT_SENDS` (default 10) sends in flight per process. A poll claims only as many rows as there are free slots, and none when all are taken, so a slow or hanging receiver holds its slots instead of making the queue open ever more connections. Sends waiting for a busy provider bucket (throttle below) hold their slot while they wait; a send deferred by the rate budget (#250) gives its slot back at once.
-- **Retry backoff (#180):** a temporary failure (4xx, connection or DNS error, or a database error before the send, #474) requeues the email with `next_attempt_at` set 5 m, 15 m, 30 m, 1 h, 2 h, then every 4 h after each attempt, until the email is older than `MAIL_RETRY_MAX_AGE_HOURS` (default 48); then it is `failed`. Receivers that defer (greylisting, Yahoo `421 [TSS04]`, Microsoft `451 4.7.500`, Gmail `421 4.7.28`) are retried when they expect it instead of within seconds. While deferred, the API shows `status: "queued"` and `nextAttemptAt`.
+- **Retry backoff (#180):** a temporary failure (4xx, connection or DNS error, or a database error before the send, #474) requeues the email with `next_attempt_at` set 5 m, 15 m, 30 m, 1 h, 2 h, then every 4 h after each attempt, until the email is older than `MAIL_RETRY_MAX_AGE_HOURS` (default 48, counted from the scheduled time for a [scheduled email](#scheduled-emails-539)); then it is `failed`. Receivers that defer (greylisting, Yahoo `421 [TSS04]`, Microsoft `451 4.7.500`, Gmail `421 4.7.28`) are retried when they expect it instead of within seconds. While deferred, the API shows `status: "queued"` and `nextAttemptAt`.
 - **Leases (#180):** the claim stamps `locked_by` and a 15-minute `lease_until`; the worker renews the lease every minute and clears it with the outcome, which is only written if it still holds the row. If a worker dies, its rows become claimable once the lease expires (the lost attempt counts). This replaces the boot-time reset of every `sending` row, which resent emails another replica was still sending.
 - **SMTP timeouts (#250):** connecting and the greeting time out after 60 s (they come before anything is sent, so a dead or tarpitting MX releases its MX lock quickly); socket inactivity stays at nodemailer's 10 minutes, because RFC 5321 has the client wait that long for the reply to the final `.` of DATA and a shorter timeout risks a retry and a duplicate; the whole session is capped at 20 minutes (`sendWithDeadline`: the transport is closed and the attempt is retried, never read as a bounce). The queue's lease is renewed while a send runs, so long sends are safe.
 - **Upgrade and shutdown:** a `sending` row with no lease (claimed by a version without leases, e.g. during a rolling deploy) counts as leased until 15 minutes after its last update. On shutdown a process expires its own leases so another worker can take its in-flight rows right away.

@@ -17,6 +17,7 @@ describe("WEBHOOK_EVENT_TYPES", () => {
   test("lists every event BunMail fires, once", () => {
     expect([...WEBHOOK_EVENT_TYPES]).toEqual([
       "email.queued",
+      "email.cancelled",
       "email.sent",
       "email.failed",
       "email.bounced",

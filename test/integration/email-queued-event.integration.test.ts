@@ -90,6 +90,7 @@ describe("email.queued (#371)", () => {
       subject: "Order 42",
       tags: { order: "42" },
       source: "api",
+      scheduledAt: null,
     });
     expect(await queuedDeliveries(ctx.otherEvents)).toHaveLength(0);
     expect(await queuedDeliveries(ctx.otherKey)).toHaveLength(0);

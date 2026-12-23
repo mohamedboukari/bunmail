@@ -144,6 +144,7 @@ const email = {
   firstClickedAt: null,
   attempts: 1,
   nextAttemptAt: now,
+  scheduledAt: null,
   lockedBy: null,
   leaseUntil: null,
   lastError: null,

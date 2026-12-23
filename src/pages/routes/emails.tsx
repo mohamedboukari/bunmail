@@ -107,6 +107,7 @@ export function EmailsPage({
     { label: "Sent", value: "sent" },
     { label: "Failed", value: "failed" },
     { label: "Bounced", value: "bounced" },
+    { label: "Cancelled", value: "cancelled" },
   ];
 
   /**

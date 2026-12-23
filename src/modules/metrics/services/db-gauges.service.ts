@@ -6,8 +6,10 @@ import { suppressions } from "../../suppressions/models/suppression.schema.ts";
 
 /** The queue as one scrape sees it (#362). */
 export interface QueueSnapshot {
-  /** Waiting to be sent, including scheduled retries. */
+  /** Waiting to be sent, including retries on their backoff. */
   queued: number;
+  /** Scheduled emails (#539) whose time has not come. */
+  scheduled: number;
   /** Claimed by a worker right now. */
   sending: number;
   /** Queued and due now (`next_attempt_at` passed): what the queue should be sending. */
@@ -40,6 +42,9 @@ export interface DbSnapshot {
   suppressions: { reason: string; count: number }[];
 }
 
+/** A scheduled email whose time has not come (#539): no work for the queue yet. */
+const WAITS_FOR_SCHEDULE = sql`(${emails.attempts} = 0 and ${emails.scheduledAt} is not null and ${emails.scheduledAt} > now())`;
+
 /**
  * Reads the queue's state in one query: only the live, non-terminal rows
  * (`queued`, `sending`, not trashed), the same set the queue claims from,
@@ -50,7 +55,8 @@ export interface DbSnapshot {
 export async function readQueueSnapshot(): Promise<QueueSnapshot> {
   const [row] = await db
     .select({
-      queued: sql<number>`count(*) filter (where ${emails.status} = 'queued')::int`,
+      queued: sql<number>`count(*) filter (where ${emails.status} = 'queued' and not ${WAITS_FOR_SCHEDULE})::int`,
+      scheduled: sql<number>`count(*) filter (where ${emails.status} = 'queued' and ${WAITS_FOR_SCHEDULE})::int`,
       sending: sql<number>`count(*) filter (where ${emails.status} = 'sending')::int`,
       due: sql<number>`count(*) filter (where ${emails.status} = 'queued' and ${emails.nextAttemptAt} <= now())::int`,
       oldestDueAgeSeconds: sql<number>`coalesce(extract(epoch from now() - min(${emails.nextAttemptAt}) filter (where ${emails.status} = 'queued' and ${emails.nextAttemptAt} <= now())), 0)::float8`,
@@ -59,6 +65,7 @@ export async function readQueueSnapshot(): Promise<QueueSnapshot> {
     .where(and(inArray(emails.status, ["queued", "sending"]), isNull(emails.deletedAt)));
   return {
     queued: row?.queued ?? 0,
+    scheduled: row?.scheduled ?? 0,
     sending: row?.sending ?? 0,
     due: row?.due ?? 0,
     oldestDueAgeSeconds: row?.oldestDueAgeSeconds ?? 0,
