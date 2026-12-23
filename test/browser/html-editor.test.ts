@@ -330,6 +330,18 @@ describe.each(BACKENDS)("visual HTML editor in %s", (backend) => {
       },
     );
 
+    test("in an empty editor, the address is the text", async () => {
+      await openVisual("");
+      await page(`
+        tool("link").click();
+        document.querySelector("[data-editor-link-address]").value = "example.com/a";
+        document.querySelector("[data-editor-link-apply]").click();
+      `);
+      expect(await value()).toBe(
+        '<p><a href="https://example.com/a">example.com/a</a></p>',
+      );
+    });
+
     test("changes, removes, and inserts one without a selection", async () => {
       await openVisual('<p><a href="https://example.com">one</a></p>');
       await link("https://example.org", "a");
@@ -449,6 +461,29 @@ describe.each(BACKENDS)("visual HTML editor in %s", (backend) => {
         doc.querySelector("button").click();
       `);
       await Bun.sleep(300);
+      expect(await page<boolean>(`return "pwned" in window`)).toBe(false);
+      expect(beacons).toEqual([]);
+    });
+
+    test("not while HTML is read to check or clean it", async () => {
+      beacons.length = 0;
+      const hostile =
+        `<img src="${origin}/beacon/read" onerror="window.pwned = 1; parent.pwned = 1">` +
+        `<script>window.pwned = 1</script><svg onload="window.pwned = 1"></svg>` +
+        `<iframe src="${origin}/beacon/read-frame"></iframe>`;
+      /** The check of the field's HTML, on load and after typing. */
+      await open(hostile, { inboundId: "inb_x" });
+      await page(`area.dispatchEvent(new Event("input", { bubbles: true }))`);
+      await Bun.sleep(400);
+      expect(await page<string>("return note")).toContain("Visual editing is off");
+      expect(await page<boolean>(`return "pwned" in window`)).toBe(false);
+      /** The cleaning of a paste. */
+      await openVisual("<p>x</p>", { inboundId: "inb_x" });
+      await page(
+        `doc.body.focus(); paste({ "text/html": ${JSON.stringify(hostile).replaceAll("</", "<\\/")} })`,
+      );
+      await Bun.sleep(300);
+      expect(await value()).toBe("<p>x</p>");
       expect(await page<boolean>(`return "pwned" in window`)).toBe(false);
       expect(beacons).toEqual([]);
     });

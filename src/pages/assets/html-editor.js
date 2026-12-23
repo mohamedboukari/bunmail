@@ -589,14 +589,21 @@
         return;
       }
       closeLinkPanel();
-      if (doc.getSelection().isCollapsed) {
-        var a = document.createElement("a");
-        a.setAttribute("href", address);
-        a.textContent = linkInput.value.trim();
-        run("insertHTML", a.outerHTML);
-      } else {
-        run("createLink", address);
+      var selection = doc.getSelection();
+      if (selection.isCollapsed) {
+        /* Nothing selected: the address itself becomes the linked text. */
+        var text = linkInput.value.trim();
+        run("insertText", text);
+        var end = selection.focusOffset;
+        selection.setBaseAndExtent(
+          selection.focusNode,
+          Math.max(0, end - text.length),
+          selection.focusNode,
+          end,
+        );
       }
+      run("createLink", address);
+      selection.collapseToEnd();
       write();
       updateToolbar();
     }
