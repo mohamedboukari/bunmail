@@ -64,12 +64,43 @@ afterAll(async () => {
   await server.stop(true);
 });
 
+/** Usually 1 to 2 seconds in CI, once over 5 (#555). */
+const START_TIMEOUT_MS = 20_000;
+const START_ATTEMPTS = 3;
+
+/**
+ * A browser that has loaded a page, so no test pays for the start. One
+ * that does not answer in time is killed and started again; after the
+ * last attempt the run fails.
+ */
+async function startBrowser(backend: Backend): Promise<Bun.WebView> {
+  for (let attempt = 1; attempt <= START_ATTEMPTS; attempt++) {
+    const view = new Bun.WebView({ backend, width: 1280, height: 1000 });
+    const started = await Promise.race([
+      view.navigate(`${origin}/send`).then(
+        () => true,
+        () => false,
+      ),
+      Bun.sleep(START_TIMEOUT_MS).then(() => false),
+    ]);
+    if (started) return view;
+    view.close();
+    Bun.WebView.closeAll();
+    /** The kill is not immediate: a view opened at once gets the dying process. */
+    await Bun.sleep(500);
+  }
+  throw new Error(`${backend} did not start in ${START_ATTEMPTS} attempts`);
+}
+
 describe.each(BACKENDS)("visual HTML editor in %s", (backend) => {
   let view: Bun.WebView;
 
-  beforeAll(() => {
-    view = new Bun.WebView({ backend, width: 1280, height: 1000 });
-  });
+  beforeAll(
+    async () => {
+      view = await startBrowser(backend);
+    },
+    START_ATTEMPTS * START_TIMEOUT_MS + 5_000,
+  );
   afterAll(() => {
     view.close();
   });
