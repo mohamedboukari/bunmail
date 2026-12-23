@@ -551,7 +551,7 @@ On success the route logs `warn` `SSO identity auto-linked by verified email` (`
 
 ## Service helpers
 
-`password.service.ts`, `token.service.ts`, `owner-setup-policy.service.ts`, `session-policy.service.ts`, `invite-policy.service.ts`, `user-admin-policy.service.ts`, `password-reset-policy.service.ts`, `password-change-policy.service.ts`, `totp.service.ts`, `recovery-code.service.ts` and `two-factor-policy.service.ts` are pure: no I/O, no config. `owner.service.ts`, `session.service.ts`, `login.service.ts`, `invite.service.ts`, `user-admin.service.ts`, `password-reset.service.ts`, `password-change.service.ts`, `two-factor.service.ts` and `user-device.service.ts` touch the database, all through `withSanitizedErrors`; `record-ownership.service.ts` (#219) only runs inside their owner-locked transactions; `system-mail.service.ts` sends mail, for `invite-email.service.ts` and `new-device-alert.service.ts`. `device-policy.service.ts` is pure too, and so is `sso-link-policy.service.ts` (#224); `sso-link.service.ts`, `sso-sign-in.service.ts` and `sso-owner-rule.service.ts` touch the database through `withSanitizedErrors` like the others (the latter inside its callers' transactions); `sso-link-flow.service.ts` and `sso-sign-in-flow.service.ts` order the callback's checks and take their database work as replaceable dependencies.
+`password.service.ts`, `token.service.ts`, `owner-setup-policy.service.ts`, `session-policy.service.ts`, `invite-policy.service.ts`, `user-admin-policy.service.ts`, `password-reset-policy.service.ts`, `password-change-policy.service.ts`, `totp.service.ts`, `recovery-code.service.ts` and `two-factor-policy.service.ts` are pure: no I/O, no config. `owner.service.ts`, `session.service.ts`, `login.service.ts`, `invite.service.ts`, `user-admin.service.ts`, `password-reset.service.ts`, `password-change.service.ts`, `profile.service.ts`, `two-factor.service.ts` and `user-device.service.ts` touch the database, all through `withSanitizedErrors`; `record-ownership.service.ts` (#219) only runs inside their owner-locked transactions; `system-mail.service.ts` sends mail, for `invite-email.service.ts` and `new-device-alert.service.ts`. `device-policy.service.ts` is pure too, and so is `sso-link-policy.service.ts` (#224); `sso-link.service.ts`, `sso-sign-in.service.ts` and `sso-owner-rule.service.ts` touch the database through `withSanitizedErrors` like the others (the latter inside its callers' transactions); `sso-link-flow.service.ts` and `sso-sign-in-flow.service.ts` order the callback's checks and take their database work as replaceable dependencies.
 
 Since #387, `session.service.ts`, `two-factor.service.ts`, `passkey.service.ts`, `invite.service.ts` and `user-admin.service.ts` are entry modules: each keeps part of its code and re-exports the rest from `<service>-<concern>.service.ts` files beside it (listed under each service below). Importers keep using the entry.
 
@@ -641,6 +641,11 @@ Never logs a token, its hash, the link or a password.
 ### password-change-policy.service.ts
 
 - `passwordChangeProblem(current, password, confirm): string | null` (#279): the form message (current password required, the setup policy, different from the current one), never echoing the input.
+
+### profile.service.ts
+
+- `getOwnName(userId): Promise<string | null>` (#546).
+- `saveOwnName(userId, input, client): Promise<"saved" | "removed" | "unchanged" | "invalid_name">` (#546): trims, applies `inviteNameProblem`, a blank name is stored as `null`. The row and the `user.name.changed` event (never the name) commit together; saving the same name records nothing.
 
 ### password-change.service.ts
 

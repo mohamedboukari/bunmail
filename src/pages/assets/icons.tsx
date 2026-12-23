@@ -311,6 +311,23 @@ export function LockIcon() {
   );
 }
 
+/** A person in a circle: the Profile link (#546) */
+export function ProfileIcon() {
+  return (
+    <svg
+      class="w-5 h-5"
+      fill="none"
+      stroke="currentColor"
+      viewBox="0 0 24 24"
+      stroke-width="1.5"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="10" r="3" />
+      <path stroke-linecap="round" d="M6.2 18.8a6.75 6.75 0 0 1 11.6 0" />
+    </svg>
+  );
+}
+
 /** Laptop and phone: the Active sessions link (#281) */
 export function DevicesIcon() {
   return (

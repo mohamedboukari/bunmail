@@ -1,3 +1,4 @@
+import { INVITE_NAME_MAX_LENGTH } from "../../modules/users/services/invite-policy.service.ts";
 import { PASSKEY_NAME_MAX_LENGTH } from "../../modules/users/services/passkey-policy.service.ts";
 import { queuedWithWarningsText, scheduledWithWarningsText } from "../send-warnings.ts";
 import { PASSKEYS_OFF } from "./passkeys.ts";
@@ -396,6 +397,14 @@ export const FLASH_MESSAGES = {
   recovery_codes_failed: failure(
     "Failed to create new recovery codes: nothing was changed.",
   ),
+
+  /* ─── Account: profile ─── */
+  profile_name_saved: success("Name saved."),
+  profile_name_removed: success("Name removed. Your email address is shown instead."),
+  profile_name_invalid: failure(
+    `The name must be at most ${INVITE_NAME_MAX_LENGTH} characters long, with no control or invisible characters.`,
+  ),
+  profile_name_failed: failure("Failed to save the name: nothing was changed."),
 
   /* ─── Account: passkeys ─── */
   passkeys_off: failure(PASSKEYS_OFF),

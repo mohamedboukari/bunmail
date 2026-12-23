@@ -436,6 +436,7 @@ bunmail/
 │   │   │   │                               password-check.service.ts (throttled re-check of your own password: transfer, new owners, #533),
 │   │   │   │                               password-reset.service.ts (mint / look up / complete reset links, owner lock, #277),
 │   │   │   │                               password-reset-policy.service.ts (pure: one-hour TTL, URL, #277),
+│   │   │   │                               profile.service.ts (own display name, #546),
 │   │   │   │                               password-change.service.ts (verify, then replace + sign out everywhere, owner lock, #279),
 │   │   │   │                               password-change-policy.service.ts (pure: change form rules, #279),
 │   │   │   │                               record-ownership.service.ts (owner backfill, transfer moves, disabling or downgrading a user's keys, #219),
@@ -501,6 +502,7 @@ bunmail/
 │       │   ├── audit-log.tsx             ← Audit log: security-relevant actions, filters (#221)
 │       │   ├── reset.tsx                 ← Password reset form + invalid-link page (standalone, #277)
 │       │   ├── account-password.tsx      ← Change password form for the signed-in user (#279)
+│       │   ├── account-profile.tsx       ← Profile: own display name (#546)
 │       │   ├── account-sessions.tsx      ← Active sessions of the signed-in user (#281)
 │       │   ├── account-two-factor.tsx    ← Two-factor page: QR code enrolment, recovery codes, disable (#220)
 │       │   ├── account-passkeys.tsx      ← Passkeys page: list, add, rename, remove (#223)
@@ -535,6 +537,7 @@ bunmail/
 │       │   ├── dmarc-reports.tsx         ← DMARC reports list + domain filter (#41)
 │       │   └── dmarc-report-detail.tsx   ← DMARC report detail (per-source-IP, #41)
 │       └── components/
+│           ├── account-name.tsx          ← A name on Members and Users, linked to Profile on your own row (#546)
 │           ├── stats-card.tsx            ← Stat card (label, value, accent)
 │           ├── status-badge.tsx          ← Status + verification badges
 │           ├── schedule-field.tsx        ← Date and time field in the viewer's time zone (#539)
@@ -1296,6 +1299,8 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 | GET    | /dashboard                         | Stats overview          | Member |
 | GET    | /dashboard/account/password        | Change password form (any role, #279) | Member |
 | POST   | /dashboard/account/password        | Change own password: throttled current-password check, sign out every other session, new session here (#279) | Member |
+| GET    | /dashboard/account/profile         | Own display name (#546) | Member |
+| POST   | /dashboard/account/profile         | Change or remove own display name (#546) | Member |
 | GET    | /dashboard/account/sessions        | Own live sessions: device, IP, approximate location, signed in, last active, this device marked (#281) | Member |
 | POST   | /dashboard/account/sessions/:id/revoke | Sign out one own session (another user's id: 404, nothing changes); the current one signs this browser out (#281) | Member |
 | POST   | /dashboard/account/sessions/revoke-others | Sign out every own session except the current one (#281) | Member |
