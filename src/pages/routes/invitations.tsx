@@ -63,8 +63,8 @@ export function InvitationsPage({
             {revealedLink}
           </code>
           <p class="text-xs mt-2">
-            Anyone with this link can create the account, so share it privately. Lost it?
-            Use Resend below for a new one.
+            Anyone with this link can join under the invited address, so share it
+            privately. Lost it? Use Resend below for a new one.
           </p>
         </div>
       )}
@@ -97,9 +97,10 @@ export function InvitationsPage({
           </button>
         </form>
         <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
-          Members can read the dashboard and send email; admins can also manage keys,
-          domains, webhooks and invitations. Inviting an address again replaces its
-          pending invitation.
+          They join this workspace, with a new account or the one they have. Members can
+          read the dashboard and send email; admins can also manage keys, domains,
+          webhooks and invitations. Inviting an address again replaces its pending
+          invitation.
         </p>
       </div>
 

@@ -36,11 +36,14 @@ describe("buildInviteEmail", () => {
     const mail = buildInviteEmail({
       url: URL_,
       inviter: "Ann",
+      workspaceName: "Acme",
       role: "admin",
       expiresAt: EXPIRES,
     });
     expect(mail.subject).toBe("You're invited to BunMail");
-    expect(mail.text).toContain("Ann invited you to join BunMail as an admin.");
+    expect(mail.text).toContain(
+      "Ann invited you to join the Acme workspace on BunMail as an admin.",
+    );
     expect(mail.text).toContain(URL_);
     expect(mail.text).toContain(EXPIRES.toUTCString());
     expect(mail.html).toContain(`href="${URL_}"`);
@@ -52,21 +55,38 @@ describe("buildInviteEmail", () => {
     const mail = buildInviteEmail({
       url: URL_,
       inviter: hostile,
+      workspaceName: "Acme",
       role: "member",
       expiresAt: EXPIRES,
     });
     expect(mail.html).not.toContain("<img");
     expect(mail.html).toContain("&lt;img src=x onerror=alert(1)&gt;&quot;Eve&quot;");
     expect(mail.text.split("\n")[0]).toBe(
-      `<img src=x onerror=alert(1)>"Eve" Bcc: x@example.com invited you to join BunMail as a member.`,
+      `<img src=x onerror=alert(1)>"Eve" Bcc: x@example.com invited you to join the Acme workspace on BunMail as a member.`,
     );
     expect(mail.subject).not.toContain("Eve");
+  });
+
+  test("a hostile workspace name is escaped in HTML and flattened in text (#533)", () => {
+    const mail = buildInviteEmail({
+      url: URL_,
+      inviter: "Ann",
+      workspaceName: `<b>Acme</b>\r\nBcc: x@example.com`,
+      role: "member",
+      expiresAt: EXPIRES,
+    });
+    expect(mail.html).toContain("&lt;b&gt;Acme&lt;/b&gt;");
+    expect(mail.html).not.toContain("<b>Acme");
+    expect(mail.text.split("\n")[0]).toBe(
+      "Ann invited you to join the <b>Acme</b> Bcc: x@example.com workspace on BunMail as a member.",
+    );
   });
 
   test("exactly one link in each part, even when the inviter is an email address", () => {
     const mail = buildInviteEmail({
       url: URL_,
       inviter: "ann@example.com",
+      workspaceName: "Acme",
       role: "member",
       expiresAt: EXPIRES,
     });
@@ -81,6 +101,7 @@ describe("buildInviteEmail", () => {
     const mail = buildInviteEmail({
       url: `https://mail.example.com/x"><script>`,
       inviter: "Ann",
+      workspaceName: "Acme",
       role: "member",
       expiresAt: EXPIRES,
     });
@@ -138,6 +159,7 @@ const INPUT: SendInviteEmailInput = {
   to: "new@example.org",
   url: URL_,
   inviter: "Ann",
+  workspaceName: "Acme",
   role: "member",
   expiresAt: EXPIRES,
 };

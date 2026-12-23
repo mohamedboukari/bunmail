@@ -48,12 +48,13 @@ const app = new Elysia().use(pagesPlugin);
 
 const PASSWORD = "correct horse battery staple";
 const INVITEE = "new@example.org";
+const WS = "ws_default";
 
 /** Accounts of each role, re-seeded before every test. */
 const actors: Record<UserRole, InviteActor> = {
-  owner: { id: "", role: "owner" },
-  admin: { id: "", role: "admin" },
-  member: { id: "", role: "member" },
+  owner: { id: "", role: "owner", workspaceId: WS },
+  admin: { id: "", role: "admin", workspaceId: WS },
+  member: { id: "", role: "member", workspaceId: WS },
 };
 /** A live session token per role. */
 const tokens: Record<UserRole, string> = { owner: "", admin: "", member: "" };
@@ -76,7 +77,7 @@ beforeEach(async () => {
   await truncateAll();
   for (const role of ["owner", "admin", "member"] as const) {
     const { id } = await seed.user({ email: `${role}@example.com`, role });
-    actors[role] = { id, role };
+    actors[role] = { id, role, workspaceId: WS };
     tokens[role] = (await seed.session({ userId: id })).token;
   }
 });
@@ -255,12 +256,12 @@ describe("role rules (service)", () => {
     expect(await tokenRows()).toBe(0);
   });
 
-  test("an address that already has an account is refused, in any case", async () => {
+  test("the address of a member of the workspace is refused, in any case", async () => {
     expect(
       await createInvitation(actors.owner, " Member@EXAMPLE.com ", "member"),
     ).toEqual({
       ok: false,
-      reason: "account_exists",
+      reason: "already_member",
     });
     expect(await tokenRows()).toBe(0);
   });
@@ -428,7 +429,7 @@ describe("acceptance", () => {
     expect(await db.select().from(users).where(eq(users.email, INVITEE))).toHaveLength(1);
   }, 30_000);
 
-  test("an address that got an account meanwhile: refused cleanly, links revoked, no second account", async () => {
+  test("an address that has an account: no second one, and the invitation stays open for a sign-in (#533)", async () => {
     const { invitation } = issued(
       await createInvitation(actors.owner, INVITEE, "member"),
     );
@@ -438,7 +439,7 @@ describe("acceptance", () => {
       await acceptInvitation(invitation.token, { name: "X", password: PASSWORD }),
     ).toEqual({ ok: false, reason: "account_exists" });
     expect(await db.select().from(users).where(eq(users.email, INVITEE))).toHaveLength(1);
-    expect(await liveInvites(INVITEE)).toHaveLength(0);
+    expect(await findLiveInvitation(invitation.token)).not.toBeNull();
   });
 
   test("over HTTP: the account-exists case answers 409 and sets no cookie", async () => {
@@ -642,7 +643,7 @@ describe("revoke and resend", () => {
     expect(resend.status).toBe(302);
     expect(await findLiveInvitation(kept.invitation.token)).toBeNull();
 
-    const pending = await listPendingInvitations();
+    const pending = await listPendingInvitations(WS);
     expect(pending.map((p) => p.email)).toEqual(["kept@example.org"]);
     expect(pending[0]?.invitedBy).toBe("admin@example.com");
   });

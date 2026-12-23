@@ -45,6 +45,8 @@ export {
   type InviteTarget,
   type InviteAcceptance,
   type AcceptInvitationResult,
+  type JoiningAccount,
+  type JoinWorkspaceResult,
 } from "./invite.types.ts";
 export type {
   AccountMembership,

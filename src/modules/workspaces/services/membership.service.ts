@@ -36,6 +36,25 @@ export async function setMembership(
 }
 
 /**
+ * Makes `userId` a member of a workspace unless it is one already (#533):
+ * accepting an invitation must never change a role, least of all an
+ * owner's.
+ *
+ * @returns whether the membership is new.
+ */
+export async function addMembership(
+  tx: Tx,
+  membership: { workspaceId: string; userId: string; role: UserRole },
+): Promise<boolean> {
+  const rows = await tx
+    .insert(workspaceMembers)
+    .values(membership)
+    .onConflictDoNothing()
+    .returning({ userId: workspaceMembers.userId });
+  return rows.length > 0;
+}
+
+/**
  * Sets an account's role in the default workspace (#526): the instance
  * owner always owns it, so it changes with the owner setup and with a
  * transfer of the instance. Every other role change goes through the

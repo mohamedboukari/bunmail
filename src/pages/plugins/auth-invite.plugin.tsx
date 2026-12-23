@@ -50,7 +50,12 @@ export function authInvitePages(app: ReturnType<typeof authSetupPages>) {
             return <InviteInvalidPage />;
           }
           return (
-            <InviteAcceptPage token={token} email={target.email} role={target.role} />
+            <InviteAcceptPage
+              token={token}
+              workspaceName={target.workspaceName}
+              email={target.email}
+              role={target.role}
+            />
           );
         },
         {
@@ -113,6 +118,7 @@ export function authInvitePages(app: ReturnType<typeof authSetupPages>) {
             return (
               <InviteAcceptPage
                 token={body.token}
+                workspaceName={target.workspaceName}
                 email={target.email}
                 role={target.role}
                 name={name}
@@ -137,7 +143,7 @@ export function authInvitePages(app: ReturnType<typeof authSetupPages>) {
                 },
               );
               set.status = 409;
-              return <InviteAccountExistsPage />;
+              return <InviteAccountExistsPage token={body.token} />;
             }
             set.status = 400;
             return <InviteInvalidPage />;

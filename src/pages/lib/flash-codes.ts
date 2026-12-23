@@ -310,7 +310,7 @@ export const FLASH_MESSAGES = {
   /* ─── Invitations (#217) ─── */
   invite_invalid_email: failure("Enter one valid email address."),
   invite_role_not_allowed: failure("Your role cannot grant or manage that role."),
-  invite_account_exists: failure("An account already exists for that address."),
+  invite_already_member: failure("That person is already a member of this workspace."),
   invite_pending_higher_role: failure(
     "A pending invitation from a higher role exists for this address. Only the owner can replace it.",
   ),

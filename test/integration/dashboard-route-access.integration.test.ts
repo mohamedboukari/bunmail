@@ -8,7 +8,7 @@
  *
  * - statically: a public route never runs the session guard; every other
  *   route runs it and carries exactly the role guard its level names
- *   (`memberGuard`, `adminGuard`, `invitationsGuard`, `instanceGuard`, `ownerGuard`), so a
+ *   (`memberGuard`, `adminGuard`, `instanceGuard`, `ownerGuard`), so a
  *   forgotten wrapper fails even where the behaviour would not show it;
  * - over HTTP, for every protected route: no cookie → 302 to the login
  *   page; a member, an admin and the owner → 403 when their role is too
@@ -41,7 +41,6 @@ import { withRequestContext } from "../../src/middleware/request-context.ts";
 import { getLogContext } from "../../src/utils/log-context.ts";
 import {
   instanceGuard,
-  invitationsGuard,
   adminGuard,
   memberGuard,
   ownerGuard,
@@ -61,10 +60,9 @@ import {
 const app = new Elysia().use(pagesPlugin);
 
 /**
- * `invitations`: an admin, in the default workspace only (#532).
  * `instance`: the instance owner, whatever its role in the workspace (#533).
  */
-type Access = "public" | "invitations" | "instance" | UserRole;
+type Access = "public" | "instance" | UserRole;
 
 interface RouteSpec {
   /** `public`: no session. Otherwise the lowest role that may open it. */
@@ -90,6 +88,10 @@ const ROUTES: Record<string, RouteSpec> = {
   "POST /dashboard/setup": { access: "public" },
   "GET /dashboard/invite": { access: "public" },
   "POST /dashboard/invite": { access: "public" },
+  /** They look the session up themselves (workspace-invitations integration test). */
+  "POST /dashboard/invite/sign-in": { access: "public" },
+  "GET /dashboard/invite/accept": { access: "public" },
+  "POST /dashboard/invite/accept": { access: "public" },
   "GET /dashboard/reset": { access: "public" },
   "POST /dashboard/reset": { access: "public" },
   /** The second login step (#220): authorized by a `pending` session, checked in the handler. */
@@ -194,13 +196,13 @@ const ROUTES: Record<string, RouteSpec> = {
   },
   "POST /dashboard/api-keys/:id/revoke": { access: "member" },
 
-  "GET /dashboard/invitations": { access: "invitations" },
+  "GET /dashboard/invitations": { access: "admin" },
   "POST /dashboard/invitations": {
-    access: "invitations",
+    access: "admin",
     body: (caller) => ({ email: `${caller}.invitee@example.com`, role: "member" }),
   },
-  "POST /dashboard/invitations/:id/revoke": { access: "invitations" },
-  "POST /dashboard/invitations/:id/resend": { access: "invitations" },
+  "POST /dashboard/invitations/:id/revoke": { access: "admin" },
+  "POST /dashboard/invitations/:id/resend": { access: "admin" },
 
   /** Which members an admin or owner may act on is in the service (workspace-members integration test). */
   "GET /dashboard/members": { access: "admin" },
@@ -313,14 +315,13 @@ const ROUTES: Record<string, RouteSpec> = {
   "GET /dashboard/webhooks/export.csv": { access: "admin" },
   "GET /dashboard/members/export.csv": { access: "admin" },
   "GET /dashboard/users/export.csv": { access: "instance" },
-  "GET /dashboard/invitations/export.csv": { access: "invitations" },
+  "GET /dashboard/invitations/export.csv": { access: "admin" },
 };
 
 /** The role guard each access level must carry. */
 const GUARD_FOR: Record<Exclude<Access, "public">, unknown> = {
   member: memberGuard,
   admin: adminGuard,
-  invitations: invitationsGuard,
   instance: instanceGuard,
   owner: ownerGuard,
 };
@@ -332,7 +333,6 @@ const RANK: Record<Access, number> = {
   public: 0,
   member: 1,
   admin: 2,
-  invitations: 2,
   instance: 3,
   owner: 3,
 };
@@ -507,8 +507,7 @@ describe("Roles per workspace (#532) over the route table", () => {
           const allowed =
             RANK[role] >= RANK[spec.access] &&
             /** Owning a workspace is not owning the instance (#533). */
-            spec.access !== "instance" &&
-            (spec.access !== "invitations" || workspaceId === "ws_default");
+            spec.access !== "instance";
           if (status >= 500 || (status === 403) === allowed) {
             wrong.push(`${key}: ${status}`);
           }

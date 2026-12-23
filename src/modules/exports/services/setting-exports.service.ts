@@ -399,8 +399,8 @@ const INVITATION_COLUMNS: readonly ExportColumn<InvitationExportRow>[] = [
   { header: "expires_at", value: (r) => r.expiresAt },
 ];
 
-/** The pending invitations, like the Invitations page (open and not expired), newest first. */
-export function invitationsExport(): ExportSource {
+/** The pending invitations of one workspace, like the Invitations page (open and not expired), newest first. */
+export function invitationsExport(workspaceId: string): ExportSource {
   return defineExportSource({
     table: "invitations",
     order: { at: userTokens.createdAt, id: userTokens.id, direction: "desc" },
@@ -419,7 +419,7 @@ export function invitationsExport(): ExportSource {
         })
         .from(userTokens)
         .leftJoin(users, eq(users.id, userTokens.invitedBy))
-        .where(and(liveInvite(), page.after))
+        .where(and(liveInvite(), eq(userTokens.workspaceId, workspaceId), page.after))
         .orderBy(...page.orderBy)
         .limit(page.limit),
   });

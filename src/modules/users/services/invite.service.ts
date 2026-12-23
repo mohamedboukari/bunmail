@@ -57,7 +57,11 @@ import { findPendingById, logRefusal } from "./invite-issue.service.ts";
  */
 export { revokeInvitesIssuedBy } from "./invite-store.service.ts";
 export { createInvitation, resendInvitation } from "./invite-issue.service.ts";
-export { findLiveInvitation, acceptInvitation } from "./invite-accept.service.ts";
+export {
+  findLiveInvitation,
+  acceptInvitation,
+  joinWorkspace,
+} from "./invite-accept.service.ts";
 
 /**
  * Revokes a pending invitation (#217). The actor must be allowed to grant
@@ -69,7 +73,9 @@ export async function revokeInvitation(
   id: string,
   client: SessionClient = NO_CLIENT,
 ): Promise<{ ok: true } | { ok: false; reason: InviteRefusal }> {
-  const pending = await withSanitizedErrors(() => findPendingById(db, id));
+  const pending = await withSanitizedErrors(() =>
+    findPendingById(db, id, actor.workspaceId),
+  );
   if (!pending) {
     logRefusal("revoke", actor, "not_found", { invitationId: id });
     return { ok: false, reason: "not_found" };
@@ -87,12 +93,19 @@ export async function revokeInvitation(
       const revoked = await tx
         .update(userTokens)
         .set({ revokedAt: sql`now()` })
-        .where(and(openInvite(), eq(userTokens.id, id)))
+        .where(
+          and(
+            openInvite(),
+            eq(userTokens.id, id),
+            eq(userTokens.workspaceId, actor.workspaceId),
+          ),
+        )
         .returning({ id: userTokens.id });
       /** Recorded with the revocation (#221): both commit, or neither. */
       if (revoked.length > 0) {
         await recordAuditEvent(
           {
+            workspaceId: actor.workspaceId,
             action: "user.invitation.revoked",
             actor: { type: "user", id: actor.id },
             ...client,
@@ -111,6 +124,7 @@ export async function revokeInvitation(
   }
   logger.info("Invitation revoked", {
     invitationId: id,
+    workspaceId: actor.workspaceId,
     revokedBy: actor.id,
     role: pending.role,
     email: redactEmail(pending.email),
@@ -119,10 +133,13 @@ export async function revokeInvitation(
 }
 
 /**
- * Pending invitations (open and unexpired), newest first, with the name
- * (or email) of whoever sent each one. For the Invitations page.
+ * Pending invitations into `workspaceId` (open and unexpired), newest
+ * first, with the name (or email) of whoever sent each one. For the
+ * Invitations page.
  */
-export async function listPendingInvitations(): Promise<PendingInvitation[]> {
+export async function listPendingInvitations(
+  workspaceId: string,
+): Promise<PendingInvitation[]> {
   const rows = await withSanitizedErrors(() =>
     db
       .select({
@@ -136,7 +153,7 @@ export async function listPendingInvitations(): Promise<PendingInvitation[]> {
       })
       .from(userTokens)
       .leftJoin(users, eq(users.id, userTokens.invitedBy))
-      .where(liveInvite())
+      .where(and(liveInvite(), eq(userTokens.workspaceId, workspaceId)))
       .orderBy(desc(userTokens.createdAt))
       .limit(PENDING_LIST_LIMIT),
   );

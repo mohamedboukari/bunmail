@@ -20,8 +20,10 @@ export function isInviteRole(value: string): value is InviteRole {
 export interface InviteActor {
   /** `users.id` of the actor; stored as `invited_by` on a new invitation. */
   id: string;
-  /** The actor's role, read with the session on every request. */
+  /** The actor's role in that workspace, read with the session on every request. */
   role: UserRole;
+  /** The workspace the actor works in: it invites into this one only (#533). */
+  workspaceId: string;
 }
 
 /**
@@ -29,7 +31,10 @@ export interface InviteActor {
  *
  * - `invalid_email`: the address is not one bare, well-formed address.
  * - `role_not_allowed`: the actor's role cannot grant (or manage) that role.
- * - `account_exists`: an account already holds the address.
+ * - `already_member`: the address belongs to a member of this workspace,
+ *   which the inviter sees on the Members page anyway. An account elsewhere
+ *   in the instance is never mentioned (#533): the answer is the same as for
+ *   an unknown address.
  * - `pending_higher_role`: a live invitation for the address grants a role
  *   the actor cannot grant, so the actor may not replace (or downgrade) it.
  * - `not_found`: no pending invitation has that id.
@@ -37,7 +42,7 @@ export interface InviteActor {
 export type InviteRefusal =
   | "invalid_email"
   | "role_not_allowed"
-  | "account_exists"
+  | "already_member"
   | "pending_higher_role"
   | "not_found";
 
@@ -114,8 +119,10 @@ export interface InviteTarget {
   invitationId: string;
   /** The invited address (lower-cased), shown on the form. */
   email: string;
-  /** Role the new account will get. */
+  /** Role the account will get. */
   role: InviteRole;
+  /** Name of the workspace it invites into (#533). */
+  workspaceName: string;
 }
 
 /** The new account's details from the accept form (#217). */
@@ -129,7 +136,8 @@ export interface InviteAcceptance {
 /**
  * Result of accepting an invitation (#217). `invalid` covers every dead
  * token (unknown, expired, used, revoked); `account_exists` means an
- * account took the address after the invitation was sent.
+ * account holds the address: the invitation stays open, to accept by
+ * signing in (#533).
  */
 export type AcceptInvitationResult =
   | {
@@ -147,3 +155,26 @@ export type AcceptInvitationResult =
       sessionToken: string;
     }
   | { ok: false; reason: "invalid" | "account_exists" };
+
+/** The signed-in account and session accepting an invitation (#533). */
+export interface JoiningAccount {
+  /** `users.id`. */
+  userId: string;
+  /** `sessions.id`: it works in the joined workspace from its next request. */
+  sessionId: string;
+}
+
+/**
+ * Result of joining a workspace with an existing account (#533).
+ * `wrong_account`: the invitation is for another address.
+ * `already_member`: it was one; the invitation is spent and its role kept.
+ */
+export type JoinWorkspaceResult =
+  | {
+      ok: true;
+      invitationId: string;
+      workspaceId: string;
+      role: InviteRole;
+      invitedBy: string | null;
+    }
+  | { ok: false; reason: "invalid" | "wrong_account" | "already_member" };

@@ -17,7 +17,7 @@ import {
 import * as twoFactorService from "../../modules/users/services/two-factor.service.ts";
 import { relyingPartyFrom } from "../../modules/users/services/passkey-policy.service.ts";
 import { LoginTwoFactorPage } from "../routes/login-two-factor.tsx";
-import { readDeviceCookie, readSessionCookie } from "../session.ts";
+import { readDeviceCookie, readInviteCookie, readSessionCookie } from "../session.ts";
 import {
   clearSession,
   issueDeviceCookie,
@@ -96,6 +96,21 @@ export const UNKNOWN_ACCOUNT: AuditActor = { type: "user", id: null, label: null
 /** A dashboard user, by id: the audit log reads the email from the row. */
 export function userActor(userId: string): AuditActor {
   return { type: "user", id: userId };
+}
+
+/** Where an existing account confirms an invitation (#533). */
+export const INVITE_CONFIRM_PAGE = "/dashboard/invite/accept";
+
+/**
+ * Where a completed sign-in goes: the dashboard, or the invitation the
+ * browser was accepting when it was sent to sign in (#533). That page
+ * checks the token and the account, and joins nothing by itself.
+ */
+export function signInLanding(request: Request): string {
+  const invite = readInviteCookie(request.headers.get("cookie"));
+  return invite !== undefined && isWellFormedToken(invite)
+    ? INVITE_CONFIRM_PAGE
+    : "/dashboard";
 }
 
 /**

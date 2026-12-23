@@ -72,6 +72,8 @@ describe("Dashboard E2E: invitations", () => {
       expect(html).toContain('action="/dashboard/invite"');
       expect(html).toContain(`name="token" value="${INVITE_TOKEN}"`);
       expect(html).toContain("new@example.com");
+      expect(html).toContain("Acme");
+      expect(html).toContain('action="/dashboard/invite/sign-in"');
       expect(html).toContain('name="name"');
       expect(html).toContain('<meta name="referrer" content="strict-origin"');
     });
@@ -158,7 +160,7 @@ describe("Dashboard E2E: invitations", () => {
       expect(JSON.stringify(accepted)).not.toContain(INVITE_TOKEN);
     });
 
-    test("POST when the address got an account meanwhile: 409, no cookie", async () => {
+    test("POST for an address with an account: 409, no cookie, and the way to sign in (#533)", async () => {
       const response = await postInvite({
         token: TAKEN_INVITE_TOKEN,
         name: "Ann",
@@ -167,7 +169,9 @@ describe("Dashboard E2E: invitations", () => {
       });
       expect(response.status).toBe(409);
       expect(cookieValue(response)).toBeNull();
-      expect(await response.text()).toContain("An account already exists");
+      const html = await response.text();
+      expect(html).toContain("An account already exists");
+      expect(html).toContain('action="/dashboard/invite/sign-in"');
     });
 
     test("the Invitations page escapes stored values; a member gets 403", async () => {

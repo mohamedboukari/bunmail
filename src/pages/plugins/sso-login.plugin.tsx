@@ -38,6 +38,7 @@ import type { PublicDashboard } from "../lib/session-guard.ts";
 import {
   UNKNOWN_ACCOUNT,
   completeSignIn,
+  signInLanding,
   replacePresentedSession,
   requestIp,
   setAuthPageHeaders,
@@ -181,7 +182,7 @@ async function finishSignIn(
     ip,
     ssoProvider: provider.label,
   });
-  return redirect(set, "/dashboard");
+  return redirect(set, signInLanding(request));
 }
 
 /**

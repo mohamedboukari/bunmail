@@ -135,6 +135,8 @@ function call(
   opts: {
     token?: string;
     flow?: string;
+    /** The `bm_invite` cookie (#533). */
+    invite?: string;
     body?: Record<string, string>;
     origin?: string;
     /** `Sec-Fetch-Dest` as a browser sends it (none by default). */
@@ -146,6 +148,7 @@ function call(
   const cookies: string[] = [];
   if (opts.token) cookies.push(`bm_session=${opts.token}`);
   if (opts.flow) cookies.push(`bm_sso=${opts.flow}`);
+  if (opts.invite) cookies.push(`bm_invite=${opts.invite}`);
   if (cookies.length > 0) headers["cookie"] = cookies.join("; ");
   const url = `${ORIGIN}${path}`;
   if (method === "GET") return app.handle(new Request(url, { headers }));
@@ -194,6 +197,7 @@ function callback(
   opts: {
     token?: string;
     flow?: string;
+    invite?: string;
     dest?: string;
     mutate?: (p: URLSearchParams) => void;
   } = {},
@@ -204,7 +208,7 @@ function callback(
 }
 
 /** A full sign-in: start, provider, callback. */
-async function signIn(opts: { token?: string } = {}): Promise<Response> {
+async function signIn(opts: { token?: string; invite?: string } = {}): Promise<Response> {
   const started = await startSignIn();
   expect(started.response.status).toBe(200);
   return callback(started.location, { ...opts, flow: started.flow });
@@ -353,6 +357,12 @@ describe("the login page and the start (#224)", () => {
 /* ─── The round trip ─── */
 
 describe("signing in (#224)", () => {
+  test("goes back to the invitation it was opened for (#533)", async () => {
+    await insertLink(ids.member);
+    const response = await signIn({ invite: "I".repeat(43) });
+    expect(response.headers.get("location")).toBe("/dashboard/invite/accept");
+  });
+
   test("no second factor: a password-level oauth session bound to the link, audited, the new-device check run", async () => {
     const linkId = await insertLink(ids.member);
     const response = await signIn();

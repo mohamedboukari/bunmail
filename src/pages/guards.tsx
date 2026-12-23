@@ -1,6 +1,5 @@
 import type { Context } from "elysia";
 import { logger } from "../utils/logger.ts";
-import { DEFAULT_WORKSPACE_ID } from "../modules/workspaces/types/workspace.types.ts";
 import { ForbiddenPage } from "./routes/forbidden.tsx";
 import type {
   ActiveSession,
@@ -22,7 +21,7 @@ import type {
  * ```
  *
  * Every dashboard route registered after the session guard carries one of
- * `ownerGuard`, `adminGuard`, `invitationsGuard`, `instanceGuard` or `memberGuard`, and is
+ * `ownerGuard`, `adminGuard`, `instanceGuard` or `memberGuard`, and is
  * listed in the route table of `test/integration/dashboard-route-access.integration.test.ts`,
  * which fails on any route missing from it.
  *
@@ -168,30 +167,6 @@ export const instanceGuard: RouteGuard = ({ auth, request, path, set }) => {
   });
   set.status = 403;
   return <ForbiddenPage message="This page is for the owner of this BunMail instance." />;
-};
-
-/**
- * Admins, in the default workspace only (#532): the Invitations page
- * invites into that workspace until invitations belong to the inviter's
- * own (#533, part 2). Without it, an admin of another workspace would see
- * and send invitations for this one.
- */
-export const invitationsGuard: RouteGuard = (ctx) => {
-  const denied = adminGuard(ctx);
-  if (denied !== undefined) return denied;
-  const { auth, request, path, set } = ctx;
-  if (auth.workspaceId === DEFAULT_WORKSPACE_ID) return undefined;
-  logger.warn(
-    "Dashboard access denied: invitations are managed in the default workspace",
-    {
-      userId: auth.user.id,
-      workspaceId: auth.workspaceId,
-      method: request.method,
-      path,
-    },
-  );
-  set.status = 403;
-  return <ForbiddenPage message="Invitations are managed from the default workspace." />;
 };
 
 /**

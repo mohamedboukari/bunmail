@@ -390,6 +390,7 @@ export const INVITE_TARGET: InviteTarget = {
   invitationId: "utk_invite",
   email: "new@example.com",
   role: "admin",
+  workspaceName: "Acme",
 };
 /** The raw accept link the fake create returns; must never reach a URL. */
 export const INVITE_URL = `http://localhost:3000/dashboard/invite?token=${INVITE_TOKEN}`;
@@ -1001,6 +1002,7 @@ export function registerDashboardMocks(): void {
   void mock.module("../../src/modules/users/services/invite.service.ts", () => ({
     findLiveInvitation,
     acceptInvitation,
+    joinWorkspace: mock(() => Promise.resolve({ ok: false, reason: "invalid" })),
     createInvitation,
     resendInvitation: mock(
       (_actor: InviteActor, _id: string): Promise<IssueInvitationResult> =>
@@ -1038,6 +1040,7 @@ export function registerDashboardMocks(): void {
   );
   /** Every export: mock.module leaks across files. The SQL ones are integration-tested (#532). */
   void mock.module("../../src/modules/workspaces/services/membership.service.ts", () => ({
+    addMembership: mock(() => Promise.resolve(true)),
     setMembership: mock(() => Promise.resolve()),
     setDefaultWorkspaceRole: mock(() => Promise.resolve()),
     currentWorkspaceOf: mock(() => sql`null`),

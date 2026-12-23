@@ -531,7 +531,7 @@ const CASES: Case[] = [
     name: "invitation resent",
     run: async () => {
       const issued = await createInvitation(
-        { id: ids.admin, role: "admin" },
+        { id: ids.admin, role: "admin", workspaceId: "ws_default" },
         "new@example.org",
         "member",
       );
@@ -553,7 +553,7 @@ const CASES: Case[] = [
     name: "invitation revoked",
     run: async () => {
       const issued = await createInvitation(
-        { id: ids.admin, role: "admin" },
+        { id: ids.admin, role: "admin", workspaceId: "ws_default" },
         "new@example.org",
         "member",
       );
@@ -574,7 +574,7 @@ const CASES: Case[] = [
     name: "invitation accepted",
     run: async () => {
       const issued = await createInvitation(
-        { id: ids.admin, role: "admin" },
+        { id: ids.admin, role: "admin", workspaceId: "ws_default" },
         "new@example.org",
         "member",
       );
@@ -1380,7 +1380,7 @@ describe("no secrets in the log", () => {
       if (!reset.ok) throw new Error("not issued");
       secrets.push(tokenOf(reset.url));
       const invite = await createInvitation(
-        { id: ids.owner, role: "owner" },
+        { id: ids.owner, role: "owner", workspaceId: "ws_default" },
         "new@example.org",
         "admin",
       );

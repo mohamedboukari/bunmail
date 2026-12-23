@@ -127,10 +127,19 @@ afterEach(() => {
 function call(
   method: "GET" | "POST",
   path: string,
-  opts: { token?: string; body?: Record<string, string>; ip?: string } = {},
+  opts: {
+    token?: string;
+    /** The `bm_invite` cookie (#533). */
+    invite?: string;
+    body?: Record<string, string>;
+    ip?: string;
+  } = {},
 ): Promise<Response> {
   const headers: Record<string, string> = {};
-  if (opts.token) headers["cookie"] = `bm_session=${opts.token}`;
+  const cookies: string[] = [];
+  if (opts.token) cookies.push(`bm_session=${opts.token}`);
+  if (opts.invite) cookies.push(`bm_invite=${opts.invite}`);
+  if (cookies.length > 0) headers["cookie"] = cookies.join("; ");
   if (opts.ip) headers["x-forwarded-for"] = opts.ip;
   const url = `http://localhost${path}`;
   if (method === "GET") return app.handle(new Request(url, { headers }));
@@ -485,6 +494,17 @@ describe("login with two-factor", () => {
     } finally {
       check.mockRestore();
     }
+  });
+
+  test("the second step goes back to the invitation it was opened for (#533)", async () => {
+    const { key } = await seedTotp(ids.member);
+    const token = await pendingLogin(MEMBER);
+    const response = await call("POST", SECOND_STEP, {
+      token,
+      invite: "I".repeat(43),
+      body: { code: codeAt(key) },
+    });
+    expect(response.headers.get("location")).toBe("/dashboard/invite/accept");
   });
 
   test("an account without a second factor signs in as before", async () => {

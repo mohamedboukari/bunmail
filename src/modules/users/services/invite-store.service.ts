@@ -146,17 +146,44 @@ export async function emailHasAccount(tx: Tx, email: string): Promise<boolean> {
   return row !== undefined;
 }
 
+/** True when the account holding `email` is a member of `workspaceId` (#533). */
+export async function emailIsMember(
+  tx: Tx,
+  email: string,
+  workspaceId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(and(eq(users.email, email), eq(workspaceMembers.workspaceId, workspaceId)))
+    .limit(1);
+  return row !== undefined;
+}
+
 /**
- * Revokes every open invitation for `email`. Must run under the address
- * lock, which is what keeps "at most one live link per address" true.
+ * Revokes every open invitation for `email` into `workspaceId`; those of
+ * other workspaces are not this one's to touch (#533). Must run under the
+ * address lock, which is what keeps "at most one live link per address and
+ * workspace" true.
  *
  * @returns how many invitations were revoked.
  */
-export async function revokeOpenInvites(tx: Tx, email: string): Promise<number> {
+export async function revokeOpenInvites(
+  tx: Tx,
+  email: string,
+  workspaceId: string,
+): Promise<number> {
   const rows = await tx
     .update(userTokens)
     .set({ revokedAt: sql`now()` })
-    .where(and(openInvite(), eq(userTokens.email, email)))
+    .where(
+      and(
+        openInvite(),
+        eq(userTokens.email, email),
+        eq(userTokens.workspaceId, workspaceId),
+      ),
+    )
     .returning({ id: userTokens.id });
   return rows.length;
 }

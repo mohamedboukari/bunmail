@@ -3,7 +3,6 @@ import type { Context } from "elysia";
 import {
   adminGuard,
   instanceGuard,
-  invitationsGuard,
   memberGuard,
   ownerGuard,
   requireAssurance,
@@ -126,17 +125,6 @@ describe("instanceGuard (#533)", () => {
       method: "POST",
       path: "/dashboard/api-keys",
     });
-  });
-});
-
-describe("invitationsGuard (#532)", () => {
-  test("admins of the default workspace only", () => {
-    expect(invitationsGuard(ctx("admin"))).toBeUndefined();
-    expect(invitationsGuard(ctx("member"))).toBeDefined();
-    const elsewhere = ctx("owner");
-    elsewhere.auth.workspaceId = "ws_other";
-    expect(invitationsGuard(elsewhere)).toBeDefined();
-    expect(elsewhere.set.status).toBe(403);
   });
 });
 

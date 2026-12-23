@@ -17,8 +17,6 @@ interface MembersPageProps {
   workspaceId: string;
   /** The signed-in member: each row gets only the buttons it may use. */
   viewer: MemberParty;
-  /** Whether the Invitations page is open here (the default workspace only, for now). */
-  canInvite: boolean;
   /** Optional flash message (after an action). */
   flash?: { message: string; type: "success" | "error" };
 }
@@ -111,13 +109,7 @@ function MemberActions({
  * workspace, with which role, and the actions the viewer may take on each.
  * Every dynamic value is escaped.
  */
-export function MembersPage({
-  members,
-  workspaceId,
-  viewer,
-  canInvite,
-  flash,
-}: MembersPageProps) {
+export function MembersPage({ members, workspaceId, viewer, flash }: MembersPageProps) {
   const canLeave = memberActionRefusal("leave", workspaceId, viewer, viewer) === null;
   return (
     <BaseLayout title="Members" activeNav="members">
@@ -125,14 +117,12 @@ export function MembersPage({
         <h1 class="text-xl font-semibold">Members</h1>
         <div class="flex items-center gap-4">
           <ExportCsvLink path="/dashboard/members/export.csv" />
-          {canInvite && (
-            <a
-              href="/dashboard/invitations"
-              class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
-            >
-              Invitations
-            </a>
-          )}
+          <a
+            href="/dashboard/invitations"
+            class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
+          >
+            Invitations
+          </a>
         </div>
       </div>
 

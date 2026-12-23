@@ -13,6 +13,7 @@ import { ssoProviderLabelOf } from "../lib/sso.ts";
 import { twoFactorLoginLimiter } from "../lib/two-factor-limiter.ts";
 import {
   completeSignIn,
+  signInLanding,
   endLockedSecondStep,
   requestIp,
   secondStepPage,
@@ -203,7 +204,7 @@ export function passkeySecondStepPages(app: ReturnType<typeof passkeySignInPages
               /** An SSO first factor (#224) is named in the new-device alert. */
               ssoProvider: ssoProviderLabelOf(pending.ssoProvider),
             });
-            return redirect(set, "/dashboard");
+            return redirect(set, signInLanding(request));
           } catch (error: unknown) {
             logger.error("Two-factor passkey sign-in failed: session store error", {
               ip,
