@@ -368,6 +368,7 @@ describe("HomePage: bounce rate card (#250)", () => {
     sentCount: 0,
     failedCount: 0,
     queuedCount: 0,
+    scheduledCount: 0,
     bouncedCount: 0,
     sentLast24h: 0,
     failedLast24h: 0,

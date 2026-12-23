@@ -90,6 +90,12 @@ function tagClauses(filters: TagFilter[] | undefined) {
   );
 }
 
+/** The waiting scheduled emails alone (#539), all others, or no condition. */
+function scheduledClauses(scheduled: boolean | undefined): SQL[] {
+  if (scheduled === undefined) return [];
+  return [scheduled ? waitingScheduled() : sql`not ${waitingScheduled()}`];
+}
+
 /** Newest first; scheduled emails (#539) in the order they will be sent. */
 function listOrder(filters: ListEmailsFilters): SQL {
   return filters.scheduled ? asc(emails.scheduledAt) : desc(emails.createdAt);
@@ -148,7 +154,7 @@ export async function listEmails(
   const clauses = [eq(emails.apiKeyId, apiKeyId), isNull(emails.deletedAt)];
   if (filters.status) clauses.push(eq(emails.status, filters.status));
   if (filters.source) clauses.push(eq(emails.source, filters.source));
-  if (filters.scheduled) clauses.push(waitingScheduled());
+  clauses.push(...scheduledClauses(filters.scheduled));
   clauses.push(...tagClauses(filters.tags));
   const conditions = and(...clauses);
 
@@ -188,7 +194,7 @@ export function workspaceEmailsWhere(
   const clauses = [eq(emails.workspaceId, workspaceId), isNull(emails.deletedAt)];
   if (filters.status) clauses.push(eq(emails.status, filters.status));
   if (filters.source) clauses.push(eq(emails.source, filters.source));
-  if (filters.scheduled) clauses.push(waitingScheduled());
+  clauses.push(...scheduledClauses(filters.scheduled));
   if (filters.apiKeyId) clauses.push(eq(emails.apiKeyId, filters.apiKeyId));
   clauses.push(...tagClauses(filters.tags));
   return and(...clauses);

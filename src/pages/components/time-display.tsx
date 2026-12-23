@@ -26,6 +26,7 @@
  *
  *   <TimeDisplay value={email.createdAt} />                  // relative + absolute hover
  *   <TimeDisplay value={key.lastUsedAt} fallback="Never" />  // null-safe
+ *   <TimeDisplay value={email.scheduledAt} zone />           // absolute, with the time zone
  *
  * A Postgres `infinity` / `-infinity` timestamp (a hand-edited row) is not
  * an instant and shows the fallback too (#457, see `finiteDate`).
@@ -38,6 +39,8 @@ interface TimeDisplayProps {
   value: Date | null | undefined;
   /** Text to show when there is no instant to render. Defaults to `n/a`. */
   fallback?: string;
+  /** Always the absolute date and time with its zone (#539): for a time to act on. */
+  zone?: boolean;
   /** Optional Tailwind classes piped to the `<time>` element. */
   class?: string;
 }
@@ -45,6 +48,7 @@ interface TimeDisplayProps {
 export function TimeDisplay({
   value,
   fallback = "n/a",
+  zone = false,
   class: className,
 }: TimeDisplayProps) {
   const at = finiteDate(value);
@@ -53,7 +57,13 @@ export function TimeDisplay({
   /** Pre-hydration fallback: full UTC date + time, unambiguous. */
   const utcFallback = `${iso.slice(0, 16).replace("T", " ")} UTC`;
   return (
-    <time datetime={iso} data-bm-time="" title={iso} class={className} safe>
+    <time
+      datetime={iso}
+      data-bm-time={zone ? "zone" : ""}
+      title={iso}
+      class={className}
+      safe
+    >
       {utcFallback}
     </time>
   );

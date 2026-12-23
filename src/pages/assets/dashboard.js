@@ -26,7 +26,9 @@
  *   data-bulk / -all / -row     bulk selection: a select-all box, row boxes, an action bar
  *   data-bulk-bar / -count      (with the count) shown while any row is checked
  *   data-chip-input             email chip input (`email-chip-input.tsx`)
- *   time[data-bm-time]          timestamps shown in the viewer's locale (`time-display.tsx`)
+ *   time[data-bm-time]          timestamps shown in the viewer's locale (`time-display.tsx`);
+ *                               ="zone" shows the absolute time with its zone
+ *   data-schedule-field         a time in the viewer's zone (`schedule-field.tsx`, #539)
  *   iframe.html-preview-frame   email HTML preview (`html-preview.tsx`)
  *   iframe.live-html-preview-frame  template / Send form preview following a textarea
  *   data-passkey="create|get"   a passkey ceremony (`passkey-ceremony.tsx`, #223)
@@ -502,6 +504,7 @@
     markPasskeySupport();
     hydrateTimes();
     document.querySelectorAll("[data-chip-input]").forEach(initChipInput);
+    document.querySelectorAll("[data-schedule-field]").forEach(initSchedule);
     initHtmlPreviews();
     initLiveHtmlPreviews();
   });
@@ -744,6 +747,18 @@
       timeZoneName: "short",
     }).format(d);
   }
+  /** The absolute time with its zone, for a time to act on (#539). */
+  function fmtZoned(d) {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    }).format(d);
+  }
   function relative(d, now) {
     var diffMs = now.getTime() - d.getTime();
     /* Future dates: skip relative, show absolute. */
@@ -775,7 +790,8 @@
       var d = new Date(iso);
       if (isNaN(d.getTime())) return;
       try {
-        el.textContent = relative(d, now);
+        el.textContent =
+          el.getAttribute("data-bm-time") === "zone" ? fmtZoned(d) : relative(d, now);
         el.setAttribute("title", fmtTooltip(d));
       } catch {
         /* Locale failure: leave the server fallback. */
@@ -784,6 +800,77 @@
   }
   /* Re-runnable if a future page injects new <time data-bm-time> elements. */
   window.bmHydrateTimes = hydrateTimes;
+
+  /* ─── Schedule field (#539) ─── */
+
+  /*
+   * A `datetime-local` value carries no zone: `new Date` reads it in the
+   * viewer's, and its instant goes in the hidden `scheduledAt`. The line
+   * below spells out the time with its zone, so a wrong zone, or an hour
+   * that daylight saving skips, is seen before submitting. A time in the
+   * past or too far ahead blocks the submit; the server checks it again.
+   */
+  function localInputValue(d) {
+    function two(n) {
+      return String(n).padStart(2, "0");
+    }
+    return (
+      [
+        String(d.getFullYear()).padStart(4, "0"),
+        two(d.getMonth() + 1),
+        two(d.getDate()),
+      ].join("-") +
+      "T" +
+      [two(d.getHours()), two(d.getMinutes())].join(":")
+    );
+  }
+  function syncSchedule(field) {
+    var input = field.querySelector("[data-schedule-local]");
+    var hidden = field.querySelector("[data-schedule-at]");
+    var summary = field.querySelector("[data-schedule-summary]");
+    if (!input || !hidden || !summary) return;
+    if (summary.dataset.hint === undefined) summary.dataset.hint = summary.textContent;
+    var at = input.value ? new Date(input.value) : null;
+    if (at && isNaN(at.getTime())) at = null;
+    var days = Number(field.getAttribute("data-schedule-max-days"));
+    var ahead = at ? at.getTime() - Date.now() : 0;
+    var problem = "";
+    if (at && ahead <= 0) problem = "Choose a time in the future.";
+    else if (at && ahead > days * 86400000) {
+      problem = "Choose a time at most " + days + " days ahead.";
+    }
+    input.setCustomValidity(problem);
+    hidden.value = at ? at.toISOString() : "";
+    summary.textContent =
+      problem || (at ? "Goes out " + fmtZoned(at) + "." : summary.dataset.hint);
+
+    /* A button that sends or schedules, depending on the field. */
+    var button = input.form && input.form.querySelector("[data-schedule-label]");
+    if (button && !button.disabled) {
+      if (button.dataset.plainLabel === undefined)
+        button.dataset.plainLabel = button.textContent;
+      button.textContent = at ? button.dataset.scheduleLabel : button.dataset.plainLabel;
+    }
+  }
+  function initSchedule(field) {
+    var input = field.querySelector("[data-schedule-local]");
+    if (!input) return;
+    var current = new Date(input.getAttribute("data-schedule-local") || "");
+    if (!input.value && !isNaN(current.getTime())) input.value = localInputValue(current);
+    var days = Number(field.getAttribute("data-schedule-max-days"));
+    input.min = localInputValue(new Date());
+    input.max = localInputValue(new Date(Date.now() + days * 86400000));
+    ["input", "change"].forEach(function (type) {
+      input.addEventListener(type, function () {
+        syncSchedule(field);
+      });
+    });
+    syncSchedule(field);
+  }
+  /* The browser puts typed values back after "Back" without any event. */
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("[data-schedule-field]").forEach(syncSchedule);
+  });
 
   /* ─── Email chip input (#85) ─── */
 

@@ -798,6 +798,7 @@ export function registerDashboardMocks(): void {
         sentCount: 35,
         failedCount: 3,
         queuedCount: 4,
+        scheduledCount: 3,
         bouncedCount: 0,
         sentLast24h: 7,
         failedLast24h: 0,

@@ -1,6 +1,6 @@
 import { BaseLayout } from "../layouts/base.tsx";
 import { ExportCsvLink } from "../components/export-csv-link.tsx";
-import { StatusBadge } from "../components/status-badge.tsx";
+import { EmailStatusBadge } from "../components/status-badge.tsx";
 import { EngagementBadges } from "../components/email-tracking.tsx";
 import { KeptLimitInput, Pagination } from "../components/pagination.tsx";
 import { keptLimit } from "../pagination.ts";
@@ -9,6 +9,9 @@ import { FlashMessage } from "../components/flash-message.tsx";
 import { TimeDisplay } from "../components/time-display.tsx";
 import { RecipientSummary } from "../components/recipient-summary.tsx";
 import type { Email } from "../../modules/emails/types/email.types.ts";
+import { isWaitingScheduled } from "../../modules/emails/services/schedule-time.ts";
+import { SCHEDULED_TAB } from "../lib/email-status-filter.ts";
+import { trashConfirmText } from "../lib/trash-confirm.ts";
 
 /**
  * Props for the emails list page.
@@ -22,7 +25,7 @@ interface EmailsPageProps {
   page: number;
   /** Items per page */
   limit: number;
-  /** Currently active status filter (undefined = "all") */
+  /** Currently active status tab: an email status or `scheduled` (#539) (undefined = "all") */
   status?: string;
   /** Currently active source filter: "api" | "smtp" (undefined = "all") (#137) */
   source?: string;
@@ -30,7 +33,11 @@ interface EmailsPageProps {
   apiKeyId?: string;
   /** Currently active tag filter, `key:value` (undefined = none) (#189) */
   tag?: string;
-  /** API keys for the filter dropdown (operator/cross-key view) (#137) */
+  /**
+   * API keys for the filter dropdown (operator/cross-key view) (#137): the
+   * viewer's own ones for a member, whose scheduled emails alone it may
+   * change (#539).
+   */
   apiKeys?: { id: string; name: string; keyPrefix: string }[];
   /** Optional flash message shown after redirect (e.g. "Email moved to trash") */
   flash?: { message: string; type: "success" | "error" };
@@ -83,6 +90,39 @@ function SourceBadge({ source }: { source: string }) {
 }
 
 /**
+ * What the viewer can do with a scheduled email that waits (#539). The
+ * buttons submit the row's own hidden forms, like Trash; the time is
+ * changed on the email's page.
+ */
+function ScheduledRowActions({ id }: { id: string }) {
+  const style =
+    "text-xs text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100";
+  return (
+    <>
+      <a href={`/dashboard/emails/${id}#schedule`} class={style}>
+        Change time
+      </a>
+      <button
+        type="submit"
+        form={`emails-send-now-${id}`}
+        class={style}
+        data-confirm="Send this email now?"
+      >
+        Send now
+      </button>
+      <button
+        type="submit"
+        form={`emails-cancel-${id}`}
+        class={style}
+        data-confirm="Cancel this email? This cannot be undone."
+      >
+        Cancel
+      </button>
+    </>
+  );
+}
+
+/**
  * Emails list page: shows a filterable, bulk-selectable table of emails.
  * Includes status filter tabs, a Trash link, per-row checkboxes, a bulk
  * "Move to trash" action bar, and pagination.
@@ -102,6 +142,7 @@ export function EmailsPage({
   /** Available status filter tabs */
   const filters = [
     { label: "All", value: "" },
+    { label: "Scheduled", value: SCHEDULED_TAB },
     { label: "Queued", value: "queued" },
     { label: "Sending", value: "sending" },
     { label: "Sent", value: "sent" },
@@ -115,6 +156,12 @@ export function EmailsPage({
    * the chosen rows-per-page size when it is not the default (#435).
    */
   const activeFilters = { status, source, apiKeyId, tag, limit: keptLimit(limit) };
+
+  /** The Scheduled tab shows when each email goes out, and what can be done until then. */
+  const scheduledTab = status === SCHEDULED_TAB;
+  const keyIds = new Set(apiKeys.map((key) => key.id));
+  const changeable = (email: Email): boolean =>
+    scheduledTab && isWaitingScheduled(email) && keyIds.has(email.apiKeyId);
 
   return (
     <BaseLayout title="Emails" activeNav="emails">
@@ -241,7 +288,13 @@ export function EmailsPage({
       </div>
 
       {emails.length === 0 ? (
-        <EmptyState message="No emails found. Send your first email via the API." />
+        <EmptyState
+          message={
+            scheduledTab
+              ? "No scheduled emails. Pick a time on the Send page, or set scheduledAt over the API."
+              : "No emails found. Send your first email via the API."
+          }
+        />
       ) : (
         <>
           {/* Form wraps the table so the action bar can submit selected ids */}
@@ -266,14 +319,14 @@ export function EmailsPage({
               <button
                 type="submit"
                 class="px-3 py-1.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-sm font-medium"
-                data-confirm="Move selected emails to trash?"
+                data-confirm="Move selected emails to trash? Scheduled ones are cancelled."
               >
                 Move to trash
               </button>
             </div>
 
-            {/* Emails table */}
-            <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+            {/* Emails table: scrolls sideways when narrower than its columns */}
+            <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-x-auto">
               <table class="w-full text-sm">
                 <thead>
                   <tr class="border-b border-gray-200 dark:border-gray-800">
@@ -288,9 +341,12 @@ export function EmailsPage({
                     <th class="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">
                       Status
                     </th>
-                    <th class="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">
-                      Source
-                    </th>
+                    {/* Scheduled gives this column's room to the actions. */}
+                    {!scheduledTab && (
+                      <th class="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">
+                        Source
+                      </th>
+                    )}
                     <th class="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">
                       From
                     </th>
@@ -301,7 +357,7 @@ export function EmailsPage({
                       Subject
                     </th>
                     <th class="text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400">
-                      Created
+                      {scheduledTab ? "Goes out" : "Created"}
                     </th>
                     <th class="text-right px-4 py-3 font-medium text-gray-500 dark:text-gray-400 w-24">
                       Actions
@@ -321,12 +377,14 @@ export function EmailsPage({
                         />
                       </td>
                       <td class="px-4 py-3">
-                        <StatusBadge status={email.status} />
+                        <EmailStatusBadge email={email} />
                         <EngagementBadges email={email} />
                       </td>
-                      <td class="px-4 py-3">
-                        <SourceBadge source={email.source} />
-                      </td>
+                      {!scheduledTab && (
+                        <td class="px-4 py-3">
+                          <SourceBadge source={email.source} />
+                        </td>
+                      )}
                       <td class="px-4 py-3 text-gray-700 dark:text-gray-300 truncate max-w-[150px]">
                         <a
                           href={`/dashboard/emails/${email.id}`}
@@ -345,19 +403,34 @@ export function EmailsPage({
                       >
                         {email.subject}
                       </td>
-                      <td class="px-4 py-3 text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                        <TimeDisplay value={email.createdAt} />
+                      <td
+                        class={`px-4 py-3 text-gray-500 dark:text-gray-400 ${scheduledTab ? "min-w-32" : "whitespace-nowrap"}`}
+                      >
+                        {scheduledTab ? (
+                          <TimeDisplay value={email.scheduledAt} zone />
+                        ) : (
+                          <TimeDisplay value={email.createdAt} />
+                        )}
                       </td>
                       <td class="px-4 py-3 text-right">
-                        {/* Per-row trash submits its own one-id form */}
-                        <button
-                          type="submit"
-                          form={`emails-trash-${email.id}`}
-                          class="text-xs text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
-                          data-confirm="Move this email to trash?"
+                        <div
+                          class={
+                            scheduledTab
+                              ? "flex flex-wrap justify-end gap-x-3 gap-y-1 w-36 ml-auto"
+                              : ""
+                          }
                         >
-                          Trash
-                        </button>
+                          {changeable(email) && <ScheduledRowActions id={email.id} />}
+                          {/* Per-row trash submits its own one-id form */}
+                          <button
+                            type="submit"
+                            form={`emails-trash-${email.id}`}
+                            class="text-xs text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
+                            data-confirm={trashConfirmText(email)}
+                          >
+                            Trash
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -376,6 +449,22 @@ export function EmailsPage({
               id={`emails-trash-${email.id}`}
               class="hidden"
             />
+          ))}
+          {emails.filter(changeable).map((email) => (
+            <>
+              <form
+                method="POST"
+                action={`/dashboard/emails/${email.id}/send-now`}
+                id={`emails-send-now-${email.id}`}
+                class="hidden"
+              />
+              <form
+                method="POST"
+                action={`/dashboard/emails/${email.id}/cancel`}
+                id={`emails-cancel-${email.id}`}
+                class="hidden"
+              />
+            </>
           ))}
 
           {/* Pagination: carry all active filters across pages (#137). */}

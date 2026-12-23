@@ -1,6 +1,5 @@
 import { t } from "elysia";
 import { logger } from "../../utils/logger.ts";
-import { isEmailStatus } from "../../modules/emails/types/email.types.ts";
 import {
   describeTagProblem,
   parseTagFilters,
@@ -15,6 +14,7 @@ import * as apiKeyService from "../../modules/api-keys/services/api-key.service.
 import { recordActorOf } from "../lib/record-ownership.ts";
 import type { emailSendPages } from "./emails-send.plugin.tsx";
 import { FLASH_QUERY, toFlash } from "../lib/flash.ts";
+import { emailStatusFilter } from "../lib/email-status-filter.ts";
 
 /**
  * The email list and the tombstones (#34). Takes the instance the send
@@ -33,7 +33,7 @@ export function emailListPages(app: ReturnType<typeof emailSendPages>) {
         "/emails",
         async ({ query, auth }) => {
           const { page, limit } = parsePagination(query);
-          const status = isEmailStatus(query.status) ? query.status : undefined;
+          const { tab, filters: byStatus } = emailStatusFilter(query.status);
           /** Source + API-key filters (#137). Only pass through valid values. */
           const source =
             query.source === "api" || query.source === "smtp" ? query.source : undefined;
@@ -59,7 +59,7 @@ export function emailListPages(app: ReturnType<typeof emailSendPages>) {
               : emailService.listWorkspaceEmails(auth.workspaceId, {
                   page,
                   limit,
-                  status,
+                  ...byStatus,
                   source,
                   apiKeyId,
                   tags: parsedTag?.filters,
@@ -82,7 +82,7 @@ export function emailListPages(app: ReturnType<typeof emailSendPages>) {
               total={total}
               page={page}
               limit={limit}
-              status={status}
+              status={tab}
               source={source}
               apiKeyId={apiKeyId}
               tag={tag}

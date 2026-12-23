@@ -5,10 +5,7 @@ import { redirect } from "../lib/responses.ts";
 import { flashUrl } from "../lib/flash.ts";
 import { auditViewerOf, parseAuditActor } from "../lib/audit.ts";
 import { csvExportResponse } from "../lib/csv-export.tsx";
-import {
-  isEmailStatus,
-  type EmailSource,
-} from "../../modules/emails/types/email.types.ts";
+import { type EmailSource } from "../../modules/emails/types/email.types.ts";
 import { parseTagFilters, type TagFilter } from "../../modules/emails/services/tags.ts";
 import { isAuditAction, isAuditOutcome } from "../../modules/audit/types/audit.types.ts";
 import * as webhookService from "../../modules/webhooks/services/webhook.service.ts";
@@ -35,6 +32,7 @@ import {
   webhooksExport,
 } from "../../modules/exports/services/setting-exports.service.ts";
 import { apiKeysTabOf } from "../routes/api-keys.tsx";
+import { emailStatusFilter } from "../lib/email-status-filter.ts";
 import type { GuardedDashboard } from "../lib/session-guard.ts";
 
 /**
@@ -75,7 +73,7 @@ export function exportPages(app: GuardedDashboard) {
       .get(
         "/emails/export.csv",
         ({ query, auth, request, server, set }) => {
-          const status = isEmailStatus(query.status) ? query.status : undefined;
+          const { tab, filters: byStatus } = emailStatusFilter(query.status);
           const source: EmailSource | undefined =
             query.source === "api" ? "api" : query.source === "smtp" ? "smtp" : undefined;
           const apiKeyId = present(query.apiKeyId);
@@ -97,10 +95,10 @@ export function exportPages(app: GuardedDashboard) {
             }
             tags = parsed.filters;
           }
-          const filters = { status, source, apiKeyId, tags };
+          const filters = { ...byStatus, source, apiKeyId, tags };
           return csvExportResponse({
             source: emailsExport(auth.workspaceId, filters),
-            filters: setFilters({ status, source, apiKeyId, tag }),
+            filters: setFilters({ status: tab, source, apiKeyId, tag }),
             auth,
             request,
             server,

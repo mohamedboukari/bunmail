@@ -1,5 +1,12 @@
 import { BaseLayout } from "../layouts/base.tsx";
-import { StatusBadge } from "../components/status-badge.tsx";
+import {
+  EmailStatusBadge,
+  shownStatus,
+  StatusBadge,
+} from "../components/status-badge.tsx";
+import { FlashMessage } from "../components/flash-message.tsx";
+import { ScheduleField } from "../components/schedule-field.tsx";
+import { trashConfirmText } from "../lib/trash-confirm.ts";
 import { HtmlPreview } from "../components/html-preview.tsx";
 import { TimeDisplay } from "../components/time-display.tsx";
 import { BackArrowIcon } from "../assets/icons.tsx";
@@ -21,6 +28,10 @@ interface EmailDetailPageProps {
   attachments: AttachmentMeta[];
   /** Recorded opens and clicks (#187), oldest first; empty (the default) when none. */
   events?: readonly EmailEvent[];
+  /** The viewer may move, send or cancel this email, which waits for its scheduled time (#539). */
+  canChangeSchedule?: boolean;
+  /** Banner after a change of the scheduled time. */
+  flash?: { message: string; type: "success" | "error" };
   /** True when the viewer asked for remote images in the HTML preview (`?images=1`, #419). */
   remoteImages?: boolean;
 }
@@ -35,6 +46,8 @@ export function EmailDetailPage({
   isTrashed,
   attachments,
   events = [],
+  canChangeSchedule = false,
+  flash,
   remoteImages = false,
 }: EmailDetailPageProps) {
   const backHref = isTrashed ? "/dashboard/emails/trash" : "/dashboard/emails";
@@ -51,13 +64,15 @@ export function EmailDetailPage({
         {backLabel}
       </a>
 
+      {flash != null && <FlashMessage message={flash.message} type={flash.type} />}
+
       {/* Header: title + status + destructive actions on the right */}
       <div class="flex items-center justify-between gap-3 mb-6">
         <div class="flex items-center gap-3 min-w-0">
           <h1 class="text-xl font-semibold truncate" safe>
             {email.subject}
           </h1>
-          <StatusBadge status={email.status} />
+          <EmailStatusBadge email={email} />
           {isTrashed && (
             <span class="px-2 py-0.5 text-xs font-medium rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
               In trash
@@ -99,7 +114,7 @@ export function EmailDetailPage({
               method="POST"
               action={`/dashboard/emails/${email.id}/trash`}
               class="inline"
-              data-confirm="Move this email to trash?"
+              data-confirm={trashConfirmText(email)}
             >
               <button
                 type="submit"
@@ -112,11 +127,13 @@ export function EmailDetailPage({
         </div>
       </div>
 
+      {canChangeSchedule && <ScheduleCard email={email} />}
+
       {/* Details grid */}
       <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-5 mb-6">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <DetailField label="ID" value={email.id} />
-          <DetailField label="Status" value={email.status} />
+          <DetailField label="Status" value={shownStatus(email)} />
           <DetailField label="From" value={email.fromAddress} />
           <DetailField label="To" value={email.toAddress} />
           {!!email.cc && <DetailField label="CC" value={email.cc} />}
@@ -158,6 +175,16 @@ export function EmailDetailPage({
               <TimeDisplay value={email.createdAt} />
             </p>
           </div>
+          {email.scheduledAt != null && (
+            <div>
+              <p class="text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wide mb-0.5">
+                Scheduled For
+              </p>
+              <p class="text-gray-900 dark:text-gray-100 break-all">
+                <TimeDisplay value={email.scheduledAt} zone />
+              </p>
+            </div>
+          )}
           {email.sentAt != null && (
             <div>
               <p class="text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wide mb-0.5">
@@ -338,4 +365,61 @@ function isoDate(value: string | null): Date | null {
   if (value === null) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Changing a scheduled email until the queue takes it (#539): another time, now, or never. */
+function ScheduleCard({ email }: { email: Email }) {
+  const secondary =
+    "px-3 py-1.5 rounded-md border border-gray-300 dark:border-gray-700 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800";
+  return (
+    <div
+      id="schedule"
+      class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-5 mb-6"
+    >
+      <h2 class="text-sm font-medium mb-3">Scheduled sending</h2>
+      <form
+        method="POST"
+        action={`/dashboard/emails/${email.id}/schedule`}
+        class="flex flex-wrap items-start gap-3"
+      >
+        <ScheduleField
+          id="scheduledLocal"
+          label="Goes out"
+          hint="Pick a date and time, in your time zone."
+          value={email.scheduledAt}
+          required
+        />
+        <button
+          type="submit"
+          class="mt-6 px-3 py-2 rounded-lg bg-gray-900 hover:bg-gray-800 text-white dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900 text-sm font-medium"
+        >
+          Change time
+        </button>
+      </form>
+      <div class="flex gap-2 mt-4">
+        <form
+          method="POST"
+          action={`/dashboard/emails/${email.id}/send-now`}
+          data-confirm="Send this email now?"
+        >
+          <button type="submit" class={secondary}>
+            Send now
+          </button>
+        </form>
+        <form
+          method="POST"
+          action={`/dashboard/emails/${email.id}/cancel`}
+          data-confirm="Cancel this email? This cannot be undone."
+        >
+          <button type="submit" class={secondary}>
+            Cancel email
+          </button>
+        </form>
+      </div>
+      <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        The content cannot be changed. To send something else, cancel this email and write
+        a new one.
+      </p>
+    </div>
+  );
 }

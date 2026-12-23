@@ -380,11 +380,14 @@ export class ScheduledLimitReachedError extends EmailSendRejectedError {
   override readonly name = "ScheduledLimitReachedError";
   readonly status = 422;
   readonly code = "SCHEDULED_LIMIT_REACHED";
+  /** `SCHEDULED_EMAILS_MAX_PER_API_KEY`. */
+  readonly limit: number;
 
   constructor(limit: number) {
     super(
       `This API key already has ${limit} scheduled emails waiting, the most it may have.`,
     );
+    this.limit = limit;
   }
 }
 

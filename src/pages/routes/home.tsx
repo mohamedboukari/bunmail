@@ -95,6 +95,11 @@ export function HomePage({
         <StatsCard label="Failed" value={stats.failedCount} accent="border-red-500" />
         <StatsCard label="Queued" value={stats.queuedCount} accent="border-amber-500" />
         <StatsCard
+          label="Scheduled"
+          value={stats.scheduledCount}
+          accent="border-violet-500"
+        />
+        <StatsCard
           label="Bounced"
           value={stats.bouncedCount}
           accent="border-orange-500"
@@ -494,13 +499,15 @@ function SystemHealthCard({ snapshot }: { snapshot: DbSnapshot | null }) {
                   <span class={BADGE.green}>moving</span>
                 )}
               </div>
-              <dl class="grid grid-cols-3 gap-2">
+              <dl class="grid grid-cols-2 gap-2">
                 <HealthFigure label="Due now" value={snapshot.queue.due} />
                 <HealthFigure label="Sending" value={snapshot.queue.sending} />
                 <HealthFigure label="Queued" value={snapshot.queue.queued} />
+                <HealthFigure label="Scheduled" value={snapshot.queue.scheduled} />
               </dl>
               <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                Queued includes scheduled retries; due now should drain within seconds.
+                Queued includes retries that wait; due now should drain within seconds.
+                Scheduled emails wait for their time.
               </p>
             </div>
             <div>
