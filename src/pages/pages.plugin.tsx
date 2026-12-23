@@ -23,6 +23,62 @@ import { dmarcPages } from "./plugins/dmarc.plugin.tsx";
 import { suppressionPages } from "./plugins/suppressions.plugin.tsx";
 import { exportPages } from "./plugins/exports.plugin.tsx";
 
+/** A `/dashboard` instance that renders JSX (`@elysiajs/html`), hidden from the API reference. */
+const dashboard = () =>
+  new Elysia({ prefix: "/dashboard", normalize: true, detail: { hide: true } }).use(
+    html(),
+  );
+
+/* ─── Public Routes (no session required) ─── */
+
+const publicPages = dashboard()
+  /**
+   * GET /dashboard/assets/dashboard.css, GET /dashboard/assets/dashboard.js,
+   * GET /dashboard/assets/html-editor.js
+   * The stylesheet and script every page loads (#255, part 2) and the
+   * visual editor of the send and template pages (#540), public so
+   * the login and setup pages can use them. Cached for a year: the pages
+   * link them with a content-hash `?v=` (see `static-assets.tsx`).
+   */
+  .get("/assets/dashboard.css", () => assetResponse("dashboard.css"))
+  .get("/assets/dashboard.js", () => assetResponse("dashboard.js"))
+  .get("/assets/html-editor.js", () => assetResponse("html-editor.js"))
+
+  /** Login, logout, owner setup, invitation accept, password reset. */
+  .use(authPages)
+
+  /** Accepting an invitation with an existing account (#533). */
+  .use(inviteJoinPages)
+
+  /** Passwordless passkey sign-in and the passkey second step (#223). */
+  .use(passkeyLoginPages)
+
+  /** The SSO sign-in start and the callback the provider sends the browser back to (#224). */
+  .use(ssoLoginPages);
+
+/* ─── Protected Routes (each with its own role guard) ─── */
+
+const protectedPages = dashboard()
+  /** Before every route: each needs a live session (#216). */
+  .use(withSessionGuard)
+  .use(homePages)
+  .use(accountPages)
+  .use(passkeyAccountPages)
+  .use(ssoAccountPages)
+  .use(emailPages)
+  .use(apiKeyPages)
+  .use(invitationPages)
+  .use(memberPages)
+  .use(userPages)
+  .use(auditLogPages)
+  .use(domainPages)
+  .use(templatePages)
+  .use(webhookPages)
+  .use(inboundPages)
+  .use(dmarcPages)
+  .use(suppressionPages)
+  .use(exportPages);
+
 /* ─── Dashboard Plugin ─── */
 
 /**
@@ -131,76 +187,22 @@ import { exportPages } from "./plugins/exports.plugin.tsx";
  *
  * Layout (#291): the routes live in one functional plugin per area under
  * `plugins/`, shared helpers under `lib/`. A functional plugin
- * (`(app) => app.get(...)`) is called with this instance itself, so its
- * routes are registered here, in the order below, exactly as if they were
- * written inline: the public routes first, then the session guard
- * (`lib/session-guard.ts`, a local `resolve`), then the protected areas,
- * every one of which therefore runs behind the guard. A separate
- * `new Elysia()` per area would also inherit the guard at runtime, but its
+ * (`(app) => app.get(...)`) is called with the instance itself, so its
+ * routes are registered on it exactly as if they were written inline.
+ * There are two instances: `publicPages`, and `protectedPages`, which
+ * starts with the session guard (`lib/session-guard.ts`, a local
+ * `derive`), so every protected area runs behind it. They must stay two
+ * (#553): once a plugin has added a `derive` (`html()` does), Elysia
+ * 1.4.31 also gives a later local `derive` to the routes registered before
+ * it on the same instance, and the login page would redirect to itself.
+ * A separate `new Elysia()` per area would also inherit the guard at runtime, but its
  * handlers would not see the type of `auth`; the protected areas take
  * `GuardedDashboard`, the type the guard returns, so they do, with no
  * cast. That type does not prove a plugin is mounted after the guard: the
- * order below does, and `dashboard-route-access.integration.test.ts`
+ * order in `protectedPages` does, and `dashboard-route-access.integration.test.ts`
  * checks every route for the session guard and its role guard. The
  * larger areas (`auth`, `account`, `passkeys`) are composed the same way
  * from one group per concern (#387), called in order on the instance
  * they are given.
  */
-export const pagesPlugin = new Elysia({
-  prefix: "/dashboard",
-  normalize: true,
-  detail: { hide: true },
-})
-  /** Enable JSX rendering via @elysiajs/html */
-  .use(html())
-
-  /* ─── Public Routes (no session required) ─── */
-
-  /**
-   * GET /dashboard/assets/dashboard.css, GET /dashboard/assets/dashboard.js,
-   * GET /dashboard/assets/html-editor.js
-   * The stylesheet and script every page loads (#255, part 2) and the
-   * visual editor of the send and template pages (#540), public so
-   * the login and setup pages can use them. Cached for a year: the pages
-   * link them with a content-hash `?v=` (see `static-assets.tsx`).
-   */
-  .get("/assets/dashboard.css", () => assetResponse("dashboard.css"))
-  .get("/assets/dashboard.js", () => assetResponse("dashboard.js"))
-  .get("/assets/html-editor.js", () => assetResponse("html-editor.js"))
-
-  /** Login, logout, owner setup, invitation accept, password reset. */
-  .use(authPages)
-
-  /** Accepting an invitation with an existing account (#533). */
-  .use(inviteJoinPages)
-
-  /** Passwordless passkey sign-in and the passkey second step (#223). */
-  .use(passkeyLoginPages)
-
-  /** The SSO sign-in start and the callback the provider sends the browser back to (#224). */
-  .use(ssoLoginPages)
-
-  /* ─── Session Guard ─── */
-
-  /** Every route registered after it needs a live session (#216). */
-  .use(withSessionGuard)
-
-  /* ─── Protected Routes (each with its own role guard) ─── */
-
-  .use(homePages)
-  .use(accountPages)
-  .use(passkeyAccountPages)
-  .use(ssoAccountPages)
-  .use(emailPages)
-  .use(apiKeyPages)
-  .use(invitationPages)
-  .use(memberPages)
-  .use(userPages)
-  .use(auditLogPages)
-  .use(domainPages)
-  .use(templatePages)
-  .use(webhookPages)
-  .use(inboundPages)
-  .use(dmarcPages)
-  .use(suppressionPages)
-  .use(exportPages);
+export const pagesPlugin = new Elysia().use(publicPages).use(protectedPages);

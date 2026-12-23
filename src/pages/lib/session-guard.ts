@@ -75,20 +75,23 @@ const NO_WORKSPACE =
  *    `beforeHandle` (`memberGuard`, `adminGuard`, `instanceGuard`
  *    from `guards.tsx`) then checks the role held in that workspace (#532).
  *
- * It is a `resolve`, not an `onBeforeHandle`, so the type of `auth`
- * flows to every handler registered after it. A `resolve` can only stop
- * the request by returning `status()` (any other value is merged into
- * the context), so each refusal sets its headers on `set` and returns
- * `status(code, body)`. Like every local hook it applies only to routes
- * registered after it: `pagesPlugin` applies it after the public routes,
- * so they never run it.
+ * It is a `derive`, not a `resolve` or an `onBeforeHandle`: those run
+ * after validation, so a signed-out request with an incomplete form got a
+ * 422 naming the field instead of the login page (#553). It therefore
+ * reads nothing a route validates (body, query, params), only the headers
+ * and the path. The type of `auth` flows to every handler registered
+ * after it. A `derive` can only stop the request by returning `status()`
+ * (any other value is merged into the context), so each refusal sets its
+ * headers on `set` and returns `status(code, body)`.
  *
- * A functional plugin (#291): `pagesPlugin.use(withSessionGuard)` calls
- * it with the dashboard instance itself, so the `resolve` is registered
- * on that instance exactly as when it was written inline.
+ * A functional plugin (#291): `protectedPages` in `pages.plugin.tsx`
+ * calls it with the dashboard instance itself, before any route. Never add
+ * it to an instance that already has routes: they could get it too (see
+ * there), and a public page would redirect to the login page.
  */
 export function withSessionGuard(app: PublicDashboard) {
-  return app.resolve(async ({ request, set, path, server, status }) => {
+  /** Named: the route access test finds the guard on each route by it. */
+  return app.derive(async function sessionGuard({ request, set, path, server, status }) {
     const token = readSessionCookie(request.headers.get("cookie"));
     if (!token) {
       redirect(set, "/dashboard/login");

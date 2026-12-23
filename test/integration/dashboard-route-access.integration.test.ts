@@ -14,9 +14,9 @@
  *   page; a member, an admin and the owner → 403 when their role is too
  *   low, and neither 403 nor a bounce to the login page when it is not.
  *
- * Bodies are validated before the guard runs, so write routes get a
- * minimal valid body: otherwise a request would stop at 422 and never
- * reach the guard. Path params are dummy ids, so most actions answer
+ * The session guard runs before validation (#553), the role guards after
+ * it, so write routes get a minimal valid body: otherwise a signed-in
+ * request would stop at 422 and never reach its role guard. Path params are dummy ids, so most actions answer
  * "not found" and change nothing.
  *
  * The same table then runs with accounts that hold a different role in each
@@ -30,6 +30,7 @@
  * Two-factor page.
  */
 import { describe, test, expect, beforeAll, spyOn } from "bun:test";
+import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { html } from "@elysiajs/html";
 import { seed, truncateAll } from "./_helpers.ts";
@@ -348,11 +349,13 @@ const RANK: Record<Access, number> = {
 };
 const ROLES: UserRole[] = ["member", "admin", "owner"];
 
-/** The `beforeHandle` entries Elysia stored for a route (`{ fn, subType? }`). */
-function beforeHandleHooks(hooks: unknown): Array<{ fn: unknown; subType: unknown }> {
-  if (typeof hooks !== "object" || hooks === null || !("beforeHandle" in hooks))
-    return [];
-  const list: unknown = hooks.beforeHandle;
+/** The entries Elysia stored for a route at a lifecycle stage (`{ fn, subType? }`). */
+function hooksAt(
+  stage: "transform" | "beforeHandle",
+  hooks: unknown,
+): Array<{ fn: unknown; subType: unknown }> {
+  if (typeof hooks !== "object" || hooks === null) return [];
+  const list: unknown = Reflect.get(hooks, stage);
   if (!Array.isArray(list)) return [];
   const result: Array<{ fn: unknown; subType: unknown }> = [];
   for (const entry of list) {
@@ -442,9 +445,14 @@ describe("Dashboard route table (#222)", () => {
       const key = `${route.method} ${route.path}`;
       const spec = ROUTES[key];
       if (!spec) continue;
-      const hooks = beforeHandleHooks(route.hooks);
-      const hasSessionGuard = hooks.some((h) => h.subType === "resolve");
-      const roleGuards = hooks.map((h) => h.fn).filter((fn) => ROLE_GUARDS.has(fn));
+      /** Before validation, not after it (#553). */
+      const hasSessionGuard = hooksAt("transform", route.hooks).some(
+        ({ fn, subType }) =>
+          subType === "derive" && typeof fn === "function" && fn.name === "sessionGuard",
+      );
+      const roleGuards = hooksAt("beforeHandle", route.hooks)
+        .map((h) => h.fn)
+        .filter((fn) => ROLE_GUARDS.has(fn));
       if (spec.access === "public") {
         if (hasSessionGuard || roleGuards.length > 0) wrong.push(`${key}: guarded`);
       } else if (!hasSessionGuard) {
@@ -484,6 +492,77 @@ describe("Dashboard route table (#222)", () => {
       }
     });
   }
+});
+
+describe("The session guard runs before validation (#553)", () => {
+  const forms = Object.entries(ROUTES)
+    .filter(([key, spec]) => key.startsWith("POST ") && spec.access !== "public")
+    .map(([key]) => key.slice("POST ".length));
+
+  /** A guard that reached them would redirect the login page to itself. */
+  test.each(["login", "setup?token=x", "invite?token=x", "reset?token=x"])(
+    "the public page /%s opens without a session",
+    async (page) => {
+      const response = await app.handle(
+        new Request(`http://localhost/dashboard/${page}`, {
+          headers: { accept: "text/html" },
+        }),
+      );
+      expect(response.headers.get("location")).toBeNull();
+      expect(await response.text()).toContain("<!doctype html>");
+    },
+  );
+
+  /** An empty form: 422 from every route that requires a field, once signed in. */
+  test("a signed-out empty form goes to the login page, on every route", async () => {
+    const wrong: string[] = [];
+    for (const path of forms) {
+      const response = await call("POST", path, null, {});
+      const location = response.headers.get("location");
+      if (response.status !== 302 || location !== "/dashboard/login") {
+        wrong.push(`${path}: ${response.status} ${location ?? ""}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("a cross-origin empty form gets the 403, on every route", async () => {
+    const { token } = await seed.session({ userId: userIds.owner });
+    const wrong: string[] = [];
+    for (const path of forms) {
+      const response = await app.handle(
+        new Request(`http://localhost${concretePath(path)}`, {
+          method: "POST",
+          headers: {
+            cookie: `bm_session=${token}`,
+            origin: "https://evil.example",
+            "content-type": "application/x-www-form-urlencoded",
+          },
+        }),
+      );
+      if (response.status !== 403) wrong.push(`${path}: ${response.status}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  /**
+   * The guard may renew the token on a request that validation then
+   * refuses. If the 422 lost the new cookie, the browser would keep the
+   * replaced one, and using it after its grace period signs the account
+   * out everywhere as a stolen session.
+   */
+  test("a signed-in 422 still carries the renewed session cookie", async () => {
+    const { token } = await seed.session({
+      userId: userIds.owner,
+      rotatedAt: sql`now() - interval '5 minutes'`,
+    });
+    const response = await call("POST", "/dashboard/templates", token, {});
+    expect(response.status).toBe(422);
+    const renewed = readSessionCookie(response.headers.get("set-cookie")) ?? null;
+    expect(renewed).toBeTruthy();
+    expect(renewed).not.toBe(token);
+    expect((await call("GET", "/dashboard/templates", renewed)).status).toBe(200);
+  });
 });
 
 describe("Roles per workspace (#532) over the route table", () => {

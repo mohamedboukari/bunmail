@@ -547,7 +547,7 @@ Server data a script needs goes in a `data-*` attribute or a JSON data block, ne
 
 ```
 src/pages/
-├── pages.plugin.tsx          ← Parent plugin: public routes, then the session guard, then the area plugins (#291)
+├── pages.plugin.tsx          ← Parent plugin: the public routes on one instance, the session guard and then the area plugins on another (#291, #553)
 ├── plugins/                  ← One functional plugin per area, each with only its routes (#291)
 │   ├── auth.plugin.tsx       ← Public: login (both steps, #220), logout, owner setup, invitation accept, password reset; composes the auth-* groups below, in this order (#387)
 │   ├── auth-login.plugin.tsx ← Password login form and POST (#216)
@@ -591,7 +591,7 @@ src/pages/
 │   ├── suppressions.plugin.tsx ← Suppressions
 │   └── exports.plugin.tsx    ← CSV export route of every table (admin, #430)
 ├── lib/                      ← Helpers shared by the area plugins (#291)
-│   ├── session-guard.ts      ← The session guard (`resolve` putting `auth` on the context) and the `PublicDashboard` / `GuardedDashboard` types
+│   ├── session-guard.ts      ← The session guard (`derive` putting `auth` on the context, before validation, #553) and the `PublicDashboard` / `GuardedDashboard` types
 │   ├── session-helpers.ts    ← Issue / clear the session cookie, token-reuse revoke
 │   ├── same-origin.ts        ← CSRF same-origin check
 │   ├── responses.ts          ← `redirect`, `setNoStore`
