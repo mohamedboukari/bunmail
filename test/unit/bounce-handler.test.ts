@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test";
 import { handleBounce } from "../../src/modules/bounces/services/bounce-handler.service.ts";
 import type {
   BounceHandlerDeps,
+  ExistingSuppression,
   ReturnPathBinding,
 } from "../../src/modules/bounces/services/bounce-handler.service.ts";
 import type { ParsedBounce } from "../../src/modules/bounces/types/bounce.types.ts";
@@ -30,6 +31,8 @@ interface CallLog {
     expiresAt: Date | null | undefined;
   }>;
   markEmailBounced: string[];
+  /** The API key of each counted bounce (#560). */
+  counted: string[];
   markEmailBlocked: Array<{ emailId: string; lastError: string }>;
   events: Array<{ event: string; data: Record<string, unknown> }>;
   /** Every write, with the transaction it ran in (`null`: outside one). */
@@ -39,7 +42,9 @@ interface CallLog {
 }
 
 function makeDeps(opts: {
-  existing?: { id: string; bounceType: string | null };
+  existing?: ExistingSuppression;
+  /** The email row is `bounced` already, so marking it changes nothing. */
+  alreadyBounced?: boolean;
   /** A permanent suppression already on file, kept by addFromBounce (#191). */
   keptSuppressionId?: string;
   /** Make the outbox insert fail (#184). */
@@ -54,6 +59,7 @@ function makeDeps(opts: {
     isSuppressed: [],
     addFromBounce: [],
     markEmailBounced: [],
+    counted: [],
     markEmailBlocked: [],
     events: [],
     writes: [],
@@ -99,6 +105,11 @@ function makeDeps(opts: {
       markEmailBounced: async (tx, emailId) => {
         calls.writes.push({ write: "markEmailBounced", txId: inTx(tx) });
         calls.markEmailBounced.push(emailId);
+        return !opts.alreadyBounced;
+      },
+      countBounce: async (tx, apiKeyId) => {
+        calls.writes.push({ write: "countBounce", txId: inTx(tx) });
+        calls.counted.push(apiKeyId);
       },
       markEmailBlocked: async (tx, emailId, lastError) => {
         calls.writes.push({ write: "markEmailBlocked", txId: inTx(tx) });
@@ -203,7 +214,7 @@ describe("handleBounce: happy paths", () => {
 describe("handleBounce: escalation", () => {
   test("second soft bounce while previous soft suppression active escalates to hard", async () => {
     const { deps, calls } = makeDeps({
-      existing: { id: "sup_existing", bounceType: "soft" },
+      existing: { id: "sup_existing", bounceType: "soft", sourceEmailId: "msg_before" },
     });
 
     const result = await handleBounce(SOFT_BOUNCE, BOUND, deps);
@@ -218,7 +229,7 @@ describe("handleBounce: escalation", () => {
 
   test("hard bounce on top of existing hard suppression stays hard (no double-escalation)", async () => {
     const { deps } = makeDeps({
-      existing: { id: "sup_existing", bounceType: "hard" },
+      existing: { id: "sup_existing", bounceType: "hard", sourceEmailId: "msg_before" },
     });
 
     const result = await handleBounce(HARD_BOUNCE, BOUND, deps);
@@ -286,6 +297,45 @@ describe("handleBounce: suppression kept (#191)", () => {
   });
 });
 
+describe("handleBounce: counted once per recipient of an email (#560)", () => {
+  const EXISTING = { id: "sup_1", bounceType: "soft" };
+  test.each([
+    ["the first DSN of the email", {}, 1],
+    [
+      "a first DSN for an address suppressed for good before",
+      { keptSuppressionId: "sup_1" },
+      1,
+    ],
+    ["a second recipient of an email already marked", { alreadyBounced: true }, 1],
+    [
+      "that recipient, suppressed by another email before",
+      { alreadyBounced: true, existing: { ...EXISTING, sourceEmailId: "msg_before" } },
+      1,
+    ],
+    [
+      "a soft DSN sent again",
+      { alreadyBounced: true, existing: { ...EXISTING, sourceEmailId: "msg_orig123" } },
+      0,
+    ],
+    [
+      "sent again after the queue finished with the email",
+      { existing: { ...EXISTING, sourceEmailId: "msg_orig123" } },
+      0,
+    ],
+    ["a hard DSN sent again", { alreadyBounced: true, keptSuppressionId: "sup_1" }, 0],
+  ])("%s", async (_name, opts, times) => {
+    const { deps, calls } = makeDeps(opts);
+    await handleBounce(HARD_BOUNCE, BOUND, deps);
+    expect(calls.counted).toEqual(Array(times).fill("key_abc"));
+  });
+
+  test("a policy DSN is about the sender: not counted", async () => {
+    const { deps, calls } = makeDeps({});
+    await handleBounce(POLICY_BOUNCE, BOUND, deps);
+    expect(calls.counted).toEqual([]);
+  });
+});
+
 describe("handleBounce: one transaction (#184)", () => {
   test("the suppression, the status and the event are written in one transaction", async () => {
     const { deps, calls } = makeDeps({});
@@ -295,6 +345,7 @@ describe("handleBounce: one transaction (#184)", () => {
     expect(calls.writes).toEqual([
       { write: "addFromBounce", txId: 1 },
       { write: "markEmailBounced", txId: 1 },
+      { write: "countBounce", txId: 1 },
       { write: "enqueueEvent", txId: 1 },
     ]);
     expect(calls.transactions).toEqual(["committed"]);
@@ -374,7 +425,7 @@ describe("handleBounce: policy DSN (#250)", () => {
 
   test("an existing soft suppression does not turn a policy DSN into a hard bounce", async () => {
     const { deps, calls } = makeDeps({
-      existing: { id: "sup_existing", bounceType: "soft" },
+      existing: { id: "sup_existing", bounceType: "soft", sourceEmailId: "msg_before" },
     });
 
     const result = await handleBounce(POLICY_BOUNCE, BOUND, deps);

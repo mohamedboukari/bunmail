@@ -1,4 +1,5 @@
 import type { WorkspaceLimits } from "./workspace-limits.types.ts";
+import type { WorkspaceSending } from "./workspace-sending.types.ts";
 
 /**
  * The workspace every existing row belongs to after migration `0049`
@@ -22,7 +23,7 @@ export interface WorkspaceChoice {
   suspended: boolean;
 }
 
-/** One workspace on the instance owner's Workspaces page (#534): nothing about its data. */
+/** One workspace on the instance owner's Workspaces page (#534): counts, never its emails or addresses. */
 export interface WorkspaceSummary extends WorkspaceChoice {
   createdAt: Date;
   /** When it was last suspended or reactivated (#558); null when it never was. */
@@ -33,6 +34,8 @@ export interface WorkspaceSummary extends WorkspaceChoice {
   isMember: boolean;
   /** What the instance owner limits it to (#559). */
   limits: WorkspaceLimits;
+  /** What it sent, and its bounces and complaints (#560). */
+  sending: WorkspaceSending;
 }
 
 /**

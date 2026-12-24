@@ -816,6 +816,13 @@ export function registerDashboardMocks(): void {
         bouncedLast24h: 0,
         successRate: 35 / 38,
         bounceRate: 0,
+        sending: {
+          today: 12,
+          thisMonth: 340,
+          dailyLimit: 500,
+          monthlyLimit: null,
+          last30Days: { recipients: 1000, bounces: 30, complaints: 1 },
+        },
         inboundTotal: 9,
         inboundLast24h: 2,
         emailsInTrash: 1,

@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { HomePage } from "../../src/pages/routes/home.tsx";
+import { NOTHING_SENT } from "../../src/modules/workspaces/services/workspace-usage.service.ts";
 import type { DashboardStats } from "../../src/modules/emails/services/stats.service.ts";
 import type {
   DnsblSnapshot,
@@ -21,6 +22,7 @@ const stats = {
   bouncedLast24h: 0,
   successRate: null,
   bounceRate: 0,
+  sending: NOTHING_SENT,
   inboundTotal: 0,
   inboundLast24h: 0,
   emailsInTrash: 0,

@@ -37,7 +37,7 @@ Part 4 is split in three (#558, #559, #560):
 
 - **4A (#558), done:** suspending and reactivating a workspace. See [below](#suspending-558).
 - **4B (#559), done:** limits per workspace. See [below](#limits-559).
-- **4C (#560):** bounce and complaint rates, usage and metrics per workspace.
+- **4C (#560), done:** bounce and complaint rates, usage and metrics per workspace. See [below](#usage-and-rates-560).
 
 With only the default workspace, an instance behaves as before, with two differences. Admins no longer see sign-ins and account changes in the audit log, only the owner does (#528). Admins also no longer deactivate, delete or reset accounts: they remove members from the workspace (#533).
 
@@ -47,17 +47,20 @@ With only the default workspace, an instance behaves as before, with two differe
 src/modules/workspaces/
   ├── errors.ts                    ← WorkspaceLimitReachedError: domains and API keys (#559)
   ├── models/workspace.schema.ts   ← workspaces, workspace_members, the workspace_id column helpers
-  ├── models/workspace-usage.schema.ts ← workspace_usage: recipients per UTC day (#559)
+  ├── models/workspace-usage.schema.ts ← workspace_usage: recipients (#559), bounces and complaints (#560) per UTC day
   ├── services/key-workspace.service.ts ← keyWorkspace(apiKeyId): a key's workspace as a subquery (#520)
   ├── services/membership.service.ts ← setMembership, currentWorkspaceOf (#526), highestRoleOf, defaultWorkspaceRoleOf, workspaceAdminIds (#532), workspaceChoicesOf (#534), hasOtherActiveOwner, isOnlyActiveOwnerSomewhere (#533)
   ├── services/member-admin.service.ts ← list, change role, make owner, remove, leave, name an owner (#533)
   ├── services/workspace-admin.service.ts ← list, create, rename (#534), suspend and reactivate (#558), set the limits (#559), for the instance owner
   ├── services/workspace-limits.service.ts ← the limits of domains, API keys and members (#559)
   ├── services/workspace-limit-values.ts ← pure: reading the limits form, what changed (#559)
+  ├── services/workspace-usage.service.ts ← the daily counters: write, read per workspace, totals for the metrics (#560)
+  ├── services/sending-rates.ts    ← pure: bounce and complaint rates, when they warn (#560)
   ├── services/workspace-switch.service.ts ← the workspace a session works in (#534)
   ├── services/workspace-name.service.ts ← pure: names and slugs (#534)
   ├── services/member-policy.service.ts ← pure: who may act on which member, which buttons (#533)
   ├── types/workspace-limits.types.ts ← WorkspaceLimits, the form, the recorded changes (#559)
+  ├── types/workspace-sending.types.ts ← WorkspaceSending: usage, bounces, complaints (#560)
   ├── types/member.types.ts        ← MemberSummary, the actions and refusals (#533)
   └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles, WorkspaceSummary, the refusals (#534)
 ```
@@ -89,7 +92,7 @@ The Members page is `src/pages/plugins/members.plugin.tsx` and `src/pages/routes
 
 Index on `user_id` (the switcher's "which workspaces am I in", #516). A workspace that still has members or data cannot be deleted (`RESTRICT`): it is suspended instead.
 
-### `workspace_usage` (#559)
+### `workspace_usage` (#559, #560)
 
 | Column | Type | Constraints |
 |---|---|---|
@@ -97,6 +100,7 @@ Index on `user_id` (the switcher's "which workspaces am I in", #516). A workspac
 | `day` | date | UTC day, on the database clock |
 | `shard` | smallint | NOT NULL: 0 for a workspace with a send limit, else 1 to 16 at random |
 | `recipients` | integer | NOT NULL, default 0, CHECK not negative: recipients of the emails accepted that day, in this shard |
+| `bounces`, `complaints` | integer | NOT NULL, default 0, CHECK not negative: those that arrived that day, whenever the email was sent; never in shard 0 (#560) |
 
 A day's count is the sum of its rows, at most 17 per workspace and day, never purged. With a single row, every send would wait for the commit of the one before.
 
@@ -251,6 +255,27 @@ Every refusal names the limit. Nothing is dropped or queued for later: the sende
 
 **Logs.** `warn` `Send blocked: workspace send limit reached` (`id`, `apiKeyId`, `workspaceId`, `period`, `limit`, `remaining`, `recipients`), `Workspace limit reached` (`workspaceId`, `resource`, `limit`), `Invitation refused` with `reason: member_limit` and `Invitation not accepted: workspace member limit reached`; `info` `Workspace limits changed` with the new limits.
 
+## Usage and rates (#560)
+
+Every workspace shares the sending IPs, so mailbox providers judge them together. Each workspace sees its own figures on its home page (**Usage and reputation**, any role), and the instance owner sees those of every workspace on the Workspaces page: counts and rates only, never an email or an address.
+
+| Figure | Meaning |
+|---|---|
+| Recipients today, this month | what the [limits](#limits-559) count, with the limit next to it |
+| Recipients (30 days) | recipients accepted today and on the 29 UTC days before it |
+| Bounce rate | bounced recipients ÷ recipients, over the same 30 days. Warns above 2% |
+| Complaint rate | spam complaints ÷ recipients, over the same 30 days. Warns from 0.1%, the level Gmail asks senders to stay below |
+
+- **A warning is only a warning.** Nothing is limited or suspended automatically: the workspace cleans its lists, or the instance owner acts. No warning below 100 recipients, where a single bounce is already past the threshold.
+- **Independent of the data.** The counts live in `workspace_usage`, so purging an email or removing a suppression changes no rate. This is what sets the bounce rate apart from the one in the **Outbound** section, which is computed from the emails still stored, all of them, per email.
+- **On the day it arrives.** A bounce or a complaint can come days after the email, so it counts on its own day; a rate never shows more than 100%. A scheduled email counts as sent on the day it is accepted.
+- **Bounces:** every recipient an `email.bounced` is raised for, hard or soft. One found while sending counts with the outcome of the attempt, once. A DSN counts once per recipient of an email: whoever received the email can send its DSN again, and a repeat changes nothing (`handleBounce`). A refusal of the sender (policy) is not a bounce.
+- **Complaints:** one per address and API key, when the complaint suppression is filed. A report that names no recipient of an email with several is not counted: nothing tells it from a repeat. Complaints arrive only from the providers whose [feedback loop](feedback-loops.md) you joined; Gmail has none, so a low rate is not proof that Gmail users do not complain.
+- **If a count cannot be written** while the outcome of a sent email is stored, the outcome is stored without it (`uncountedBounces` on the `error` line `Webhook events not recorded for a sent email`): a statistic must never make an email go out twice.
+- **Metrics:** `bunmail_workspace_recipients_total`, `bunmail_workspace_bounces_total` and `bunmail_workspace_complaints_total`, labelled by workspace id ([metrics.md](metrics.md#metrics)).
+
+Counting starts with the upgrade: recipients with migration `0058`, bounces and complaints with `0059`.
+
 ## Migration `0049` (part 1)
 
 - Creates `workspaces` and `workspace_members`, then the default workspace (`ws_default`, slug `default`), before any foreign key is added so each one validates.
@@ -294,6 +319,10 @@ Adds `workspaces.status_changed_at`, nullable. Nothing else changes.
 
 Adds the six limit columns, all empty, and the table `workspace_usage`. Nothing is limited until the instance owner sets a limit.
 
+## Migration `0059` (#560)
+
+Adds `bounces` and `complaints` to `workspace_usage`, 0 for the days before it.
+
 ## Decisions (#508)
 
 - `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.
@@ -313,6 +342,7 @@ Adds the six limit columns, all empty, and the table `workspace_usage`. Nothing 
 - `test/integration/workspace-switch.integration.test.ts` (#534): one account with a different role in two workspaces sees each one's data and pages after a switch, the same answer for a foreign and an unknown workspace, a form from the workspace that was left, creating and renaming, names taken at the same moment. The pure rules: `test/unit/workspace-name.test.ts`. The browser's part: `test/browser/html-editor.test.ts`.
 - `test/integration/workspace-suspension.integration.test.ts` (#558): every way to send refused while everything can be read, the queue holding and releasing each kind of email, the retry window, and who may suspend what.
 - `test/integration/workspace-limits.integration.test.ts` (#559): each limit at its boundary and with parallel requests, what counts and what does not, lowering a limit, and who may set one. The pure rules: `test/unit/workspace-limits.test.ts`.
+- `test/integration/workspace-rates.integration.test.ts` (#560): known sends, bounces and complaints give the expected rates, before and after a purge; what is sent again is not counted again; who sees which numbers; the metrics. The pure rules and the cards: `test/unit/sending-rates.test.ts`.
 - `test/integration/dashboard-workspace-isolation.integration.test.ts` (#527): every dashboard route with an id answers for another workspace's resource exactly as for a missing one; no list, page or export shows it; a new route that is not covered fails.
 - `test/integration/audit-log-workspaces.integration.test.ts` (#528): who sees which audit events, and the workspace stored with each.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

@@ -7,6 +7,7 @@ import {
   addFromBounce,
   SOFT_BOUNCE_WINDOW_MS,
 } from "../../suppressions/services/suppression.service.ts";
+import { countBounces } from "../../workspaces/services/workspace-usage.service.ts";
 import { logger } from "../../../utils/logger.ts";
 import { loggableError, sqlStateOf } from "../../../utils/db-error.ts";
 import { redactEmail } from "../../../utils/redact.ts";
@@ -91,13 +92,14 @@ const OUTCOME_RETRY_DELAYS_MS = [100, 500] as const;
  * 1. One transaction: the inline bounce suppressions (hard 5xx, and a
  *    `4.2.2` that outlasted the retry window, #250) with their
  *    `email.bounced` events, then the row's status with `email.sent` /
- *    `email.failed`. Retried twice on failure ({@link OUTCOME_RETRY_DELAYS_MS}).
+ *    `email.failed`, then the workspace's bounce count (#560). Retried
+ *    twice on failure ({@link OUTCOME_RETRY_DELAYS_MS}).
  * 2. Still failing: a degraded transaction saves the status and the
- *    suppressions WITHOUT the webhook events, logged at `error` as
- *    `Webhook events not recorded for a sent email`. The mail went out, so
- *    a webhook problem (a bug, an oversized payload, a constraint) must not
- *    leave the row to its lease and send it again on every lease, forever:
- *    those events are lost instead.
+ *    suppressions WITHOUT the webhook events and the count, logged at
+ *    `error` as `Webhook events not recorded for a sent email`. The mail
+ *    went out, so a problem with either (a bug, an oversized payload, a
+ *    constraint) must not leave the row to its lease and send it again on
+ *    every lease, forever: they are lost instead.
  * 3. The degraded write failing too (the database is unavailable) is
  *    thrown; the caller leaves the row to its lease (at-least-once).
  *
@@ -211,6 +213,8 @@ export async function recordSendOutcome(
         outcome.values,
         withEvents ? outcome.events : [],
       );
+      /** Only by the claim that saved the outcome, so a bounce counts once. */
+      if (withEvents && rowSaved) await countBounces(tx, email.apiKeyId, filed.length);
       return { bounced: filed, saved: rowSaved };
     });
 
@@ -240,6 +244,7 @@ export async function recordSendOutcome(
         ...bounces.map(() => "email.bounced"),
         ...(recorded.saved ? outcome.events.map((e) => e.event) : []),
       ],
+      uncountedBounces: recorded.saved ? bounces.length : 0,
       sqlState: sqlStateOf(lastError),
       error: loggableError(lastError),
     });

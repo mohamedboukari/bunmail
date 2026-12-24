@@ -459,7 +459,7 @@ bunmail/
 │   │   ├── workspaces/                   ← Workspaces (#508); see docs/workspaces.md
 │   │   │   ├── errors.ts                 ← WorkspaceLimitReachedError (#559)
 │   │   │   ├── models/                   ← workspaces, workspace_members, workspace_usage (#559), workspaceIdColumn() / optionalWorkspaceIdColumn()
-│   │   │   ├── services/                 ← a key's workspace (#520), memberships and roles (#526, #532), members (#533), create / rename / switch (#534), suspend (#558), limits (#559)
+│   │   │   ├── services/                 ← a key's workspace (#520), memberships and roles (#526, #532), members (#533), create / rename / switch (#534), suspend (#558), limits (#559), usage and rates (#560)
 │   │   │   └── types/                    ← DEFAULT_WORKSPACE_ID (ws_default), statuses, roles
 │   │   └── dmarc-reports/                ← DMARC `rua` aggregate report ingest (#41)
 │   │       ├── dmarc-reports.plugin.ts   ← Routes: list + get
@@ -765,7 +765,7 @@ Off unless `TLSRPT_ENABLED=true`. After each outbound MX session, `mailer-delive
 
 ### `workspaces` / `workspace_members` (#508)
 
-One instance serves several isolated workspaces (#508). `workspaces`: `id` (`ws_`; the default is `ws_default`), `name`, `slug` (UNIQUE, `^[a-z0-9][a-z0-9-]*$`), `status` (CHECK IN `active`, `suspended`), `status_changed_at` (the last suspension or reactivation, #558), six nullable `limit_*` integers (null is no limit, CHECK at least 1, #559), `created_at`. `workspace_usage`: `(workspace_id, day, shard)` PK, `recipients` accepted that UTC day (the sum of the shards), FK `workspaces` RESTRICT (#559). `workspace_members`: `(workspace_id, user_id)` PK, `role` (CHECK IN `owner`, `admin`, `member`), FK `workspaces` RESTRICT and `users` CASCADE, index on `user_id`. Every table that owns data has `workspace_id` (NOT NULL, FK RESTRICT, no default since migration `0051`, #528: every insert names its workspace); `audit_events` and `user_tokens` have a nullable one; the TLS report tables have none (instance-level). Migration `0049` moves every existing row and account into `ws_default` without a table rewrite. See [docs/workspaces.md](docs/workspaces.md).
+One instance serves several isolated workspaces (#508). `workspaces`: `id` (`ws_`; the default is `ws_default`), `name`, `slug` (UNIQUE, `^[a-z0-9][a-z0-9-]*$`), `status` (CHECK IN `active`, `suspended`), `status_changed_at` (the last suspension or reactivation, #558), six nullable `limit_*` integers (null is no limit, CHECK at least 1, #559), `created_at`. `workspace_usage`: `(workspace_id, day, shard)` PK, `recipients` accepted, `bounces` and `complaints` received that UTC day (each the sum of the shards), FK `workspaces` RESTRICT (#559, #560). `workspace_members`: `(workspace_id, user_id)` PK, `role` (CHECK IN `owner`, `admin`, `member`), FK `workspaces` RESTRICT and `users` CASCADE, index on `user_id`. Every table that owns data has `workspace_id` (NOT NULL, FK RESTRICT, no default since migration `0051`, #528: every insert names its workspace); `audit_events` and `user_tokens` have a nullable one; the TLS report tables have none (instance-level). Migration `0049` moves every existing row and account into `ws_default` without a table rewrite. See [docs/workspaces.md](docs/workspaces.md).
 
 ### `emails`
 
