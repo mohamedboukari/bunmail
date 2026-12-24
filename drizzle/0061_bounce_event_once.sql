@@ -1,0 +1,1 @@
+ALTER TABLE "counted_bounces" ADD COLUMN "hard" boolean DEFAULT false NOT NULL;

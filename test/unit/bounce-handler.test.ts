@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test";
 import { handleBounce } from "../../src/modules/bounces/services/bounce-handler.service.ts";
 import type {
   BounceHandlerDeps,
+  BounceNews,
   ReturnPathBinding,
 } from "../../src/modules/bounces/services/bounce-handler.service.ts";
 import type { ParsedBounce } from "../../src/modules/bounces/types/bounce.types.ts";
@@ -30,8 +31,8 @@ interface CallLog {
     expiresAt: Date | null | undefined;
   }>;
   markEmailBounced: string[];
-  /** Each bounce offered to the count (#560). */
-  counted: ReturnPathBinding[];
+  /** Each bounce offered to the record of the email (#560, #566). */
+  recorded: Array<{ binding: ReturnPathBinding; bounceType: "hard" | "soft" }>;
   markEmailBlocked: Array<{ emailId: string; lastError: string }>;
   events: Array<{ event: string; data: Record<string, unknown> }>;
   /** Every write, with the transaction it ran in (`null`: outside one). */
@@ -48,6 +49,8 @@ function makeDeps(opts: {
   enqueueFails?: boolean;
   /** A policy DSN for an email that is not `sent` (left alone). */
   emailNotSent?: boolean;
+  /** What the record of the email says about this bounce (#566). */
+  news?: BounceNews;
 }): {
   deps: BounceHandlerDeps<FakeTx>;
   calls: CallLog;
@@ -56,7 +59,7 @@ function makeDeps(opts: {
     isSuppressed: [],
     addFromBounce: [],
     markEmailBounced: [],
-    counted: [],
+    recorded: [],
     markEmailBlocked: [],
     events: [],
     writes: [],
@@ -103,10 +106,10 @@ function makeDeps(opts: {
         calls.writes.push({ write: "markEmailBounced", txId: inTx(tx) });
         calls.markEmailBounced.push(emailId);
       },
-      countBounce: async (tx, binding) => {
-        calls.writes.push({ write: "countBounce", txId: inTx(tx) });
-        calls.counted.push(binding);
-        return true;
+      recordBounce: async (tx, binding, bounceType) => {
+        calls.writes.push({ write: "recordBounce", txId: inTx(tx) });
+        calls.recorded.push({ binding, bounceType });
+        return opts.news ?? "first";
       },
       markEmailBlocked: async (tx, emailId, lastError) => {
         calls.writes.push({ write: "markEmailBlocked", txId: inTx(tx) });
@@ -297,18 +300,44 @@ describe("handleBounce: suppression kept (#191)", () => {
 
 /** Counting once per recipient (#564) is the database's: `workspace-rates.integration.test.ts`. */
 describe("handleBounce: counted for the workspace (#560)", () => {
-  test("every bounce is offered to the count, with its email and recipient", async () => {
+  test("every bounce is offered to the record, with its email and recipient", async () => {
     for (const opts of [{}, { keptSuppressionId: "sup_1" }]) {
       const { deps, calls } = makeDeps(opts);
       await handleBounce(HARD_BOUNCE, BOUND, deps);
-      expect(calls.counted).toEqual([BOUND]);
+      expect(calls.recorded).toEqual([{ binding: BOUND, bounceType: "hard" }]);
     }
+  });
+
+  test("with the type after escalation", async () => {
+    const existing = { id: "sup_1", bounceType: "soft" };
+    const { deps, calls } = makeDeps({ existing });
+    await handleBounce(SOFT_BOUNCE, BOUND, deps);
+    expect(calls.recorded).toEqual([{ binding: BOUND, bounceType: "hard" }]);
   });
 
   test("a policy DSN is about the sender: not counted", async () => {
     const { deps, calls } = makeDeps({});
     await handleBounce(POLICY_BOUNCE, BOUND, deps);
-    expect(calls.counted).toEqual([]);
+    expect(calls.recorded).toEqual([]);
+  });
+});
+
+describe("handleBounce: email.bounced only when there is news (#566)", () => {
+  test("a repeat files the suppression and marks the email, and fires nothing", async () => {
+    const { deps, calls } = makeDeps({ news: "repeat" });
+    const result = await handleBounce(HARD_BOUNCE, BOUND, deps);
+    expect(calls.events).toEqual([]);
+    expect(calls.addFromBounce).toHaveLength(1);
+    expect(calls.markEmailBounced).toEqual([BOUND.email.id]);
+    expect(calls.transactions).toEqual(["committed"]);
+    expect(result).toMatchObject({ outcome: "applied", suppressionId: "sup_new123" });
+  });
+
+  test("a soft one that became hard fires again, as hard", async () => {
+    const { deps, calls } = makeDeps({ news: "hardened" });
+    await handleBounce(HARD_BOUNCE, BOUND, deps);
+    expect(calls.events).toHaveLength(1);
+    expect(calls.events[0]?.data).toMatchObject({ bounceType: "hard" });
   });
 });
 
@@ -321,7 +350,7 @@ describe("handleBounce: one transaction (#184)", () => {
     expect(calls.writes).toEqual([
       { write: "addFromBounce", txId: 1 },
       { write: "markEmailBounced", txId: 1 },
-      { write: "countBounce", txId: 1 },
+      { write: "recordBounce", txId: 1 },
       { write: "enqueueEvent", txId: 1 },
     ]);
     expect(calls.transactions).toEqual(["committed"]);

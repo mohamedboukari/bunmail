@@ -924,7 +924,7 @@ Retention: `TOMBSTONE_RETENTION_DAYS` (default 90): the existing 6h trash purge 
 
 ### `counted_bounces` (#564)
 
-The recipients of an email whose bounce message was counted for its workspace, so one that is sent again is not counted again (migration `0060`). `email_id` varchar(36), FK → emails.id `ON DELETE CASCADE`, and `recipient_index` integer, the recipient's position in the email, never the address; both are the PK.
+The recipients of an email whose bounce message was counted for its workspace, so one that is sent again is not counted again (migration `0060`) and fires no second `email.bounced` (#566). `email_id` varchar(36), FK → emails.id `ON DELETE CASCADE`, and `recipient_index` integer, the recipient's position in the email, never the address; both are the PK. `hard` boolean, NOT NULL DEFAULT false: a permanent bounce was reported, so a soft one that becomes hard fires once more (migration `0061`).
 
 ### `email_events` (#187)
 

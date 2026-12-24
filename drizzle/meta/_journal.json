@@ -428,6 +428,13 @@
       "when": 1798111115597,
       "tag": "0060_counted_bounces",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798113116220,
+      "tag": "0061_bounce_event_once",
+      "breakpoints": true
     }
   ]
 }
