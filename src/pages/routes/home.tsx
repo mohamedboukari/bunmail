@@ -11,13 +11,14 @@ import {
   type ZoneCheck,
 } from "../../modules/domains/services/sending-ip-dnsbl.service.ts";
 import { TimeDisplay } from "../components/time-display.tsx";
+import {
+  BOUNCE_RATE_WARNING_THRESHOLD,
+  COMPLAINT_RATE_WARNING_THRESHOLD,
+  formatRate,
+  sendingRates,
+} from "../../modules/workspaces/services/sending-rates.ts";
+import type { WorkspaceSending } from "../../modules/workspaces/types/workspace-sending.types.ts";
 import type { DbSnapshot } from "../../modules/metrics/services/db-gauges.service.ts";
-
-/**
- * Bounce rate above which the home page warns (#250): 2%, a common ceiling
- * before mailbox providers start filtering a sender's mail.
- */
-export const BOUNCE_RATE_WARNING_THRESHOLD = 0.02;
 
 /**
  * How long the most overdue email may wait before the System health card
@@ -29,10 +30,11 @@ export const QUEUE_STUCK_AFTER_SECONDS = 300;
 /**
  * Dashboard home page: shows an overview grid of stat cards.
  *
- * Stats are grouped into three sections:
+ * Stats are grouped into four sections:
  *   1. Outbound: totals + per-status, last-24h activity, success rate.
- *   2. Inbound: total received, last 24h, trash counts.
- *   3. Configuration: API keys, domains, templates, webhooks.
+ *   2. Usage and reputation (#560): recipients, bounce and complaint rates.
+ *   3. Inbound: total received, last 24h, trash counts.
+ *   4. Configuration: API keys, domains, templates, webhooks.
  *
  * Admins and the owner also get a link to the Invitations page (#217):
  * the sidebar is shared by every role and does not know the viewer's.
@@ -149,6 +151,8 @@ export function HomePage({
         />
       </div>
 
+      <SendingSection sending={stats.sending} />
+
       {/* ── Inbound emails ── */}
       <h2 class="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">
         Inbound
@@ -214,6 +218,67 @@ export function HomePage({
         </div>
       )}
     </BaseLayout>
+  );
+}
+
+/**
+ * Usage and reputation (#560), from the daily counters: unlike the figures
+ * above, purging emails or removing suppressions does not change them.
+ */
+function SendingSection({ sending }: { sending: WorkspaceSending }) {
+  const { today, thisMonth, dailyLimit, monthlyLimit, last30Days } = sending;
+  const rates = sendingRates(last30Days);
+  const usageHint = (since: string, limit: number | null) =>
+    limit === null ? since : `${since}, limit ${limit.toLocaleString()}`;
+  return (
+    <>
+      <h2 class="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">
+        Usage and reputation
+      </h2>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
+        <StatsCard
+          label="Recipients today"
+          value={today}
+          accent="border-teal-400"
+          hint={usageHint("since 00:00 UTC", dailyLimit)}
+        />
+        <StatsCard
+          label="Recipients this month"
+          value={thisMonth}
+          accent="border-teal-500"
+          hint={usageHint("since the 1st, UTC", monthlyLimit)}
+        />
+        <StatsCard
+          label="Recipients (30 days)"
+          value={last30Days.recipients}
+          accent="border-teal-600"
+        />
+        <StatsCard
+          label="Bounce rate (30 days)"
+          value={0}
+          displayValue={formatRate(rates.bounceRate, 1)}
+          accent={rates.bounceRateHigh ? "border-red-600" : "border-orange-400"}
+          hint={`${last30Days.bounces.toLocaleString()} bounced`}
+          warning={
+            rates.bounceRateHigh
+              ? `Above ${BOUNCE_RATE_WARNING_THRESHOLD * 100}%: remove bounced and stale addresses from your lists.`
+              : undefined
+          }
+        />
+        <StatsCard
+          label="Complaint rate (30 days)"
+          value={0}
+          displayValue={formatRate(rates.complaintRate, 2)}
+          accent={rates.complaintRateHigh ? "border-red-600" : "border-orange-400"}
+          hint={`${last30Days.complaints.toLocaleString()} reported as spam`}
+          warning={
+            rates.complaintRateHigh
+              ? `${COMPLAINT_RATE_WARNING_THRESHOLD * 100}% or more: send only to people who asked for it, and make it easy to unsubscribe.`
+              : undefined
+          }
+        />
+      </div>
+    </>
   );
 }
 

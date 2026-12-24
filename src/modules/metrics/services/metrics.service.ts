@@ -17,7 +17,8 @@ import { readDbSnapshot, type DbSnapshot } from "./db-gauges.service.ts";
  * the queue gauges are read from the database at scrape time.
  *
  * No label carries a domain, a recipient, an API key or a raw path, so
- * the number of series stays small and nothing personal is exposed.
+ * the number of series stays small and nothing personal is exposed. A
+ * workspace is labelled by its id, never its name (#560).
  */
 
 const registry = createRegistry();
@@ -189,6 +190,39 @@ gauge(
     }));
   },
 );
+
+/* ─── Workspaces ─── */
+
+/**
+ * The per-workspace counters (#560), read from the daily usage rows rather
+ * than bumped in memory: they are written inside transactions that can
+ * roll back. Every replica reports the same totals. One series each per
+ * workspace, those that never sent included, so a rate starts from 0.
+ */
+for (const [name, help, count] of [
+  [
+    "bunmail_workspace_recipients_total",
+    "Recipients of the emails a workspace had accepted, by workspace id.",
+    "recipients",
+  ],
+  [
+    "bunmail_workspace_bounces_total",
+    "Recipients of a workspace whose mail bounced, by workspace id.",
+    "bounces",
+  ],
+  [
+    "bunmail_workspace_complaints_total",
+    "Spam complaints about a workspace's mail, by workspace id.",
+    "complaints",
+  ],
+] as const) {
+  collectedCounter(registry, name, help, ["workspace"], async () =>
+    ((await dbSnapshot())?.workspaces ?? []).map((usage) => ({
+      labels: { workspace: usage.workspaceId },
+      value: usage[count],
+    })),
+  );
+}
 
 /* ─── Sending ─── */
 

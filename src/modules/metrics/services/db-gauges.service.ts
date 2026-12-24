@@ -4,6 +4,8 @@ import { emails } from "../../emails/models/email.schema.ts";
 import { webhookDeliveries } from "../../webhooks/models/webhook-delivery.schema.ts";
 import { suppressions } from "../../suppressions/models/suppression.schema.ts";
 import { workspaces } from "../../workspaces/models/workspace.schema.ts";
+import { readUsageTotals } from "../../workspaces/services/workspace-usage.service.ts";
+import type { SendingCounts } from "../../workspaces/types/workspace-sending.types.ts";
 
 /** The queue as one scrape sees it (#362). */
 export interface QueueSnapshot {
@@ -43,6 +45,8 @@ export interface DbSnapshot {
   webhooks: WebhookBacklog;
   /** Active suppressions (not expired) by reason, `other` for an unknown one. */
   suppressions: { reason: string; count: number }[];
+  /** Every workspace's totals since counting started (#560). */
+  workspaces: ({ workspaceId: string } & SendingCounts)[];
 }
 
 /** A scheduled email whose time has not come (#539): no work for the queue yet. */
@@ -126,10 +130,11 @@ export async function readSuppressionCounts(): Promise<
 
 /** Every database gauge, read in parallel. */
 export async function readDbSnapshot(): Promise<DbSnapshot> {
-  const [queue, webhooks, suppressionCounts] = await Promise.all([
+  const [queue, webhooks, suppressionCounts, usage] = await Promise.all([
     readQueueSnapshot(),
     readWebhookBacklog(),
     readSuppressionCounts(),
+    readUsageTotals(),
   ]);
-  return { queue, webhooks, suppressions: suppressionCounts };
+  return { queue, webhooks, suppressions: suppressionCounts, workspaces: usage };
 }

@@ -414,6 +414,13 @@
       "when": 1798105676312,
       "tag": "0058_workspace_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798108089595,
+      "tag": "0059_workspace_rates",
+      "breakpoints": true
     }
   ]
 }

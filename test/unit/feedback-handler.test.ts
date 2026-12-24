@@ -29,6 +29,8 @@ interface Calls {
     emailId: string;
     verified: boolean;
   }>;
+  /** The API key of each counted complaint (#560). */
+  counted: string[];
   unsubscribes: Array<{
     recipient: string;
     source: string;
@@ -81,6 +83,7 @@ function makeDeps(opts: {
   const calls: Calls = {
     lookups: [],
     complaints: [],
+    counted: [],
     unsubscribes: [],
     events: [],
     dkimChecks: 0,
@@ -116,6 +119,10 @@ function makeDeps(opts: {
         calls.writes.push({ write: "addFromComplaint", txId: inTx(tx) });
         calls.complaints.push(input);
         return (opts.complaintChanged ?? true) ? { id: "sup_1" } : undefined;
+      },
+      countComplaint: async (tx, apiKeyId) => {
+        calls.writes.push({ write: "countComplaint", txId: inTx(tx) });
+        calls.counted.push(apiKeyId);
       },
       unsubscribe: async (target, source) => {
         calls.unsubscribes.push({
@@ -202,6 +209,7 @@ describe("handleFeedbackReport", () => {
     const result = await handleFeedbackReport(makeReport(), deps);
 
     expect(result).toEqual({ outcome: "complained", emailId: "msg_1" });
+    expect(calls.counted).toEqual(["key_1"]);
     expect(calls.lookups).toEqual(["abc@mail.example.com"]);
     /** A passing signature of a domain not listed: stored, but not verified. */
     expect(calls.complaints).toEqual([
@@ -243,6 +251,7 @@ describe("handleFeedbackReport", () => {
     const result = await handleFeedbackReport(makeReport(), deps);
     expect(result.outcome).toBe("already-complained");
     expect(calls.events).toHaveLength(0);
+    expect(calls.counted).toHaveLength(0);
   });
 
   test("no or unknown Message-ID: dropped, nothing written, DKIM not checked", async () => {
@@ -318,6 +327,8 @@ describe("handleFeedbackReport", () => {
     const result = await handleFeedbackReport(makeReport(), deps);
     expect(result.outcome).toBe("complained-no-recipient");
     expect(calls.complaints).toHaveLength(0);
+    /** Nothing tells a repeated report from a first one (#560). */
+    expect(calls.counted).toHaveLength(0);
     expect(calls.events).toHaveLength(1);
     expect(calls.events[0]?.data["recipient"]).toBeNull();
   });
@@ -364,6 +375,7 @@ describe("handleFeedbackReport: one transaction (#184)", () => {
     expect(calls.writes).toEqual([
       { write: "addFromComplaint", txId: 1 },
       { write: "enqueueEvent", txId: 1 },
+      { write: "countComplaint", txId: 1 },
     ]);
     expect(calls.transactions).toEqual(["committed"]);
   });

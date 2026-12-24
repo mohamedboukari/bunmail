@@ -4,9 +4,11 @@ import { serializeEmail } from "../../src/modules/emails/serializations/email.se
 import { deliveryRates } from "../../src/modules/emails/services/delivery-rates.ts";
 import type { DeliveryState } from "../../src/modules/emails/models/email.schema.ts";
 import type { Email } from "../../src/modules/emails/types/email.types.ts";
+import { NOTHING_SENT } from "../../src/modules/workspaces/services/workspace-usage.service.ts";
 import type { DashboardStats } from "../../src/modules/emails/services/stats.service.ts";
 import { EmailDetailPage } from "../../src/pages/routes/email-detail.tsx";
-import { BOUNCE_RATE_WARNING_THRESHOLD, HomePage } from "../../src/pages/routes/home.tsx";
+import { HomePage } from "../../src/pages/routes/home.tsx";
+import { BOUNCE_RATE_WARNING_THRESHOLD } from "../../src/modules/workspaces/services/sending-rates.ts";
 
 /**
  * Delivery visibility (#250): the per-MX delivery state in the API and on
@@ -375,6 +377,7 @@ describe("HomePage: bounce rate card (#250)", () => {
     bouncedLast24h: 0,
     successRate: null,
     bounceRate: 0,
+    sending: NOTHING_SENT,
     inboundTotal: 0,
     inboundLast24h: 0,
     emailsInTrash: 0,

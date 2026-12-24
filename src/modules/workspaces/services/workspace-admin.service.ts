@@ -18,6 +18,7 @@ import {
 import type { WorkspaceLimitsForm } from "../types/workspace-limits.types.ts";
 import { setMembership } from "./membership.service.ts";
 import { changedLimits, parseWorkspaceLimits } from "./workspace-limit-values.ts";
+import { NOTHING_SENT, readSending } from "./workspace-usage.service.ts";
 import {
   normalizeWorkspaceName,
   slugFromName,
@@ -28,6 +29,7 @@ import {
  * The workspaces of the instance, for the instance owner (#534): list
  * them, create one, rename one, suspend or reactivate one (#558), limit
  * one (#559). It says which workspaces exist, never what is in them:
+ * numbers aside (#560),
  * opening one takes a membership, like for everyone else.
  *
  * Every change runs under the `bunmail:owner` advisory lock, like
@@ -54,25 +56,29 @@ const LIMIT_COLUMNS = {
   limitAttachmentMb: workspaces.limitAttachmentMb,
 };
 
-/** Every workspace, by name. `viewerId` decides `isMember`. */
+/** Every workspace, by name, with its usage and rates (#560). `viewerId` decides `isMember`. */
 export async function listWorkspaces(viewerId: string): Promise<WorkspaceSummary[]> {
-  return withSanitizedErrors(() =>
-    db
-      .select({
-        id: workspaces.id,
-        name: workspaces.name,
-        createdAt: workspaces.createdAt,
-        suspended: sql<boolean>`${workspaces.status} = 'suspended'`,
-        statusChangedAt: workspaces.statusChangedAt,
-        members: sql<number>`count(${workspaceMembers.userId})::int`,
-        isMember: sql<boolean>`coalesce(bool_or(${workspaceMembers.userId} = ${viewerId}), false)`,
-        limits: LIMIT_COLUMNS,
-      })
-      .from(workspaces)
-      .leftJoin(workspaceMembers, eq(workspaceMembers.workspaceId, workspaces.id))
-      .groupBy(workspaces.id)
-      .orderBy(sql`lower(${workspaces.name})`, workspaces.id),
-  );
+  const rows = db
+    .select({
+      id: workspaces.id,
+      name: workspaces.name,
+      createdAt: workspaces.createdAt,
+      suspended: sql<boolean>`${workspaces.status} = 'suspended'`,
+      statusChangedAt: workspaces.statusChangedAt,
+      members: sql<number>`count(${workspaceMembers.userId})::int`,
+      isMember: sql<boolean>`coalesce(bool_or(${workspaceMembers.userId} = ${viewerId}), false)`,
+      limits: LIMIT_COLUMNS,
+    })
+    .from(workspaces)
+    .leftJoin(workspaceMembers, eq(workspaceMembers.workspaceId, workspaces.id))
+    .groupBy(workspaces.id)
+    .orderBy(sql`lower(${workspaces.name})`, workspaces.id);
+  return withSanitizedErrors(async () => {
+    const [list, sending] = await Promise.all([rows, readSending()]);
+    return list.map((workspace) =>
+      Object.assign(workspace, { sending: sending.get(workspace.id) ?? NOTHING_SENT }),
+    );
+  });
 }
 
 /** Whether the account still owns the instance, read under the lock. */

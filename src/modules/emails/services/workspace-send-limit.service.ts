@@ -1,4 +1,4 @@
-import { and, eq, gte, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { config } from "../../../config.ts";
 import { BYTES_PER_MB } from "../../../config/smtp.ts";
 import { db } from "../../../db/index.ts";
@@ -7,6 +7,14 @@ import { parseRecipients } from "../../../utils/recipients.ts";
 import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
 import { workspaceUsage } from "../../workspaces/models/workspace-usage.schema.ts";
 import { workspaces } from "../../workspaces/models/workspace.schema.ts";
+import {
+  addUsage,
+  freeShard,
+  LIMITED_SHARD,
+  MONTH_START,
+  sumOf,
+  TODAY,
+} from "../../workspaces/services/workspace-usage.service.ts";
 import { SendLimitReachedError } from "../errors.ts";
 import type { Tx } from "../types/email.types.ts";
 import { secondsUntilRestart } from "./send-period.ts";
@@ -15,23 +23,6 @@ import { secondsUntilRestart } from "./send-period.ts";
  * The limits of a workspace on sending (#559): recipients per UTC day and
  * per UTC month, and the size of an email's attachments.
  */
-
-/** Today in UTC, on the database clock. */
-const TODAY = sql`(NOW() AT TIME ZONE 'UTC')::date`;
-
-/** Recipients in `workspace_usage` rows, as a number (`sum` is a bigint). */
-function recipientsSum(filter?: SQL): SQL<number> {
-  const where = filter === undefined ? sql`` : sql` filter (where ${filter})`;
-  return sql`coalesce(sum(${workspaceUsage.recipients})${where}, 0)::float8`.mapWith(
-    Number,
-  );
-}
-
-/** The shard whose row every send of a limited workspace locks. */
-const LIMITED_SHARD = 0;
-
-/** How many shards the sends of a workspace without a send limit spread over. */
-const FREE_SHARDS = 16;
 
 /** The email being accepted. */
 interface CountedEmail {
@@ -74,27 +65,20 @@ export async function countSend(tx: Tx, email: CountedEmail): Promise<void> {
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId));
   const limited = limits !== undefined && (limits.day !== null || limits.month !== null);
-  const shard = limited ? LIMITED_SHARD : 1 + Math.floor(Math.random() * FREE_SHARDS);
-  await tx
-    .insert(workspaceUsage)
-    .values({ workspaceId, day: TODAY, shard, recipients })
-    .onConflictDoUpdate({
-      target: [workspaceUsage.workspaceId, workspaceUsage.day, workspaceUsage.shard],
-      set: { recipients: sql`${workspaceUsage.recipients} + excluded.recipients` },
-    });
+  await addUsage(tx, workspaceId, limited ? LIMITED_SHARD : freeShard(), { recipients });
 
   if (!limited) return;
 
   const [usage] = await tx
     .select({
-      today: recipientsSum(eq(workspaceUsage.day, TODAY)),
-      month: recipientsSum(),
+      today: sumOf(workspaceUsage.recipients, eq(workspaceUsage.day, TODAY)),
+      month: sumOf(workspaceUsage.recipients),
     })
     .from(workspaceUsage)
     .where(
       and(
         eq(workspaceUsage.workspaceId, workspaceId),
-        gte(workspaceUsage.day, sql`date_trunc('month', ${TODAY})::date`),
+        gte(workspaceUsage.day, MONTH_START),
       ),
     );
   /** Unreachable: an aggregate without groups always answers one row. */

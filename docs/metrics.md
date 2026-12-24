@@ -64,7 +64,7 @@ instances:
 
 ## Metrics
 
-No label carries an email address, a domain, an API key or a raw path, so the number of series stays small and nothing personal leaves the server.
+No label carries an email address, a domain, an API key or a raw path, so the number of series stays small and nothing personal leaves the server. A workspace is labelled by its id, never its name (#560): three series per workspace.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
@@ -90,6 +90,9 @@ No label carries an email address, a domain, an API key or a raw path, so the nu
 | `bunmail_tracking_requests_total` | counter | `kind` (`open`, `click`), `result` (`recorded`, `deduped`, `capped`, `invalid`, `untracked`) | Open pixel and click redirect requests (#187): `deduped` the same email, type and link within 60 s, `capped` the email's cap (20 opens, 50 clicks) or the per-second budget, `invalid` a token that did not verify or a revoked click link (#424) (404 or 429), `untracked` served with nothing to record (`TRACKING_ENABLED` off, the email not tracked or gone, a `HEAD`) |
 | `bunmail_webhook_deliveries_pending` | gauge | | Webhook deliveries still to make, including scheduled retries |
 | `bunmail_webhook_deliveries_due` | gauge | | Pending webhook deliveries due now |
+| `bunmail_workspace_recipients_total` | counter | `workspace` (id) | Recipients of the emails the workspace had accepted (#559) |
+| `bunmail_workspace_bounces_total` | counter | `workspace` (id) | Its recipients whose mail bounced, hard or soft (#560, see [workspaces.md](workspaces.md#usage-and-rates-560)) |
+| `bunmail_workspace_complaints_total` | counter | `workspace` (id) | Spam complaints about its mail (#560) |
 | `bunmail_suppressions` | gauge | `reason` (`bounce`, `complaint`, `manual`, `unsubscribe`, `other`) | Active suppressions (not expired) |
 
 `area` is a fixed set: `api/v1/<resource>` for each REST module (`emails`, `domains`, `webhooks`, ...), `api/v1/other`, `api/docs`, `dashboard`, `unsubscribe`, `tracking` (`/t/`, #187), `health`, `metrics` and `other` (anything else, scanners included).
@@ -98,7 +101,7 @@ SMTP rejection `reason`s: `rate_limited`, `dnsbl`, `auth_rate_limited`, `auth_fa
 
 The database gauges (the queue, the webhook backlog, the suppressions) come from three small queries per scrape, run in parallel and cached 15 seconds so several scrapers share them; a read slower than 5 seconds counts as failed (`bunmail_metrics_db_up 0`), so a hung database cannot hang the scrape. The queue query reads only `queued` and `sending` rows and the webhook one only `pending` rows, so history costs nothing. Suppressions are a gauge read from the table rather than a counter bumped on insert: bounce and complaint suppressions are written inside retried transactions, where a counter could count a write that was rolled back. Counters and histograms live in the process and start from zero after a restart; Prometheus's `rate()` and `increase()` handle that.
 
-**Several replicas** (#185): scrape each replica. Counters and histograms are per replica and add up with `sum()`; the database gauges read the same database on every replica, so take `max()` of them, not `sum()`.
+**Several replicas** (#185): scrape each replica. Counters and histograms are per replica and add up with `sum()`; the database gauges and the `bunmail_workspace_*` counters read the same database on every replica, so take `max()` of them, not `sum()`. Those counters also survive a restart.
 
 ## On the dashboard
 
@@ -123,6 +126,11 @@ groups:
             / sum(rate(bunmail_emails_finished_total{status!="cancelled"}[1h])) > 0.05
         for: 30m
         annotations: { summary: "Over 5% of emails bounced or failed in the last hour" }
+      - alert: BunMailWorkspaceComplaints
+        expr: |
+          max by (workspace) (increase(bunmail_workspace_complaints_total[7d]))
+            / max by (workspace) (increase(bunmail_workspace_recipients_total[7d]) > 1000) > 0.001
+        annotations: { summary: "Workspace {{ $labels.workspace }}: 0.1% or more of recipients complained this week" }
       - alert: BunMailServerErrors
         expr: sum(rate(bunmail_http_requests_total{code_class="5xx"}[5m])) > 0.1
         for: 10m

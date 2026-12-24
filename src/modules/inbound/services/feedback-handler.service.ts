@@ -34,6 +34,7 @@ import {
 } from "../../suppressions/services/unsubscribe.service.ts";
 import type { AddFromComplaintInput } from "../../suppressions/types/suppression.types.ts";
 import { enqueueEvent } from "../../webhooks/services/webhook-dispatch.service.ts";
+import { countComplaint } from "../../workspaces/services/workspace-usage.service.ts";
 import { config } from "../../../config.ts";
 import { logger } from "../../../utils/logger.ts";
 import { loggableError } from "../../../utils/db-error.ts";
@@ -116,6 +117,8 @@ export interface FeedbackHandlerDeps<T> {
     tx: T,
     input: AddFromComplaintInput,
   ) => Promise<{ id: string } | undefined>;
+  /** Adds one complaint to the count of the key's workspace (#560). */
+  countComplaint: (tx: T, apiKeyId: string) => Promise<void>;
   /** The #249 unsubscribe path (its own transaction); `true` when it created the suppression. */
   unsubscribe: (target: UnsubscribeTarget, source: "fbl") => Promise<boolean>;
   /**
@@ -314,7 +317,11 @@ export async function handleFeedbackReport<T>(
       ...complaintContext,
       originalRcptTo: report.originalRcptTo.map((address) => redactEmail(address)),
     });
-    /** No state change to commit with: the event gets a transaction of its own. */
+    /**
+     * No state change to commit with: the event gets a transaction of its
+     * own. Not counted (#560): nothing tells a second report from the
+     * first, so one report sent over and over would raise the rate.
+     */
     await recorded(complaintContext, () =>
       deps.transaction((tx) =>
         deps.enqueueEvent(tx, "email.complained", payload, {
@@ -338,6 +345,7 @@ export async function handleFeedbackReport<T>(
         await deps.enqueueEvent(tx, "email.complained", payload, {
           apiKeyId: original.apiKeyId,
         });
+        await deps.countComplaint(tx, original.apiKeyId);
       }
       return changed;
     }),
@@ -549,6 +557,7 @@ export async function handleInboundFeedbackReport(
     findEmailByMessageId,
     transaction: (work) => db.transaction(work),
     addFromComplaint: (tx, input) => addFromComplaint(input, tx),
+    countComplaint,
     unsubscribe,
     enqueueEvent,
     verifyDkim: () => verifyReportDkim(raw, rawBytes, dkimDeps),

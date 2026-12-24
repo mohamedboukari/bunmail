@@ -120,11 +120,11 @@ When `processEmail`'s SMTP send throws an error, the catch block parses the erro
 | **Soft (4xx)**: `452 4.2.2 mailbox full`, `421 greylist`, etc. | Retried with backoff (5 m, 15 m, 30 m, 1 h, 2 h, then every 4 h) until the email is `MAIL_RETRY_MAX_AGE_HOURS` old (#180), then `failed`. When the window runs out and a recipient's **last** failure was exactly `4.2.2` (mailbox full, #250), that recipient gets a 24-hour soft suppression (`bounceType: "soft"`, through `addFromBounce`, so a permanent row is never weakened) and a soft `email.bounced` (`source: "inline"`), in the outcome transaction. `4.2.0`, `4.7.x` and every other 4xx get neither: they say nothing reliable about the mailbox. There is no soft → hard escalation on this path. |
 | **Non-SMTP error**: DNS resolution failure, socket timeout, TLS handshake error, MTA-STS refusal | Retried with backoff. An IP address or port in the error (`connect ECONNREFUSED 5.6.7.8:25`) is never read as a status code. Infrastructure problems don't tell us anything about the recipient: when the window runs out the email is `failed` with no suppression and no bounce event, whatever the error text says. |
 
-Auto-suppression on inline 5xx fires on **attempt 1**: no point waiting for further retries to confirm what the receiver already told us authoritatively.
+Auto-suppression on inline 5xx fires on **attempt 1**: no point waiting for further retries to confirm what the receiver already told us authoritatively. Each bounced recipient also adds one to the workspace's bounce count (#560), in the outcome transaction.
 
 ## Async DSN → suppression flow
 
-When a DSN parses cleanly as a hard or soft bounce and arrived at a verified return path, the bounce handler does five things for the email and recipient that return path names (see [Signed return paths](#signed-return-paths-236)):
+When a DSN parses cleanly as a hard or soft bounce and arrived at a verified return path, the bounce handler does six things for the email and recipient that return path names (see [Signed return paths](#signed-return-paths-236)):
 
 1. **Look up existing suppression** for `(api_key_id, recipient)`.
 2. **Decide hard vs soft** with escalation:
@@ -135,7 +135,9 @@ When a DSN parses cleanly as a hard or soft bounce and arrived at a verified ret
 4. **Mark the original email row**: `status = 'bounced'`, only if the queue has finished with it (`sent` or `failed`); a row still being retried keeps its status so its other recipients are still attempted. The dashboard / `GET /emails?status=bounced` filter then shows it correctly.
 5. **Enqueue the `email.bounced` webhook** (a `webhook_deliveries` row per subscribed webhook, see [webhooks.md](webhooks.md#transactional-outbox-184)) with the original email id, recipient, bounce type, status, diagnostic, and `suppressionId` (so receivers can cross-reference the suppression in effect: the one just written, or the permanent one left in place).
 
-Steps 3 to 5 are one transaction (#184): the suppression, the status and the event commit together or not at all. A failure is logged (`Bounce not recorded: transaction rolled back`) and the receiver answers the DSN with `451`, so the sending MTA delivers it again later.
+6. **Count it** for the workspace (#560), only if step 4 changed the row or step 3 wrote a suppression, and the suppression on file did not come from this same email: a DSN that is sent again counts nothing. See [workspaces.md](workspaces.md#usage-and-rates-560).
+
+Steps 3 to 6 are one transaction (#184): the suppression, the status, the event and the count commit together or not at all. A failure is logged (`Bounce not recorded: transaction rolled back`) and the receiver answers the DSN with `451`, so the sending MTA delivers it again later.
 
 ### Policy DSNs (#250)
 

@@ -11,6 +11,10 @@ import {
   type WorkspaceLimitName,
 } from "../../modules/workspaces/types/workspace-limits.types.ts";
 import { maxOfLimit } from "../../modules/workspaces/services/workspace-limit-values.ts";
+import {
+  formatRate,
+  sendingRates,
+} from "../../modules/workspaces/services/sending-rates.ts";
 import { INVITE_NAME_MAX_LENGTH } from "../../modules/users/services/invite-policy.service.ts";
 
 /** Props for the Workspaces page (#534). */
@@ -132,10 +136,44 @@ function LimitsForm({ workspace }: { workspace: WorkspaceSummary }) {
   );
 }
 
+/** One rate of a workspace, in red with the word "high" when it needs a look. */
+function Rate({ label, value, high }: { label: string; value: string; high: boolean }) {
+  return (
+    <p class={high ? "font-medium text-red-600 dark:text-red-400" : ""} safe>
+      {`${label} ${value}${high ? " (high)" : ""}`}
+    </p>
+  );
+}
+
+/** What a workspace sent and what came back (#560): counts only. */
+function SendingCell({ workspace }: { workspace: WorkspaceSummary }) {
+  const { today, thisMonth, last30Days } = workspace.sending;
+  const rates = sendingRates(last30Days);
+  return (
+    <div class="text-xs space-y-0.5">
+      <p safe>{`${last30Days.recipients.toLocaleString()} recipients`}</p>
+      <Rate
+        label="Bounces"
+        value={formatRate(rates.bounceRate, 1)}
+        high={rates.bounceRateHigh}
+      />
+      <Rate
+        label="Complaints"
+        value={formatRate(rates.complaintRate, 2)}
+        high={rates.complaintRateHigh}
+      />
+      <p class="text-gray-400 dark:text-gray-500" safe>
+        {`Today ${today.toLocaleString()}, this month ${thisMonth.toLocaleString()}`}
+      </p>
+    </div>
+  );
+}
+
 /**
  * Workspaces page (#534, instance owner only): every workspace with its
- * number of members, a form to create one, and to rename, suspend and
- * limit (#559) each. What is in a workspace is never shown here. Every dynamic value is escaped.
+ * number of members and what it sent (#560), a form to create one, and to
+ * rename, suspend and limit (#559) each. What is in a workspace is never
+ * shown here, only counts. Every dynamic value is escaped.
  */
 export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageProps) {
   return (
@@ -176,6 +214,7 @@ export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageP
             <tr class="border-b border-gray-200 dark:border-gray-800">
               <th class={TH_CLASS}>Name</th>
               <th class={TH_CLASS}>Members</th>
+              <th class={TH_CLASS}>Last 30 days</th>
               <th class={TH_CLASS}>Created</th>
               <th class={TH_CLASS}>Actions</th>
             </tr>
@@ -196,6 +235,9 @@ export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageP
                 </td>
                 <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
                   {workspace.members}
+                </td>
+                <td class="px-4 py-3 text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                  <SendingCell workspace={workspace} />
                 </td>
                 <td class="px-4 py-3 text-gray-500 dark:text-gray-400 whitespace-nowrap">
                   <TimeDisplay value={workspace.createdAt} />

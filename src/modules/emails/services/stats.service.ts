@@ -7,6 +7,11 @@ import { templates } from "../../templates/models/template.schema.ts";
 import { webhooks } from "../../webhooks/models/webhook.schema.ts";
 import { inboundEmails } from "../../inbound/models/inbound-email.schema.ts";
 import { logger } from "../../../utils/logger.ts";
+import {
+  NOTHING_SENT,
+  readSending,
+} from "../../workspaces/services/workspace-usage.service.ts";
+import type { WorkspaceSending } from "../../workspaces/types/workspace-sending.types.ts";
 import { deliveryRates } from "./delivery-rates.ts";
 import { waitingScheduled } from "./email-schedule.service.ts";
 
@@ -48,6 +53,8 @@ export interface DashboardStats {
    * neither.
    */
   bounceRate: number;
+  /** Recipients, bounces and complaints from the daily counters (#560). */
+  sending: WorkspaceSending;
   /** Total inbound emails (non-trashed) */
   inboundTotal: number;
   /** Inbound emails received within the last 24h */
@@ -158,6 +165,7 @@ export async function getDashboardStats(workspaceId: string): Promise<DashboardS
     domainCount,
     templateCount,
     webhookCount,
+    sending,
   ] = await Promise.all([
     emailStatsQuery,
     emailsTrashQuery,
@@ -167,6 +175,7 @@ export async function getDashboardStats(workspaceId: string): Promise<DashboardS
     domainCountQuery,
     templateCountQuery,
     webhookCountQuery,
+    readSending(workspaceId),
   ]);
 
   const sent = emailStats[0]?.sent ?? 0;
@@ -186,6 +195,7 @@ export async function getDashboardStats(workspaceId: string): Promise<DashboardS
     bouncedLast24h: emailStats[0]?.bouncedLast24h ?? 0,
     successRate,
     bounceRate,
+    sending: sending.get(workspaceId) ?? NOTHING_SENT,
     inboundTotal: inboundStats?.total ?? 0,
     inboundLast24h: inboundStats?.last24h ?? 0,
     emailsInTrash: emailsTrashRow?.count ?? 0,

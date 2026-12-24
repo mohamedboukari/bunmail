@@ -475,7 +475,8 @@ export async function enqueueDelivery(opts: {
 }
 
 /** Tables a test may make a write fail on, and the column it matches. */
-type FailableTable = "webhook_deliveries" | "emails" | "suppressions" | "inbound_emails";
+type FailableTable =
+  "webhook_deliveries" | "emails" | "suppressions" | "inbound_emails" | "workspace_usage";
 
 /** Triggers installed by {@link failWritesWhere} and not removed yet. */
 const injectedTriggers: Array<{ table: FailableTable; name: string }> = [];
