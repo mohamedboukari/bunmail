@@ -237,7 +237,7 @@ export const findActiveSession = mock((token: string): Promise<ActiveSession | n
       isInstanceOwner: s.role === "owner",
       assurance: s.assurance,
       workspaceId: "ws_default",
-      workspaces: [{ id: "ws_default", name: "Default" }],
+      workspaces: [{ id: "ws_default", name: "Default", suspended: false }],
       /** No second factor (#220, #223): its SQL and the 2FA flows are integration-tested. */
       hasSecondFactor: false,
       /** No SSO link (#224): integration-tested. */

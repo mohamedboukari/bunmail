@@ -261,6 +261,9 @@ export interface AuditMetadataByAction {
   "workspace.renamed": { from: string };
   /** Recorded in the workspace entered; never says which one was left (#534). */
   "workspace.switched": null;
+  /** Suspended or reactivated by the instance owner (#558). */
+  "workspace.suspended": null;
+  "workspace.reactivated": null;
   "api_key.created": { isAdmin: boolean; allowedSenders: number };
   "api_key.updated": { fields: string[]; allowedSenders?: number };
   "api_key.admin_changed": { isAdmin: boolean };
@@ -353,6 +356,8 @@ export const AUDIT_ACTION_LABELS: { readonly [A in AuditAction]: string } = {
   "workspace.created": "Workspace created",
   "workspace.renamed": "Workspace renamed",
   "workspace.switched": "Switched to the workspace",
+  "workspace.suspended": "Workspace suspended",
+  "workspace.reactivated": "Workspace reactivated",
   "api_key.created": "API key created",
   "api_key.updated": "API key updated",
   "api_key.admin_changed": "API key admin flag changed",

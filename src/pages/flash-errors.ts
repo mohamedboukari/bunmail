@@ -14,6 +14,7 @@ import {
   SubjectRequiredError,
   TooManyAttachmentsError,
   TooManyRecipientsError,
+  WorkspaceSuspendedError,
 } from "../modules/emails/errors.ts";
 import {
   InactiveApiKeyError,
@@ -96,6 +97,7 @@ export function sendErrorFlash(error: unknown): Flash {
   if (error instanceof SuppressedRecipientError) return "send_recipient_suppressed";
   if (error instanceof UnauthorizedSenderError) return "send_sender_not_allowed";
   if (error instanceof InactiveApiKeyError) return "send_key_revoked";
+  if (error instanceof WorkspaceSuspendedError) return "send_workspace_suspended";
   /** Any other refusal on its input: none of them is reachable from the form. */
   if (error instanceof EmailSendRejectedError) return "send_rejected";
   return "send_failed";

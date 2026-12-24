@@ -226,6 +226,9 @@ export const FLASH_MESSAGES = {
     "The sender address is not in this API key's allowed-senders list.",
   ),
   send_key_revoked: failure("This API key has been revoked."),
+  send_workspace_suspended: failure(
+    "Nothing was sent: this workspace is suspended. Contact the operator of this BunMail instance.",
+  ),
   send_attachment_type_blocked: failure(
     "An attachment's file type is not allowed (executables and scripts are blocked).",
   ),
@@ -342,6 +345,16 @@ export const FLASH_MESSAGES = {
   workspace_name_taken: failure("Another workspace already has that name."),
   workspace_not_found: failure("Workspace not found."),
   workspace_unchanged: failure("Nothing to change: the workspace already has that name."),
+  workspace_suspended: success(
+    "Workspace suspended. It cannot send any more, and the emails it had waiting are held.",
+  ),
+  workspace_reactivated: success(
+    "Workspace reactivated. It can send again, and its waiting emails are on their way.",
+  ),
+  workspace_default: failure("The default workspace cannot be suspended."),
+  workspace_status_unchanged: failure(
+    "Nothing to change: the workspace is already in that state.",
+  ),
 
   /* ─── Invitations (#217) ─── */
   invite_invalid_email: failure("Enter one valid email address."),

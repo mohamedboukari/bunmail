@@ -11,7 +11,7 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: parts 1, 2 and 3.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. The instance owner creates workspaces, and every account switches between its own. Part 2 is split in three (#520, #521, #522):
+**Status: parts 1, 2 and 3, and suspension from part 4.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. The instance owner creates workspaces, and every account switches between its own. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
 - **2B (#521), done:** the API and background work.
@@ -33,6 +33,12 @@ Part 3 is split in three as well (#532, #533, #534):
   - **Invitations:** into the inviter's current workspace, existing accounts included. See [below](#invitations-533).
 - **3C (#534), done:** creating, renaming and switching workspaces. See [below](#creating-and-renaming-534).
 
+Part 4 is split in three (#558, #559, #560):
+
+- **4A (#558), done:** suspending and reactivating a workspace. See [below](#suspending-558).
+- **4B (#559):** limits per workspace.
+- **4C (#560):** bounce and complaint rates, usage and metrics per workspace.
+
 With only the default workspace, an instance behaves as before, with two differences. Admins no longer see sign-ins and account changes in the audit log, only the owner does (#528). Admins also no longer deactivate, delete or reset accounts: they remove members from the workspace (#533).
 
 ## Module layout
@@ -43,7 +49,7 @@ src/modules/workspaces/
   ├── services/key-workspace.service.ts ← keyWorkspace(apiKeyId): a key's workspace as a subquery (#520)
   ├── services/membership.service.ts ← setMembership, currentWorkspaceOf (#526), highestRoleOf, defaultWorkspaceRoleOf, workspaceAdminIds (#532), workspaceChoicesOf (#534), hasOtherActiveOwner, isOnlyActiveOwnerSomewhere (#533)
   ├── services/member-admin.service.ts ← list, change role, make owner, remove, leave, name an owner (#533)
-  ├── services/workspace-admin.service.ts ← list, create, rename, for the instance owner (#534)
+  ├── services/workspace-admin.service.ts ← list, create, rename (#534), suspend and reactivate (#558), for the instance owner
   ├── services/workspace-switch.service.ts ← the workspace a session works in (#534)
   ├── services/workspace-name.service.ts ← pure: names and slugs (#534)
   ├── services/member-policy.service.ts ← pure: who may act on which member, which buttons (#533)
@@ -63,6 +69,7 @@ The Members page is `src/pages/plugins/members.plugin.tsx` and `src/pages/routes
 | `name` | varchar(100) | NOT NULL |
 | `slug` | varchar(63) | NOT NULL, UNIQUE, `^[a-z0-9][a-z0-9-]*$` |
 | `status` | varchar(10) | NOT NULL, default `active`, CHECK IN `active`, `suspended` |
+| `status_changed_at` | timestamptz | nullable: the last suspension or reactivation (#558, migration `0057`), null when there was none |
 | `created_at` | timestamptz | NOT NULL, default `now()` |
 
 ### `workspace_members`
@@ -175,7 +182,27 @@ Every page shows the current workspace under the logo. For an account in several
 
 **Two tabs.** The workspace belongs to the session, so after a switch in one tab, a form still open in another would act in the new workspace: an invitation sent to the wrong team. `dashboard.js` therefore sends the workspace a page was shown for with every form (`?ws=<id>`), and the session guard answers `409` when it is not the current one: nothing is done. The switch itself and the account pages (`/dashboard/account/*`) mean the same everywhere and are not checked. Without JavaScript nothing is sent and nothing is checked. This prevents a mistake; what a request may reach is still decided by the session alone (`src/pages/lib/page-workspace.tsx`).
 
-**Logs.** `info` `Workspace created` / `Workspace renamed` (`workspaceId`, `actorId`), `Workspace switched` (`from`, `workspaceId`, `userId`, `sessionId`) and `Dashboard POST refused: the page was shown for another workspace`; `warn` `Workspace action refused` and `Workspace switch refused` with the `reason`. Never a name.
+**Logs.** `info` `Workspace created` / `Workspace renamed` / `Workspace suspended` / `Workspace reactivated` (`workspaceId`, `actorId`), `Workspace switched` (`from`, `workspaceId`, `userId`, `sessionId`) and `Dashboard POST refused: the page was shown for another workspace`; `warn` `Workspace action refused` and `Workspace switch refused` with the `reason`. Never a name.
+
+## Suspending (#558)
+
+The instance owner suspends a workspace, or reactivates it, on the Workspaces page, one they do not belong to included. The default workspace cannot be suspended. Both are recorded in that workspace's audit log (`workspace.suspended`, `workspace.reactivated`).
+
+| While suspended | What happens |
+|---|---|
+| A new send: REST, each item of a batch, a scheduled email, the dashboard | `403 WORKSPACE_SUSPENDED`; nothing is stored |
+| A new send over SMTP submission | `550`, permanent |
+| Moving a scheduled email or sending it now | `403 WORKSPACE_SUSPENDED`; cancelling still works |
+| Emails already accepted: queued, retrying, scheduled | held as they are: the queue does not claim them |
+| Reading, inbound mail, webhooks, sign-in, members, keys and domains | unchanged |
+
+- **One check.** Every channel creates its emails through `prepareEmail`, which calls `assertWorkspaceMaySend` (`src/modules/emails/services/workspace-suspension.service.ts`). A repeated request with the same `Idempotency-Key` still gets its first answer: it sends nothing.
+- **Held, not failed.** The claim leaves out suspended workspaces (`fairDueEmailIds`), so a send that races the suspension is stored but not delivered. Emails a worker had already claimed at that moment, at most `QUEUE_MAX_CONCURRENT_SENDS` per process, are finished.
+- **After the reactivation** they go out. One that was due during the suspension and is older than `MAIL_RETRY_MAX_AGE_HOURS` by then is not sent: a password reset from three weeks ago helps nobody. It becomes `failed` with the reason and `email.failed`. An email already delivered to some of its recipients ends as `sent`, and only the others fail.
+- **The dashboard** shows a banner on every page of a suspended workspace.
+- **Metrics:** held emails are counted as `held`, not as due, so a suspension does not look like a stuck queue ([metrics.md](metrics.md)).
+
+`WorkspaceRefusal`: `default_workspace`, `not_found` and `status_unchanged` go back to the page with an error flash.
 
 ## Migration `0049` (part 1)
 
@@ -212,6 +239,10 @@ Files the workspace events recorded before #528 under the workspace of the API k
 
 Files past `user.invitation.*` events under the workspace of their invitation, or the default one when the invitation is gone. Same precautions as `0052`; running it twice changes nothing.
 
+## Migration `0057` (#558)
+
+Adds `workspaces.status_changed_at`, nullable. Nothing else changes.
+
 ## Decisions (#508)
 
 - `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.
@@ -229,6 +260,7 @@ Files past `user.invitation.*` events under the workspace of their invitation, o
 - `test/integration/workspace-members.integration.test.ts` (#533): members of another workspace on every route, the side effects of each action limited to one workspace, an active owner kept through five races, naming an owner, and migration `0054`. The pure rules: `test/unit/member-policy.test.ts`. The page: `test/e2e/dashboard-members.test.ts`.
 - `test/integration/workspace-invitations.integration.test.ts` (#533): invitations of another workspace, no telling whether an address has an account, joining with an existing account, races, and migration `0055`.
 - `test/integration/workspace-switch.integration.test.ts` (#534): one account with a different role in two workspaces sees each one's data and pages after a switch, the same answer for a foreign and an unknown workspace, a form from the workspace that was left, creating and renaming, names taken at the same moment. The pure rules: `test/unit/workspace-name.test.ts`. The browser's part: `test/browser/html-editor.test.ts`.
+- `test/integration/workspace-suspension.integration.test.ts` (#558): every way to send refused while everything can be read, the queue holding and releasing each kind of email, the retry window, and who may suspend what.
 - `test/integration/dashboard-workspace-isolation.integration.test.ts` (#527): every dashboard route with an id answers for another workspace's resource exactly as for a missing one; no list, page or export shows it; a new route that is not covered fails.
 - `test/integration/audit-log-workspaces.integration.test.ts` (#528): who sees which audit events, and the workspace stored with each.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

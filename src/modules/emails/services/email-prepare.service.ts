@@ -14,6 +14,7 @@ import {
   assertSenderAllowed,
 } from "./send-policy.service.ts";
 import { checkScheduledAt } from "./email-schedule.service.ts";
+import { assertWorkspaceMaySend } from "./workspace-suspension.service.ts";
 import { validateCustomHeaders } from "./custom-headers.ts";
 import { checkFromName, describeFromNameProblem } from "./from-name.ts";
 import { checkTags, describeTagProblem } from "./tags.ts";
@@ -63,7 +64,7 @@ export interface PreparedEmail {
 /**
  * Every check `createEmail` runs before it inserts (custom headers,
  * display name, tags, marketing one-click, attachments, suppression, API
- * key and allowed senders, template, subject, body, sender domain), and
+ * key, suspended workspace and allowed senders, template, subject, body, sender domain), and
  * the open and click tracking decision (#187), returning the row and the
  * attachments to insert. The text alternative
  * and the HTML document wrapper (#250) are not made here: the mailer adds
@@ -278,6 +279,8 @@ export async function prepareEmail(
     logger.warn("Send blocked: API key revoked or missing", { id, apiKeyId });
     throw new InactiveApiKeyError();
   }
+  /** Nothing new is accepted from a suspended workspace (#558). */
+  await assertWorkspaceMaySend(apiKeyId, { id });
   /** Sender-authorization gate (#126). */
   assertSenderAllowed(key.allowedSenders, input.from, { id, apiKeyId });
 

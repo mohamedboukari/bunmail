@@ -16,13 +16,15 @@ import type { GuardedDashboard } from "../lib/session-guard.ts";
 import { ForbiddenPage } from "../routes/forbidden.tsx";
 import { WorkspacesPage } from "../routes/workspaces.tsx";
 
-/** Flash code of each refused create or rename. */
+/** Flash code of each refused action. */
 const WORKSPACE_REFUSAL_FLASH: Record<WorkspaceRefusal, FlashCode> = {
   not_instance_owner: "workspace_not_instance_owner",
   invalid_name: "workspace_invalid_name",
   name_taken: "workspace_name_taken",
   not_found: "workspace_not_found",
   unchanged: "workspace_unchanged",
+  default_workspace: "workspace_default",
+  status_unchanged: "workspace_status_unchanged",
 };
 
 /** The instance owner acting through this request. */
@@ -57,9 +59,12 @@ function answerWorkspaceAction(
  */
 const NAME_BODY = t.Object({ name: t.String({ maxLength: 1024 }) });
 
+/** The workspace an action is about. */
+const WORKSPACE_PARAMS = t.Object({ id: t.String({ maxLength: 36 }) });
+
 /**
- * Workspaces (#534): the instance owner's page to list, create and rename
- * them, and the switch every account uses from the sidebar.
+ * Workspaces (#534): the instance owner's page to list, create, rename and
+ * suspend (#558) them, and the switch every account uses from the sidebar.
  */
 export function workspacePages(app: GuardedDashboard) {
   return (
@@ -110,9 +115,41 @@ export function workspacePages(app: GuardedDashboard) {
           ),
         {
           beforeHandle: instanceGuard,
-          params: t.Object({ id: t.String({ maxLength: 36 }) }),
+          params: WORKSPACE_PARAMS,
           body: NAME_BODY,
         },
+      )
+
+      /** POST /dashboard/workspaces/:id/suspend: refuses its sends, keeps its data (#558). */
+      .post(
+        "/workspaces/:id/suspend",
+        async ({ params, set, auth, request, server }) =>
+          answerWorkspaceAction(
+            set,
+            await workspaceAdminService.setWorkspaceSuspended(
+              workspaceAdmin(auth, request, server),
+              params.id,
+              true,
+            ),
+            "workspace_suspended",
+          ),
+        { beforeHandle: instanceGuard, params: WORKSPACE_PARAMS },
+      )
+
+      /** POST /dashboard/workspaces/:id/reactivate (#558) */
+      .post(
+        "/workspaces/:id/reactivate",
+        async ({ params, set, auth, request, server }) =>
+          answerWorkspaceAction(
+            set,
+            await workspaceAdminService.setWorkspaceSuspended(
+              workspaceAdmin(auth, request, server),
+              params.id,
+              false,
+            ),
+            "workspace_reactivated",
+          ),
+        { beforeHandle: instanceGuard, params: WORKSPACE_PARAMS },
       )
 
       /**

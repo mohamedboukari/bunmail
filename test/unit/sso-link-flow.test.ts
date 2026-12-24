@@ -69,7 +69,7 @@ const SESSION: ActiveSession = {
   isInstanceOwner: false,
   assurance: "password",
   workspaceId: "ws_default",
-  workspaces: [{ id: "ws_default", name: "Default" }],
+  workspaces: [{ id: "ws_default", name: "Default", suspended: false }],
   hasSecondFactor: false,
   hasSsoLink: false,
   matched: "current",

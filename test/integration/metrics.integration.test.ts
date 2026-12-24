@@ -32,6 +32,7 @@ describe("readQueueSnapshot", () => {
       queued: 0,
       scheduled: 0,
       sending: 0,
+      held: 0,
       due: 0,
       oldestDueAgeSeconds: 0,
     });

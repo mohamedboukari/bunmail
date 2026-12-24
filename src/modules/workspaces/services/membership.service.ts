@@ -100,7 +100,8 @@ export function currentWorkspaceOf(
 export function workspaceChoicesOf(userId: AnyColumn): SQL<string> {
   return sql<string>`(
     select coalesce(
-      json_agg(json_build_object('id', "one"."id", 'name', "one"."name")
+      json_agg(json_build_object('id', "one"."id", 'name', "one"."name",
+          'suspended', "one"."status" = 'suspended')
         order by lower("one"."name"), "one"."id"),
       '[]'
     )::text
@@ -118,7 +119,8 @@ export function parseWorkspaceChoices(json: string): WorkspaceChoice[] {
     if (typeof entry !== "object" || entry === null) return [];
     if (!("id" in entry) || !("name" in entry)) return [];
     const { id, name } = entry;
-    return typeof id === "string" && typeof name === "string" ? [{ id, name }] : [];
+    if (typeof id !== "string" || typeof name !== "string") return [];
+    return [{ id, name, suspended: "suspended" in entry && entry.suspended === true }];
   });
 }
 
