@@ -146,7 +146,7 @@ Steps 3 to 6 are one transaction (#184): the suppression, the status, the event 
 Whoever received the email can send its DSN again, and some mail servers repeat one on their own. For each recipient of an email, a DSN fires `email.bounced`:
 
 1. for the first bounce, soft or hard;
-2. once more when that one was soft and a later one is hard: the address is then suppressed for good.
+2. once more when that one was soft and a later one is hard: the address is then suppressed for good. When a second soft bounce caused it (escalation, step 2 above), the event says `bounceType: "hard"` but keeps the reported status, such as `4.2.2`.
 
 Any other repeat fires nothing, also when its suppression was removed or expired, or when copies arrive at the same moment. It still files the suppression, and it is still logged (`Bounce handled` with `eventSent: false`). The `counted_bounces` row remembers it, with `hard` for the second case.
 
