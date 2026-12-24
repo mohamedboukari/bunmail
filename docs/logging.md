@@ -53,6 +53,7 @@ With tracing on ([tracing.md](tracing.md), #363), a line written while a sampled
 | `Process crashed` | `error` | `kind` (`uncaughtException` or `unhandledRejection`), `errorName`, `error` (sanitized), `stack` (frames only); the process then exits 1 and Docker restarts it |
 | `DNSBL check did not run: connection allowed unchecked` | `warn`, at most once per `reason` every 10 minutes | `reason` (`lookup-failed:<code>`, `refused:<answer>` or `unexpected:<answer>`), `ip`, `zone`, `code` or `answer`, `suppressedSinceLast` |
 | `Inbound DNSBL self-test passed` / `... failed` | `info` / `warn`, once at start | `zone`, `code` or `answer`, `hint` (see [inbound.md](inbound.md): the zone must answer through your resolver) |
+| `Inbound DNSBL self-test: the lookup failed, trying again` (#567) | `info`, up to 4 times at start | `zone`, `code`, `tries`, `retryInMs` |
 | `Could not release email leases on shutdown; they expire on their own` | `warn` | `error` |
 | `Shared state in Redis: several replicas share limits and reveals` / `[boot] Redis did not answer: refusing to start` (#185) | `info` / `error`, once at start with `REDIS_URL` | `target` (the URL without credentials), `code` |
 | `Redis connection lost: shared state degraded` / `Redis connection restored` | `error` / `info`, once per outage | `target`, `code` / `downMs` |

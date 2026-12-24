@@ -845,7 +845,7 @@ Both DNSBL checks (this outbound self-check, and the inbound check on port 25, s
    docker compose logs app | grep -E 'Inbound DNSBL self-test|DNSBL self-check completed'
    ```
 
-   Expect `Inbound DNSBL self-test passed` (when inbound SMTP is on) and, about a minute later, a self-check line with `unavailable: 0`. All of the app's DNS (MX lookups for sending included) now goes through Unbound; send a test email to confirm.
+   Expect `Inbound DNSBL self-test passed` (when inbound SMTP is on; `the lookup failed, trying again` means the resolver was not ready yet, so look again a few minutes later) and, about a minute later, a self-check line with `unavailable: 0`. All of the app's DNS (MX lookups for sending included) now goes through Unbound; send a test email to confirm.
 
 A query to `172.17.0.1` from the host itself is refused (its source is the public IP, outside the allowed ranges); test from inside the container instead. To undo, remove the `dns:` block and run `docker compose up -d app`. The alternative to a local resolver is a free [Spamhaus DQS](https://www.spamhaus.com/free-trial/sign-up-for-a-free-data-query-service-account/) key for the inbound check (`SMTP_DNSBL_ZONE=<key>.zen.dq.spamhaus.net`); the outbound self-check uses the public zones and still needs the resolver.
 

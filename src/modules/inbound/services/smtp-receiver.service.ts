@@ -33,6 +33,9 @@ let server: SMTPServer | null = null;
 /** Client TLS errors already logged; smtp-server can emit one twice (#414). */
 const reportedTlsErrors = new WeakSet<Error>();
 
+/** Ends the DNSBL self-test's retries when the server stops (#567). */
+let selfTest: AbortController | null = null;
+
 /** Interval handle for the inbound notification budget cleanup */
 let cleanupInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -90,8 +93,12 @@ export function start(notifyDeps: InboundNotifyDeps = inboundNotifyDeps()): void
   const port = config.smtp.port;
   const { spamProtection, tls } = config.smtp;
 
-  /** Does the DNSBL zone answer through this resolver? One line at boot, never fatal. */
-  if (spamProtection.dnsblEnabled) void selfTestDnsbl(spamProtection.dnsblZone);
+  /** Does the DNSBL zone answer through this resolver? Runs beside the start, never fatal. */
+  if (spamProtection.dnsblEnabled) {
+    selfTest?.abort();
+    selfTest = new AbortController();
+    void selfTestDnsbl(spamProtection.dnsblZone, { signal: selfTest.signal });
+  }
 
   const tlsMaterial = tls === null ? null : readTlsMaterial(tls);
 
@@ -209,6 +216,8 @@ export function listeningPort(): Promise<number> {
  */
 export function stop(): void {
   listening = null;
+  selfTest?.abort();
+  selfTest = null;
   if (cleanupInterval) {
     clearInterval(cleanupInterval);
     cleanupInterval = null;
