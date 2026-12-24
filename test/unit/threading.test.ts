@@ -16,6 +16,7 @@ import {
   threadingIdsFromHeaderLines,
 } from "../../src/modules/inbound/services/threading.ts";
 import { filterCustomHeaders } from "../../src/modules/emails/services/custom-headers.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /** A valid id of exactly `length` characters, brackets included. */
 function idOfLength(length: number, tag = "a"): string {
@@ -108,11 +109,9 @@ describe("extractMessageIds", () => {
     expect(extractMessageIds(`${long} <a@x.com>`)).toEqual(["<a@x.com>"]);
   });
 
-  test("runs in linear time on a hostile value", () => {
+  test("runs in linear time on a hostile value", async () => {
     const hostile = "<".repeat(200_000) + "(".repeat(200_000);
-    const started = performance.now();
-    expect(extractMessageIds(hostile)).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(await withinBudget(500, () => extractMessageIds(hostile))).toEqual([]);
   });
 });
 

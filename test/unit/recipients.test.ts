@@ -5,6 +5,7 @@ import {
   parseRecipients,
   groupByDomain,
 } from "../../src/utils/recipients.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * Unit tests for the recipient parser + MX grouper (#87 phase 1).
@@ -174,19 +175,11 @@ describe("isEmailAddress (shared with BUNMAIL_OWNER_EMAIL, #215)", () => {
  * with many dots (about 1 s at 40 KB, 7 s at 100 KB). Pieces are now
  * length-capped before the regex runs, and the regex is linear, so even an
  * uncapped caller cannot stall the event loop. The budget is loose on
- * purpose (the old regex took 1 to 10 s on these inputs, the new one takes
- * milliseconds) so CI load never makes it flaky; a warm-up call keeps JIT
- * start-up out of the measurement.
+ * purpose: the old regex took 1 to 10 s on these inputs, the new one takes
+ * milliseconds.
  */
 describe("parseRecipients: bounded time on adversarial input", () => {
   const BUDGET_MS = 1_000;
-
-  function timed(to: string): number {
-    parseRecipients("warm@example.org", null, null);
-    const start = performance.now();
-    parseRecipients(to, null, null);
-    return performance.now() - start;
-  }
 
   test.each([
     ["dot run", () => "a@" + ".".repeat(100_000) + "@"],
@@ -199,15 +192,16 @@ describe("parseRecipients: bounded time on adversarial input", () => {
           .fill("a@" + ".".repeat(16_000) + "@")
           .join(","),
     ],
-  ])("%s", (_name, build) => {
-    expect(timed(build())).toBeLessThan(BUDGET_MS);
+  ])("%s", async (_name, build) => {
+    const to = build();
+    await withinBudget(BUDGET_MS, () => parseRecipients(to, null, null));
   });
 
-  test("a 10 MB benign recipient list stays fast", () => {
+  test("a 10 MB benign recipient list stays fast", async () => {
     const list = Array.from({ length: 400_000 }, (_, i) => `user${i}@example.org`).join(
       ",",
     );
     expect(list.length).toBeGreaterThan(8_000_000);
-    expect(timed(list)).toBeLessThan(2_000);
-  });
+    await withinBudget(2_000, () => parseRecipients(list, null, null));
+  }, 30_000);
 });

@@ -4,6 +4,7 @@ import {
   previewCsp,
   sanitizeEmailForPreview,
 } from "../../src/pages/components/html-preview.tsx";
+import { withinBudget } from "../time-budget.ts";
 
 /** The meta tag the preview document starts its `<head>` with. */
 function cspMeta(policy: string): string {
@@ -146,7 +147,7 @@ describe("sanitizeEmailForPreview: foreign content (#454)", () => {
     expect(out).toBe(`${keep}<br><br>${tail}</body></html>`);
   });
 
-  test("runs in linear time on large hostile foreign content", () => {
+  test("runs in linear time on large hostile foreign content", async () => {
     const payloads = [
       `<math><mtext><mglyph><style>${"<link ".repeat(400_000)}`,
       `<style>${"<link ".repeat(400_000)}</style>`,
@@ -156,9 +157,7 @@ describe("sanitizeEmailForPreview: foreign content (#454)", () => {
       `${"<iframe>".repeat(100_000)}${LINK}`,
     ];
     for (const html of payloads) {
-      const started = performance.now();
-      const out = sanitizeEmailForPreview(html);
-      expect(performance.now() - started).toBeLessThan(1000);
+      const out = await withinBudget(1_000, () => sanitizeEmailForPreview(html));
       expect(out).not.toBeNull();
       expect(out).not.toMatch(RESIDUAL_TAG);
     }

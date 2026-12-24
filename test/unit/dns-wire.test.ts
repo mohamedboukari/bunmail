@@ -18,6 +18,7 @@ import {
   type FakeDnsQuery,
   type FakeRecord,
 } from "../fake-dns.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * The DNS wire format of TXT lookups (`src/utils/dns-wire.ts`), without
@@ -199,13 +200,12 @@ describe("parseTxtResponse: CNAME chains", () => {
     });
   });
 
-  test("thousands of reverse-ordered CNAMEs are read in linear time", () => {
-    const started = performance.now();
-    expect(parseTxtResponse(chain(2_000, "reverse"), QUESTION)).toEqual({
+  test("thousands of reverse-ordered CNAMEs are read in linear time", async () => {
+    const response = chain(2_000, "reverse");
+    expect(await withinBudget(250, () => parseTxtResponse(response, QUESTION))).toEqual({
       kind: "error",
       code: "EBADRESP",
     });
-    expect(performance.now() - started).toBeLessThan(250);
   });
 
   test("two different targets for one owner are EBADRESP; a loop ends the walk", () => {

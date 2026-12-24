@@ -4,6 +4,7 @@ import {
   renderTemplate,
 } from "../../src/modules/templates/services/template.service.ts";
 import { TemplateTooLargeError } from "../../src/modules/templates/errors.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * Unit tests for renderTemplate.
@@ -58,14 +59,14 @@ describe("renderTemplate", () => {
 });
 
 describe("renderTemplate: bounded output", () => {
-  test("stops an amplifying template before building the huge string", () => {
+  test("stops an amplifying template before building the huge string", async () => {
     /** 1M placeholders x 1 KB values would be about 1 GB of output. */
     const template = "{{a}}".repeat(1_000_000);
-    const start = performance.now();
-    expect(() => renderTemplate(template, { a: "x".repeat(1024) })).toThrow(
-      TemplateTooLargeError,
-    );
-    expect(performance.now() - start).toBeLessThan(1_000);
+    await withinBudget(1_000, () => {
+      expect(() => renderTemplate(template, { a: "x".repeat(1024) })).toThrow(
+        TemplateTooLargeError,
+      );
+    });
   });
 
   test("allows output exactly at the limit", () => {

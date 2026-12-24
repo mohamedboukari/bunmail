@@ -4,6 +4,7 @@ import {
   parseFeedbackReport,
 } from "../../src/modules/inbound/services/arf-parser.service.ts";
 import { parseBounce } from "../../src/modules/bounces/services/bounce-parser.service.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * Unit tests for the ARF parser (RFC 5965, #191). Pure function: fixture
@@ -402,13 +403,6 @@ describe("parseFeedbackReport: bounded on hostile input", () => {
   const BUDGET_MS = 1000;
   const RUNNER_TIMEOUT_MS = 30_000;
 
-  function timed(raw: string): number {
-    const start = performance.now();
-    isFeedbackReport(raw);
-    parseFeedbackReport(raw);
-    return performance.now() - start;
-  }
-
   test.each([
     [
       "10 MB of boundary delimiters",
@@ -454,9 +448,12 @@ describe("parseFeedbackReport: bounded on hostile input", () => {
     ],
   ])(
     "%s",
-    (_name, build) => {
+    async (_name, build) => {
       const raw = build();
-      expect(timed(raw)).toBeLessThan(BUDGET_MS);
+      await withinBudget(BUDGET_MS, () => {
+        isFeedbackReport(raw);
+        parseFeedbackReport(raw);
+      });
     },
     RUNNER_TIMEOUT_MS,
   );
