@@ -387,6 +387,8 @@ bunmail/
 │   │   │   └── types/
 │   │   │       └── suppression.types.ts
 │   │   ├── bounces/                      ← DSN parsing + bounce → suppression chain (#24)
+│   │   │   ├── models/
+│   │   │   │   └── counted-bounce.schema.ts  ← counted_bounces pgTable (#564)
 │   │   │   ├── services/
 │   │   │   │   ├── bounce-parser.service.ts  ← Pure RFC 3464 + regex fallback parser
 │   │   │   │   ├── bounce-handler.service.ts ← Return-path verification, escalation, suppress, mark bounced, webhook
@@ -919,6 +921,10 @@ Post-purge audit trail. Every hard-delete of an `emails` row first writes a snap
 Indexes: `(message_id)` (bounce/complaint trace hot path), `(api_key_id, purged_at)` (dashboard list), `(purged_at DESC, id DESC)` (the CSV export's keyset walk, migration `0044`, #430).
 
 Retention: `TOMBSTONE_RETENTION_DAYS` (default 90): the existing 6h trash purge loop also runs `runTombstoneRetention` on the same cadence.
+
+### `counted_bounces` (#564)
+
+The recipients of an email whose bounce message was counted for its workspace, so one that is sent again is not counted again (migration `0060`). `email_id` varchar(36), FK → emails.id `ON DELETE CASCADE`, and `recipient_index` integer, the recipient's position in the email, never the address; both are the PK.
 
 ### `email_events` (#187)
 

@@ -37,6 +37,7 @@ import { enqueueEvent } from "../../webhooks/services/webhook-dispatch.service.t
 import { logger } from "../../../utils/logger.ts";
 import { loggableError } from "../../../utils/db-error.ts";
 import { redactEmail } from "../../../utils/redact.ts";
+import { countedBounces } from "../models/counted-bounce.schema.ts";
 import type { ParsedBounce } from "../types/bounce.types.ts";
 import { parseReturnPath, recipientOrder, returnPathMacMatches } from "./return-path.ts";
 
@@ -62,6 +63,8 @@ export interface ReturnPathBinding {
   email: OriginalEmail;
   /** The recipient the return path names, lowercased. */
   recipient: string;
+  /** Its position in the email's recipients (`recipientOrder`). */
+  recipientIndex: number;
 }
 
 /**
@@ -104,15 +107,11 @@ export async function resolveReturnPath(
   const senderDomain = row.fromAddress.slice(row.fromAddress.lastIndexOf("@") + 1);
   if (senderDomain.trim().toLowerCase() !== parsed.domain) return null;
 
-  return { email: { id: row.id, apiKeyId: row.apiKeyId, tags: row.tags }, recipient };
-}
-
-/** The fields of a suppression on file that a bounce is compared with. */
-export interface ExistingSuppression {
-  id: string;
-  bounceType: string | null;
-  /** The email whose bounce or complaint created it, if any. */
-  sourceEmailId: string | null;
+  return {
+    email: { id: row.id, apiKeyId: row.apiKeyId, tags: row.tags },
+    recipient,
+    recipientIndex: parsed.index,
+  };
 }
 
 /**
@@ -123,14 +122,13 @@ export interface ExistingSuppression {
 export interface BounceHandlerDeps<T> {
   /**
    * Lookup of the existing suppression row (or undefined). Used to
-   * decide if a second soft bounce should escalate to hard, and whether
-   * this email's bounce is on file already. Read before the transaction
-   * opens.
+   * decide if a second soft bounce should escalate to hard. Read before
+   * the transaction opens.
    */
   isSuppressed: (
     apiKeyId: string,
     email: string,
-  ) => Promise<ExistingSuppression | undefined>;
+  ) => Promise<{ id: string; bounceType: string | null } | undefined>;
 
   /**
    * Runs `work` in one transaction: it commits when `work` resolves and
@@ -157,15 +155,14 @@ export interface BounceHandlerDeps<T> {
     },
   ) => Promise<{ suppressionId: string | null; applied: boolean }>;
 
-  /**
-   * Update the original email row's status column to `bounced`. `true`
-   * when this call changed it, `false` when it was `bounced` already (or
-   * the queue still has the row).
-   */
-  markEmailBounced: (tx: T, emailId: string) => Promise<boolean>;
+  /** Update the original email row's status column to `bounced`. */
+  markEmailBounced: (tx: T, emailId: string) => Promise<void>;
 
-  /** Adds one bounce to the count of the key's workspace (#560). */
-  countBounce: (tx: T, apiKeyId: string) => Promise<void>;
+  /**
+   * Adds one bounce to the count of the key's workspace (#560), once per
+   * recipient of an email (#564). `false` when it was counted already.
+   */
+  countBounce: (tx: T, binding: ReturnPathBinding) => Promise<boolean>;
 
   /**
    * A policy DSN (#250): moves a `sent` email to `failed` with
@@ -356,18 +353,8 @@ export async function handleBounce<T>(
         expiresAt,
       });
 
-      const marked = await deps.markEmailBounced(tx, original.id);
-
-      /**
-       * Counted once per recipient of an email (#560). Whoever got the
-       * email can replay a DSN to its return path as often as they like,
-       * so only a first one counts: it marks the email, or, for a further
-       * recipient of an email already marked, files a new suppression. One
-       * this email filed before means its bounce was counted then.
-       */
-      const seenBefore = existing?.sourceEmailId === original.id;
-      const counted = !seenBefore && (marked || filed.applied);
-      if (counted) await deps.countBounce(tx, original.apiKeyId);
+      await deps.markEmailBounced(tx, original.id);
+      const counted = await deps.countBounce(tx, binding);
 
       await deps.enqueueEvent(
         tx,
@@ -437,8 +424,7 @@ export async function handleParsedBounce(
      */
     isSuppressed: async (apiKeyId, email) => {
       const row = await findActiveSuppression(apiKeyId, email);
-      if (!row) return undefined;
-      return { id: row.id, bounceType: row.bounceType, sourceEmailId: row.sourceEmailId };
+      return row ? { id: row.id, bounceType: row.bounceType } : undefined;
     },
     transaction: (work) => db.transaction(work),
     addFromBounce: async (tx, apiKeyId, input) => {
@@ -452,14 +438,21 @@ export async function handleParsedBounce(
        * one recipient while another is deferred); marking it `bounced`
        * would stop those retries. The suppression is still recorded.
        */
-      const marked = await tx
+      await tx
         .update(emails)
         .set({ status: STATUS_BOUNCED, updatedAt: new Date() })
-        .where(and(eq(emails.id, emailId), inArray(emails.status, ["sent", "failed"])))
-        .returning({ id: emails.id });
-      return marked.length > 0;
+        .where(and(eq(emails.id, emailId), inArray(emails.status, ["sent", "failed"])));
     },
-    countBounce: (tx, apiKeyId) => countBounces(tx, apiKeyId, 1),
+    countBounce: async (tx, { email, recipientIndex }) => {
+      const first = await tx
+        .insert(countedBounces)
+        .values({ emailId: email.id, recipientIndex })
+        .onConflictDoNothing()
+        .returning({ emailId: countedBounces.emailId });
+      if (first.length === 0) return false;
+      await countBounces(tx, email.apiKeyId, 1);
+      return true;
+    },
     markEmailBlocked: async (tx, emailId, lastError) => {
       const [row] = await tx
         .update(emails)
