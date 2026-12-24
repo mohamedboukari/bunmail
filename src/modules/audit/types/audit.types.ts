@@ -48,7 +48,8 @@ export type AuditTargetType =
   | "domain"
   | "webhook"
   | "suppression"
-  | "audit_log";
+  | "audit_log"
+  | "workspace";
 
 /**
  * The target of an event. As for the actor, a `label` left `undefined`
@@ -256,6 +257,10 @@ export interface AuditMetadataByAction {
   "member.left": { role: AuditRole; keysDisabled: number };
   /** The instance owner named an owner for a workspace without an active one (#533). */
   "member.owner_named": { from: AuditRole | null; reason?: "wrong_password" };
+  "workspace.created": null;
+  "workspace.renamed": { from: string };
+  /** Recorded in the workspace entered; never says which one was left (#534). */
+  "workspace.switched": null;
   "api_key.created": { isAdmin: boolean; allowedSenders: number };
   "api_key.updated": { fields: string[]; allowedSenders?: number };
   "api_key.admin_changed": { isAdmin: boolean };
@@ -345,6 +350,9 @@ export const AUDIT_ACTION_LABELS: { readonly [A in AuditAction]: string } = {
   "member.removed": "Member removed from the workspace",
   "member.left": "Member left the workspace",
   "member.owner_named": "Workspace owner named by the instance owner",
+  "workspace.created": "Workspace created",
+  "workspace.renamed": "Workspace renamed",
+  "workspace.switched": "Switched to the workspace",
   "api_key.created": "API key created",
   "api_key.updated": "API key updated",
   "api_key.admin_changed": "API key admin flag changed",
@@ -387,13 +395,14 @@ export type WorkspaceAuditAction = Extract<
   | `webhook.${string}`
   | `suppression.${string}`
   | `member.${string}`
+  | `workspace.${string}`
   | `user.invitation.${string}`
   | "user.role.changed"
   | "export.downloaded"
 >;
 
 const WORKSPACE_ACTION_RE =
-  /^(?:api_key|domain|webhook|suppression|member|user\.invitation)\.|^(?:user\.role\.changed|export\.downloaded)$/;
+  /^(?:api_key|domain|webhook|suppression|member|workspace|user\.invitation)\.|^(?:user\.role\.changed|export\.downloaded)$/;
 
 /** Whether `action` belongs to a workspace; the runtime side of {@link WorkspaceAuditAction}. */
 export function isWorkspaceAuditAction(

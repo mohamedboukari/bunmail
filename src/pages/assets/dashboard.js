@@ -22,6 +22,8 @@
  *                               picking again adds to them
  *   data-upload-form            form: sent with fetch, so a refused upload (413) shows a
  *                               message in its [data-upload-error] instead of a bare error page
+ *   data-workspace="<id>"       on <body>: the workspace the page shows; sent with every form, so
+ *                               the server refuses one from before a switch in another tab (#534)
  *   data-submit-once            on <body>: a submitted form's button is disabled (no double submit)
  *   data-bulk / -all / -row     bulk selection: a select-all box, row boxes, an action bar
  *   data-bulk-bar / -count      (with the count) shown while any row is checked
@@ -98,6 +100,22 @@
     if (form.hasAttribute("data-confirm")) {
       if (!window.confirm(form.getAttribute("data-confirm") || "")) e.preventDefault();
     }
+  });
+
+  /*
+   * Every POST form says which workspace its page was shown for (#534), as
+   * `?ws=` on its action. Registered before the listeners that send a form
+   * themselves, so an upload carries it too.
+   */
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    var workspace = document.body.getAttribute("data-workspace");
+    if (!(form instanceof HTMLFormElement) || !workspace) return;
+    if ((form.getAttribute("method") || "").toUpperCase() !== "POST") return;
+    var action = new URL(form.getAttribute("action") || "", window.location.href);
+    if (action.origin !== window.location.origin) return;
+    action.searchParams.set("ws", workspace);
+    form.setAttribute("action", action.pathname + action.search);
   });
 
   /*
@@ -438,6 +456,13 @@
                 "The server, or a proxy in front of it, accepts less than the attachment limit: " +
                 "remove or shrink the attachments, or have the proxy's body limit raised " +
                 "(nginx: client_max_body_size).",
+            );
+            return;
+          }
+          if (res.status === 409) {
+            fail(
+              "Not sent: you switched to another workspace in another tab. " +
+                "Copy your text, or switch back there and send again.",
             );
             return;
           }

@@ -225,6 +225,15 @@ const ROUTES: Record<string, RouteSpec> = {
 
   /** The instance owner's (#533); its own rules are in the service (users-admin integration test). */
   "GET /dashboard/users": { access: "instance" },
+  /** Workspaces (#534). The blank name is refused by the service, so no run leaves one behind. */
+  "GET /dashboard/workspaces": { access: "instance" },
+  "POST /dashboard/workspaces": { access: "instance", body: { name: " " } },
+  "POST /dashboard/workspaces/:id/rename": { access: "instance", body: { name: "x" } },
+  /** Every role switches, among its own workspaces only (workspace-switch integration test). */
+  "POST /dashboard/workspaces/switch": {
+    access: "member",
+    body: { workspaceId: DUMMY_ID },
+  },
   "POST /dashboard/workspaces/:id/owner": {
     access: "instance",
     body: { userId: "x", password: "x" },

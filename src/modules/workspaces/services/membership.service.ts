@@ -13,7 +13,7 @@ import { db } from "../../../db/index.ts";
 import { users } from "../../users/models/user.schema.ts";
 import { workspaceMembers } from "../models/workspace.schema.ts";
 import type { DbExecutor, Tx, UserRole } from "../../users/types/user.types.ts";
-import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types.ts";
+import { DEFAULT_WORKSPACE_ID, type WorkspaceChoice } from "../types/workspace.types.ts";
 
 /**
  * Makes `userId` a member of a workspace with `role`, or changes the role
@@ -90,6 +90,36 @@ export function currentWorkspaceOf(
       "own"."created_at", "own"."workspace_id"
     limit 1
   )`;
+}
+
+/**
+ * The workspaces an account belongs to, by name, as a subquery (#534), so
+ * the sidebar's switcher costs no query of its own. JSON text, for
+ * {@link parseWorkspaceChoices}.
+ */
+export function workspaceChoicesOf(userId: AnyColumn): SQL<string> {
+  return sql<string>`(
+    select coalesce(
+      json_agg(json_build_object('id', "one"."id", 'name', "one"."name")
+        order by lower("one"."name"), "one"."id"),
+      '[]'
+    )::text
+    from "workspace_members" as "mine"
+    join "workspaces" as "one" on "one"."id" = "mine"."workspace_id"
+    where "mine"."user_id" = ${qualified(userId)}
+  )`;
+}
+
+/** Reads what {@link workspaceChoicesOf} built, without trusting its shape. */
+export function parseWorkspaceChoices(json: string): WorkspaceChoice[] {
+  const parsed: unknown = JSON.parse(json);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.flatMap((entry: unknown) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    if (!("id" in entry) || !("name" in entry)) return [];
+    const { id, name } = entry;
+    return typeof id === "string" && typeof name === "string" ? [{ id, name }] : [];
+  });
 }
 
 /**

@@ -19,12 +19,19 @@ const BACKENDS: Backend[] =
 let prefill: { html?: string; htmlQuoteFrom?: number; inboundId?: string } = {};
 /** Paths asked of the server that no page may ask for. */
 const beacons: string[] = [];
+/** Forms submitted to the dashboard, with their query. */
+const posts: string[] = [];
 
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   async fetch(request) {
-    const { pathname } = new URL(request.url);
+    const { pathname, search } = new URL(request.url);
+    if (request.method === "POST") {
+      posts.push(pathname + search);
+      /** 204: a plain form then stays on its page. */
+      return new Response(null, { status: pathname === "/dashboard/send" ? 409 : 204 });
+    }
     if (pathname === "/dashboard/assets/dashboard.js") {
       return assetResponse("dashboard.js");
     }
@@ -152,6 +159,38 @@ describe.each(BACKENDS)("visual HTML editor in %s", (backend) => {
     await page(`mode("${name}").click()`);
     if (name === "visual") await until(READY);
   }
+
+  describe("the workspace a page was shown for (#534)", () => {
+    /** Submits the form posting to `action`, from a page of workspace `ws_a`, and gives what arrived. */
+    async function submitted(path: string, action: string): Promise<string | undefined> {
+      posts.length = 0;
+      await view.navigate(`${origin}${path}`);
+      await view.evaluate(`(() => {
+        document.body.setAttribute("data-workspace", "ws_a");
+        const form = document.querySelector('form[action="${action}"]');
+        form.noValidate = true;
+        form.requestSubmit();
+      })()`);
+      for (let i = 0; i < 300 && posts.length === 0; i++) await Bun.sleep(10);
+      return posts[0];
+    }
+
+    test("goes with a plain form", async () => {
+      expect(await submitted("/templates", "/dashboard/templates")).toBe(
+        "/dashboard/templates?ws=ws_a",
+      );
+    });
+
+    test("goes with an email, which stays on the page when it is refused", async () => {
+      expect(await submitted("/send", "/dashboard/send")).toBe("/dashboard/send?ws=ws_a");
+      const error = (): Promise<string> =>
+        view.evaluate<string>(
+          `document.querySelector("[data-upload-error]").textContent`,
+        );
+      for (let i = 0; i < 300 && (await error()) === ""; i++) await Bun.sleep(10);
+      expect(await error()).toContain("another workspace");
+    });
+  });
 
   describe("keeps what it did not edit", () => {
     test("switching modes changes not one character", async () => {

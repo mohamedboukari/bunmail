@@ -1,0 +1,139 @@
+import { BaseLayout } from "../layouts/base.tsx";
+import { FlashMessage } from "../components/flash-message.tsx";
+import { TimeDisplay } from "../components/time-display.tsx";
+import { SwitchForm } from "../components/workspace-switcher.tsx";
+import type { WorkspaceSummary } from "../../modules/workspaces/types/workspace.types.ts";
+import { INVITE_NAME_MAX_LENGTH } from "../../modules/users/services/invite-policy.service.ts";
+
+/** Props for the Workspaces page (#534). */
+interface WorkspacesPageProps {
+  /** Every workspace, by name. */
+  workspaces: WorkspaceSummary[];
+  /** The one the viewer works in. */
+  currentId: string;
+  /** Optional flash message (after an action). */
+  flash?: { message: string; type: "success" | "error" };
+}
+
+/** Shared table header cell styling. */
+const TH_CLASS = "text-left px-4 py-3 font-medium text-gray-500 dark:text-gray-400";
+
+/** Small text button inside a row. */
+const ACTION_BUTTON =
+  "text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100";
+
+/** Opens a workspace the viewer belongs to; the others only say why not. */
+function OpenAction({
+  workspace,
+  currentId,
+}: {
+  workspace: WorkspaceSummary;
+  currentId: string;
+}) {
+  if (workspace.id === currentId) {
+    return <span class="text-xs text-gray-400 dark:text-gray-500">Current</span>;
+  }
+  if (!workspace.isMember) {
+    return <span class="text-xs text-gray-400 dark:text-gray-500">Not a member</span>;
+  }
+  return <SwitchForm workspaceId={workspace.id} label="Open" class={ACTION_BUTTON} />;
+}
+
+/**
+ * Workspaces page (#534, instance owner only): every workspace with its
+ * number of members, a form to create one and a form to rename each. What
+ * is in a workspace is never shown here. Every dynamic value is escaped.
+ */
+export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageProps) {
+  return (
+    <BaseLayout title="Workspaces" activeNav="workspaces">
+      <h1 class="text-xl font-semibold mb-6">Workspaces</h1>
+
+      {flash != null && <FlashMessage message={flash.message} type={flash.type} />}
+
+      <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 mb-6">
+        <form method="POST" action="/dashboard/workspaces" class="flex flex-wrap gap-3">
+          <input
+            type="text"
+            name="name"
+            required
+            maxlength={INVITE_NAME_MAX_LENGTH}
+            autocomplete="off"
+            aria-label="Name of the new workspace"
+            placeholder="Name of the new workspace"
+            class="flex-1 min-w-[240px] px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-hidden focus:ring-2 focus:ring-gray-400 dark:focus:ring-gray-500 focus:border-transparent"
+          />
+          <button
+            type="submit"
+            class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors whitespace-nowrap"
+          >
+            Create workspace
+          </button>
+        </form>
+        <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
+          A workspace has its own domains, API keys, emails and members, and shares none
+          of them. You become its owner: open it to add a domain and invite people. A
+          workspace can be renamed but not deleted.
+        </p>
+      </div>
+
+      <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-gray-200 dark:border-gray-800">
+              <th class={TH_CLASS}>Name</th>
+              <th class={TH_CLASS}>Members</th>
+              <th class={TH_CLASS}>Created</th>
+              <th class={TH_CLASS}>Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+            {workspaces.map((workspace) => (
+              <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors align-top">
+                <td
+                  class="px-4 py-3 font-medium text-gray-900 dark:text-gray-100 break-words"
+                  safe
+                >
+                  {workspace.name}
+                </td>
+                <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
+                  {workspace.members}
+                </td>
+                <td class="px-4 py-3 text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                  <TimeDisplay value={workspace.createdAt} />
+                </td>
+                <td class="px-4 py-3">
+                  <div class="flex flex-wrap items-baseline gap-3">
+                    <OpenAction workspace={workspace} currentId={currentId} />
+                    <details>
+                      <summary class={`${ACTION_BUTTON} cursor-pointer`}>Rename</summary>
+                      <form
+                        method="POST"
+                        action={`/dashboard/workspaces/${encodeURIComponent(workspace.id)}/rename`}
+                        class="mt-2 flex flex-wrap items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          name="name"
+                          required
+                          maxlength={INVITE_NAME_MAX_LENGTH}
+                          autocomplete="off"
+                          aria-label="New name"
+                          value={workspace.name}
+                          class="w-56 px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs"
+                        />
+                        <button type="submit" class={ACTION_BUTTON}>
+                          Save
+                        </button>
+                      </form>
+                    </details>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </BaseLayout>
+  );
+}

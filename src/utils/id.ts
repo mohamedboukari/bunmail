@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 
 type IdPrefix =
   | "msg"
+  | "ws" // workspace (#534); the default one is the fixed `ws_default`
   | "key"
   | "dom"
   | "whk"

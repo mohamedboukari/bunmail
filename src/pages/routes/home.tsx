@@ -1,4 +1,5 @@
 import { BaseLayout } from "../layouts/base.tsx";
+import { FlashMessage } from "../components/flash-message.tsx";
 import { StatsCard } from "../components/stats-card.tsx";
 import type { DashboardStats } from "../../modules/emails/services/stats.service.ts";
 import type { ReverseDnsStatus } from "../../modules/domains/services/sending-ips.service.ts";
@@ -42,6 +43,7 @@ export const QUEUE_STUCK_AFTER_SECONDS = 300;
  * sending IPs and whether their reverse DNS names `MAIL_HOSTNAME`; and
  * next to it the Blocklists card (#250): the latest DNSBL self-check.
  *
+ * @param flash Banner after a refused workspace switch (#534).
  * @param canInvite True when the viewer may open the Invitations page.
  * @param systemHealth The database snapshot (`null`: the read failed), for admins only.
  * @param serverIdentity The cached reverse DNS result, for admins only.
@@ -49,12 +51,14 @@ export const QUEUE_STUCK_AFTER_SECONDS = 300;
  */
 export function HomePage({
   stats,
+  flash,
   canInvite = false,
   systemHealth,
   serverIdentity,
   blocklists,
 }: {
   stats: DashboardStats;
+  flash?: { message: string; type: "success" | "error" };
   canInvite?: boolean;
   systemHealth?: { snapshot: DbSnapshot | null };
   serverIdentity?: { status: ReverseDnsStatus | null };
@@ -80,6 +84,8 @@ export function HomePage({
           </a>
         )}
       </div>
+
+      {flash != null && <FlashMessage message={flash.message} type={flash.type} />}
 
       {/* ── Outbound emails ── */}
       <h2 class="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">

@@ -83,6 +83,7 @@ describe("audit actions", () => {
         "suppression",
         "export",
         "member",
+        "workspace",
         "user.invitation",
         "user.role.changed",
       ]),
