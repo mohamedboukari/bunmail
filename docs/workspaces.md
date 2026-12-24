@@ -327,6 +327,10 @@ Adds `bounces` and `complaints` to `workspace_usage`, 0 for the days before it.
 
 Creates `counted_bounces`, empty: a bounce message that arrived before it and is sent again counts once more, then never again.
 
+## Migration `0061` (#566)
+
+Adds `counted_bounces.hard`, false for the rows before it: whether a permanent bounce was reported. See [bounces.md](bounces.md#a-bounce-that-is-sent-again-566).
+
 ## Decisions (#508)
 
 - `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.

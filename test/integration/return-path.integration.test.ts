@@ -247,6 +247,79 @@ describe("DSN to a valid return path", () => {
   });
 });
 
+describe("a DSN that is sent again fires email.bounced only for news (#566)", () => {
+  /** `field` of every `email.bounced` so far, sorted. */
+  const fired = async (field = "bounceType"): Promise<string[]> =>
+    (await deliveries("email.bounced"))
+      .map((event) => String(event[field]))
+      .toSorted((a, b) => a.localeCompare(b));
+
+  test("once, also after its suppression was removed or had expired", async () => {
+    const again = (): Promise<void> =>
+      deliver(dsn(uniqueSubject(), BOB), returnPath(1, BOB));
+    await again();
+    await again();
+    await db.update(suppressions).set({ expiresAt: sql`NOW() - interval '1 hour'` });
+    await again();
+    await db.delete(suppressions);
+    await again();
+    expect(await fired()).toEqual(["hard"]);
+    /** The repeat still suppresses the address. */
+    expect(await suppressed()).toEqual([BOB]);
+  });
+
+  test("once for copies at the same moment", async () => {
+    await Promise.all(
+      Array.from({ length: 6 }, () =>
+        deliver(dsn(uniqueSubject(), BOB), returnPath(1, BOB)),
+      ),
+    );
+    expect(await fired()).toEqual(["hard"]);
+  });
+
+  test("a soft one that becomes hard fires once more, then never again", async () => {
+    const soft = (): Promise<void> =>
+      deliver(dsn(uniqueSubject(), BOB, "4.2.2"), returnPath(1, BOB));
+    await soft();
+    expect(await fired()).toEqual(["soft"]);
+    /** Still suppressed for 24 hours: the second one makes it permanent. */
+    await soft();
+    expect(await fired()).toEqual(["hard", "soft"]);
+
+    await db.delete(suppressions);
+    await soft();
+    await soft();
+    await deliver(dsn(uniqueSubject(), BOB), returnPath(1, BOB));
+    expect(await fired()).toEqual(["hard", "soft"]);
+  });
+
+  test("a soft one after the first expired is a repeat", async () => {
+    const soft = (): Promise<void> =>
+      deliver(dsn(uniqueSubject(), BOB, "4.2.2"), returnPath(1, BOB));
+    await soft();
+    await db.update(suppressions).set({ expiresAt: sql`NOW() - interval '1 hour'` });
+    await soft();
+    expect(await fired()).toEqual(["soft"]);
+  });
+
+  test("every recipient has its own", async () => {
+    for (let i = 0; i < 2; i += 1) {
+      await deliver(dsn(uniqueSubject(), ALICE), returnPath(0, ALICE));
+      await deliver(dsn(uniqueSubject(), BOB), returnPath(1, BOB));
+    }
+    expect(await fired("to")).toEqual([ALICE, BOB]);
+  });
+
+  test("and becomes hard on its own", async () => {
+    for (const status of ["4.2.2", "5.1.1"]) {
+      await deliver(dsn(uniqueSubject(), ALICE, status), returnPath(0, ALICE));
+      await deliver(dsn(uniqueSubject(), BOB, status), returnPath(1, BOB));
+    }
+    expect(await fired("to")).toEqual([ALICE, ALICE, BOB, BOB]);
+    expect(await fired()).toEqual(["hard", "hard", "soft", "soft"]);
+  });
+});
+
 describe("return paths that do not verify are refused at RCPT TO", () => {
   /** `address` with one hex digit of its MAC changed. */
   function tamperedMac(address: string): string {

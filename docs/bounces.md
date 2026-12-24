@@ -9,7 +9,7 @@ Repeatedly sending to bouncing addresses is the **single fastest way to kill IP 
 ```
 src/modules/bounces/
 ├── models/
-│   └── counted-bounce.schema.ts    ← counted_bounces: which recipients of an email were counted (#564)
+│   └── counted-bounce.schema.ts    ← counted_bounces: which recipients of an email bounced already (#564, #566)
 ├── services/
 │   ├── bounce-parser.service.ts    ← Pure RFC 3464 + heuristic-gated regex fallback parser
 │   ├── bounce-handler.service.ts   ← Escalation, suppression, email status and email.bounced in one transaction
@@ -126,20 +126,29 @@ Auto-suppression on inline 5xx fires on **attempt 1**: no point waiting for furt
 
 ## Async DSN → suppression flow
 
-When a DSN parses cleanly as a hard or soft bounce and arrived at a verified return path, the bounce handler does six things for the email and recipient that return path names (see [Signed return paths](#signed-return-paths-236)):
+When a DSN parses cleanly as a hard or soft bounce and arrived at a verified return path, the bounce handler does up to six things for the email and recipient that return path names (see [Signed return paths](#signed-return-paths-236)):
 
 1. **Look up existing suppression** for `(api_key_id, recipient)`.
 2. **Decide hard vs soft** with escalation:
    - Parsed kind `hard` → always `hard`.
    - Parsed kind `soft`, no existing suppression → `soft` (24h expiry).
    - Parsed kind `soft`, **existing soft suppression still active** → escalate to `hard` (permanent). Repeated transient failures are effectively permanent for IP-reputation purposes.
-3. **Persist via `suppressionService.addFromBounce`**. A bounce never weakens a suppression (#191): with no row on file it inserts one; on conflict it only rewrites a **temporary** row (a soft bounce refreshes the window, a hard bounce makes it permanent); a **permanent** row of any reason (complaint, unsubscribe, manual, an earlier hard bounce) is left exactly as it is. Steps 4 and 5 run either way. See [suppressions.md](suppressions.md#precedence).
+3. **Persist via `suppressionService.addFromBounce`**. A bounce never weakens a suppression (#191): with no row on file it inserts one; on conflict it only rewrites a **temporary** row (a soft bounce refreshes the window, a hard bounce makes it permanent); a **permanent** row of any reason (complaint, unsubscribe, manual, an earlier hard bounce) is left exactly as it is. The next steps run either way. See [suppressions.md](suppressions.md#precedence).
 4. **Mark the original email row**: `status = 'bounced'`, only if the queue has finished with it (`sent` or `failed`); a row still being retried keeps its status so its other recipients are still attempted. The dashboard / `GET /emails?status=bounced` filter then shows it correctly.
-5. **Enqueue the `email.bounced` webhook** (a `webhook_deliveries` row per subscribed webhook, see [webhooks.md](webhooks.md#transactional-outbox-184)) with the original email id, recipient, bounce type, status, diagnostic, and `suppressionId` (so receivers can cross-reference the suppression in effect: the one just written, or the permanent one left in place).
+5. **Enqueue the `email.bounced` webhook**, unless it is a [repeat](#a-bounce-that-is-sent-again-566) (a `webhook_deliveries` row per subscribed webhook, see [webhooks.md](webhooks.md#transactional-outbox-184)) with the original email id, recipient, bounce type, status, diagnostic, and `suppressionId` (so receivers can cross-reference the suppression in effect: the one just written, or the permanent one left in place).
 
 6. **Count it** for the workspace (#560), once per recipient of an email: `counted_bounces` (`email_id`, `recipient_index`, both the primary key, deleted with the email) remembers who was counted, so a DSN that is sent again counts nothing, whatever happened to the suppression (#564). See [workspaces.md](workspaces.md#usage-and-rates-560).
 
 Steps 3 to 6 are one transaction (#184): the suppression, the status, the event and the count commit together or not at all. A failure is logged (`Bounce not recorded: transaction rolled back`) and the receiver answers the DSN with `451`, so the sending MTA delivers it again later.
+
+### A bounce that is sent again (#566)
+
+Whoever received the email can send its DSN again, and some mail servers repeat one on their own. For each recipient of an email, a DSN fires `email.bounced`:
+
+1. for the first bounce, soft or hard;
+2. once more when that one was soft and a later one is hard: the address is then suppressed for good.
+
+Any other repeat fires nothing, also when its suppression was removed or expired, or when copies arrive at the same moment. It still files the suppression, and it is still logged (`Bounce handled` with `eventSent: false`). The `counted_bounces` row remembers it, with `hard` for the second case.
 
 ### Policy DSNs (#250)
 

@@ -3,7 +3,8 @@
  * signed return path (#236): decide hard vs soft (with escalation on
  * repeat), then, in one transaction (#184), persist the suppression for
  * the one recipient the return path names, mark the original email row as
- * bounced, and enqueue the `email.bounced` webhook.
+ * bounced, and enqueue the `email.bounced` webhook, unless the DSN
+ * repeats what was reported already (#566).
  *
  * A `policy` DSN (#250: a `5.7.x`, or a refusal whose wording names the
  * sender, classified like an inline reply, #246) is about the sender, not
@@ -115,6 +116,13 @@ export async function resolveReturnPath(
 }
 
 /**
+ * What a bounce adds to those already on file for the same recipient of
+ * the same email (#564, #566): `first` is the first one, `hardened` the
+ * first hard one after a soft one, `repeat` nothing new.
+ */
+export type BounceNews = "first" | "hardened" | "repeat";
+
+/**
  * The handler's side effects. `T` is the transaction handle: `Tx` in
  * production, a plain marker in unit tests, so they can check that every
  * write runs inside the one transaction.
@@ -159,10 +167,15 @@ export interface BounceHandlerDeps<T> {
   markEmailBounced: (tx: T, emailId: string) => Promise<void>;
 
   /**
-   * Adds one bounce to the count of the key's workspace (#560), once per
-   * recipient of an email (#564). `false` when it was counted already.
+   * Remembers the bounce for this recipient of the email, and adds the
+   * first one to the count of the key's workspace (#560, #564). Says
+   * whether it is news, whatever happened to the suppression meanwhile.
    */
-  countBounce: (tx: T, binding: ReturnPathBinding) => Promise<boolean>;
+  recordBounce: (
+    tx: T,
+    binding: ReturnPathBinding,
+    bounceType: "hard" | "soft",
+  ) => Promise<BounceNews>;
 
   /**
    * A policy DSN (#250): moves a `sent` email to `failed` with
@@ -335,14 +348,15 @@ export async function handleBounce<T>(
 
   /**
    * The suppression, the status and the event commit together (#184). The
-   * event fires whether or not the suppression write applied, and carries
+   * event fires whether or not the suppression write applied, but not for
+   * a repeat (#566), which anyone who got the email can send. It carries
    * the suppressionId (the suppression in effect, which is the existing
    * permanent one when the bounce left it in place) so receivers can
    * cross-reference it without a separate lookup. A failure rolls all
    * three back and is thrown: the receiver answers the DSN with a
    * temporary error, so the sending MTA delivers it again later.
    */
-  let suppression: { suppressionId: string | null; applied: boolean; counted: boolean };
+  let suppression: { suppressionId: string | null; applied: boolean; news: BounceNews };
   try {
     suppression = await deps.transaction(async (tx) => {
       const filed = await deps.addFromBounce(tx, original.apiKeyId, {
@@ -354,7 +368,8 @@ export async function handleBounce<T>(
       });
 
       await deps.markEmailBounced(tx, original.id);
-      const counted = await deps.countBounce(tx, binding);
+      const news = await deps.recordBounce(tx, binding, finalKind);
+      if (news === "repeat") return { ...filed, news };
 
       await deps.enqueueEvent(
         tx,
@@ -370,7 +385,7 @@ export async function handleBounce<T>(
         },
         { apiKeyId: original.apiKeyId },
       );
-      return { ...filed, counted };
+      return { ...filed, news };
     });
   } catch (error) {
     logger.error("Bounce not recorded: transaction rolled back", {
@@ -394,7 +409,8 @@ export async function handleBounce<T>(
     escalated,
     suppressionId: suppression.suppressionId,
     suppressionApplied: suppression.applied,
-    counted: suppression.counted,
+    counted: suppression.news === "first",
+    eventSent: suppression.news !== "repeat",
   });
 
   return {
@@ -443,15 +459,30 @@ export async function handleParsedBounce(
         .set({ status: STATUS_BOUNCED, updatedAt: new Date() })
         .where(and(eq(emails.id, emailId), inArray(emails.status, ["sent", "failed"])));
     },
-    countBounce: async (tx, { email, recipientIndex }) => {
+    recordBounce: async (tx, { email, recipientIndex }, bounceType) => {
+      const hard = bounceType === "hard";
       const first = await tx
         .insert(countedBounces)
-        .values({ emailId: email.id, recipientIndex })
+        .values({ emailId: email.id, recipientIndex, hard })
         .onConflictDoNothing()
         .returning({ emailId: countedBounces.emailId });
-      if (first.length === 0) return false;
-      await countBounces(tx, email.apiKeyId, 1);
-      return true;
+      if (first.length > 0) {
+        await countBounces(tx, email.apiKeyId, 1);
+        return "first";
+      }
+      if (!hard) return "repeat";
+      const hardened = await tx
+        .update(countedBounces)
+        .set({ hard: true })
+        .where(
+          and(
+            eq(countedBounces.emailId, email.id),
+            eq(countedBounces.recipientIndex, recipientIndex),
+            eq(countedBounces.hard, false),
+          ),
+        )
+        .returning({ emailId: countedBounces.emailId });
+      return hardened.length > 0 ? "hardened" : "repeat";
     },
     markEmailBlocked: async (tx, emailId, lastError) => {
       const [row] = await tx
