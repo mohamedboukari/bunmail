@@ -262,6 +262,112 @@ describe("selfTestDnsbl", () => {
     expect(await selfTestDnsbl(ZONE, { lookup })).toBe("refused");
     expect(warn.mock.calls[0]?.[1]).toMatchObject({ answer: "127.255.255.254" });
   });
+
+  /** A lookup that fails with `codes` one after the other, then lists the entry. */
+  function flaky(codes: string[]): {
+    lookup: () => Promise<string[]>;
+    wait: (ms: number) => Promise<void>;
+    waits: number[];
+    tries: () => number;
+  } {
+    const left = [...codes];
+    const waits: number[] = [];
+    let tries = 0;
+    return {
+      lookup: () => {
+        tries += 1;
+        const code = left.shift();
+        return code === undefined
+          ? Promise.resolve(["127.0.0.2"])
+          : Promise.reject(Object.assign(new Error(`queryA ${code}`), { code }));
+      },
+      wait: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+      waits,
+      tries: () => tries,
+    };
+  }
+
+  test("a lookup that fails at boot is tried again, without a warning (#567)", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
+    const dns = flaky(["ESERVFAIL", "ETIMEOUT"]);
+    expect(await selfTestDnsbl(ZONE, dns)).toBe("ok");
+    expect(dns.waits).toEqual([10_000, 30_000]);
+    expect(warn).not.toHaveBeenCalled();
+    expect(info.mock.calls.map(([message]) => message)).toEqual([
+      "Inbound DNSBL self-test: the lookup failed, trying again",
+      "Inbound DNSBL self-test: the lookup failed, trying again",
+      "Inbound DNSBL self-test passed",
+    ]);
+    expect(info.mock.calls[0]?.[1]).toEqual({
+      zone: ZONE,
+      code: "ESERVFAIL",
+      tries: 1,
+      retryInMs: 10_000,
+    });
+  });
+
+  test("failing on every try warns once, about the lookup and not the zone", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    spyOn(logger, "info").mockImplementation(() => undefined);
+    const dns = flaky(Array.from({ length: 9 }, () => "ESERVFAIL"));
+    expect(await selfTestDnsbl(ZONE, dns)).toBe("lookup-failed");
+    expect(dns.waits).toEqual([10_000, 30_000, 60_000, 300_000]);
+    expect(dns.tries()).toBe(5);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [message, fields] = warn.mock.calls[0] ?? [];
+    expect(message).toBe(
+      "Inbound DNSBL self-test failed: the zone could not be looked up",
+    );
+    expect(fields).toMatchObject({ zone: ZONE, code: "ESERVFAIL", tries: 5 });
+    expect(JSON.stringify(fields)).not.toContain("Spamhaus");
+  });
+
+  test.each(["ENOTFOUND", "ENODATA"])(
+    "%s is an answer: no second try, even after a failed one",
+    async (code) => {
+      const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+      spyOn(logger, "info").mockImplementation(() => undefined);
+      const dns = flaky(["ESERVFAIL", code]);
+      expect(await selfTestDnsbl(ZONE, dns)).toBe("not-answering");
+      expect(dns.tries()).toBe(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("stopping ends the waiting, with the real timer and without a warning", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    spyOn(logger, "info").mockImplementation(() => undefined);
+    const stop = new AbortController();
+    const dns = flaky(["ESERVFAIL"]);
+    const running = selfTestDnsbl(ZONE, { lookup: dns.lookup, signal: stop.signal });
+    await Bun.sleep(5);
+    stop.abort();
+    expect(await running).toBe("stopped");
+    expect(dns.tries()).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("stopping during a lookup reports nothing", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
+    for (const settle of [
+      () => Promise.resolve(["127.0.0.2"]),
+      () => Promise.reject(Object.assign(new Error("x"), { code: "ENOTFOUND" })),
+    ]) {
+      const stop = new AbortController();
+      const lookup = async (): Promise<string[]> => {
+        stop.abort();
+        return settle();
+      };
+      expect(await selfTestDnsbl(ZONE, { lookup, signal: stop.signal })).toBe("stopped");
+    }
+    expect(warn).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
+  });
 });
 
 /** A clock stepping back (an NTP correction) must not mute the warning until it catches up. */

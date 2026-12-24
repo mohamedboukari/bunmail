@@ -1,5 +1,6 @@
 import { resolve4 } from "dns/promises";
 import { isIP } from "net";
+import { setTimeout } from "timers/promises";
 import { logger } from "../../../utils/logger.ts";
 import { runWithLogContext } from "../../../utils/log-context.ts";
 import { isBlockedIp } from "../../../utils/ssrf-guard.ts";
@@ -107,6 +108,13 @@ function warnUnchecked(
   uncheckedWarnings.set(reason, { at: now, suppressed: 0 });
 }
 
+/** The code of a DNS error, `unknown` when it has none. */
+function dnsErrorCode(error: unknown): string {
+  const code: unknown =
+    typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined;
+  return typeof code === "string" ? code : "unknown";
+}
+
 /** Injectable for tests: the A-record lookup and the clock. */
 export interface DnsblDeps {
   lookup?: (hostname: string) => Promise<string[]>;
@@ -142,15 +150,11 @@ export async function isBlacklistedIp(
   try {
     answers = await lookup(query);
   } catch (error: unknown) {
-    const code: unknown =
-      typeof error === "object" && error !== null
-        ? Reflect.get(error, "code")
-        : undefined;
+    const code = dnsErrorCode(error);
     /** No such record: the IP is not listed. */
     if (code === "ENOTFOUND" || code === "ENODATA") return false;
-    const shown = typeof code === "string" ? code : "unknown";
     recordDnsblUnchecked("lookup_failed");
-    warnUnchecked(`lookup-failed:${shown}`, { ip, zone, code: shown }, now());
+    warnUnchecked(`lookup-failed:${code}`, { ip, zone, code }, now());
     return false;
   }
 
@@ -171,67 +175,115 @@ export async function isBlacklistedIp(
 const RESOLVER_HINT =
   "Spamhaus blocks queries sent through public resolvers (Google, Cloudflare): run a local recursive resolver, or set SMTP_DNSBL_ZONE to a Spamhaus DQS zone with your key";
 
+/** What to check when the lookups themselves fail. */
+const LOOKUP_HINT =
+  "The DNS lookup failed on every try: check the DNS server this host or container uses. Connections are still checked one by one, so blocking works as soon as the lookups do";
+
+/** Waits between the tries of a failing self-test: about seven minutes in all. */
+const SELF_TEST_RETRY_MS = [10_000, 30_000, 60_000, 300_000];
+
 /** The outcome of the boot self-test. */
-export type DnsblSelfTest = "ok" | "refused" | "not-answering" | "unexpected";
+export type DnsblSelfTest =
+  "ok" | "refused" | "not-answering" | "unexpected" | "lookup-failed" | "stopped";
+
+/** Injectable for tests, plus the signal that ends the waiting. */
+export interface DnsblSelfTestDeps {
+  lookup?: (hostname: string) => Promise<string[]>;
+  /** Waits `ms`; rejects when `signal` aborts. */
+  wait?: (ms: number, signal?: AbortSignal) => Promise<unknown>;
+  /** Aborted when the receiver stops: no more tries, nothing logged. */
+  signal?: AbortSignal;
+}
 
 /**
  * Boot self-test of the inbound DNSBL (RFC 5782 §5: every DNSBL lists
  * `127.0.0.2`). Through a resolver the zone blocks, that entry comes back
  * unlisted (Google Public DNS: NXDOMAIN) or refused (Cloudflare:
  * `127.255.255.254`), and the per-connection check then protects nothing
- * without any error to show for it. Logs one line, never fatal.
+ * without any error to show for it.
+ *
+ * Those answers do not change, so they warn at once. A lookup that fails
+ * (SERVFAIL, a timeout) says nothing about the zone, and at boot the
+ * resolver may still be starting, so it is tried again before the warning
+ * (#567). Never fatal.
  *
  * @param zone - The DNSBL zone to test (`SMTP_DNSBL_ZONE`)
- * @param deps - The lookup (`resolve4`); injectable for tests
+ * @param deps - The lookup (`resolve4`), the wait and the stop signal
  * @returns What the test found
  */
 export function selfTestDnsbl(
   zone: string,
-  deps: DnsblDeps = {},
+  deps: DnsblSelfTestDeps = {},
 ): Promise<DnsblSelfTest> {
   const lookup = deps.lookup ?? resolve4;
+  const { signal } = deps;
+  /** `ref: false`: a waiting self-test never keeps the process alive. */
+  const wait =
+    deps.wait ??
+    ((ms: number): Promise<unknown> => setTimeout(ms, undefined, { signal, ref: false }));
+
   return runWithLogContext({ job: "inbound-dnsbl-self-test" }, async () => {
-    let answers: string[];
-    try {
-      answers = await lookup(`2.0.0.127.${zone}`);
-    } catch (error: unknown) {
-      const code: unknown =
-        typeof error === "object" && error !== null
-          ? Reflect.get(error, "code")
-          : undefined;
-      logger.warn(
-        "Inbound DNSBL self-test failed: the zone does not answer, no IP is blocked",
-        {
+    for (let tries = 1; ; tries += 1) {
+      let answers: string[];
+      try {
+        answers = await lookup(`2.0.0.127.${zone}`);
+      } catch (error: unknown) {
+        if (signal?.aborted) return "stopped";
+        const code = dnsErrorCode(error);
+        if (code === "ENOTFOUND" || code === "ENODATA") {
+          logger.warn(
+            "Inbound DNSBL self-test failed: the zone does not answer, no IP is blocked",
+            { zone, code, hint: RESOLVER_HINT },
+          );
+          return "not-answering";
+        }
+        const retryInMs = SELF_TEST_RETRY_MS[tries - 1];
+        if (retryInMs === undefined) {
+          logger.warn("Inbound DNSBL self-test failed: the zone could not be looked up", {
+            zone,
+            code,
+            tries,
+            hint: LOOKUP_HINT,
+          });
+          return "lookup-failed";
+        }
+        logger.info("Inbound DNSBL self-test: the lookup failed, trying again", {
           zone,
-          code: typeof code === "string" ? code : "unknown",
-          hint: RESOLVER_HINT,
-        },
-      );
-      return "not-answering";
+          code,
+          tries,
+          retryInMs,
+        });
+        try {
+          await wait(retryInMs, signal);
+        } catch {
+          return "stopped";
+        }
+        continue;
+      }
+
+      if (signal?.aborted) return "stopped";
+      return reportSelfTest(zone, answers);
     }
-    const result = classifyDnsblAnswers(answers);
-    if (result.kind === "listed") {
-      logger.info("Inbound DNSBL self-test passed", { zone });
-      return "ok";
-    }
-    if (result.kind === "not-listed") {
-      logger.warn(
-        "Inbound DNSBL self-test failed: the zone does not answer, no IP is blocked",
-        {
-          zone,
-          hint: RESOLVER_HINT,
-        },
-      );
-      return "not-answering";
-    }
-    logger.warn(
-      "Inbound DNSBL self-test failed: the zone refused or answered oddly, no IP is blocked",
-      {
-        zone,
-        answer: result.answer,
-        hint: RESOLVER_HINT,
-      },
-    );
-    return result.kind;
   });
+}
+
+/** Logs what the zone answered for its test entry. */
+function reportSelfTest(zone: string, answers: readonly string[]): DnsblSelfTest {
+  const result = classifyDnsblAnswers(answers);
+  if (result.kind === "listed") {
+    logger.info("Inbound DNSBL self-test passed", { zone });
+    return "ok";
+  }
+  if (result.kind === "not-listed") {
+    logger.warn(
+      "Inbound DNSBL self-test failed: the zone does not answer, no IP is blocked",
+      { zone, hint: RESOLVER_HINT },
+    );
+    return "not-answering";
+  }
+  logger.warn(
+    "Inbound DNSBL self-test failed: the zone refused or answered oddly, no IP is blocked",
+    { zone, answer: result.answer, hint: RESOLVER_HINT },
+  );
+  return result.kind;
 }
