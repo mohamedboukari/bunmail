@@ -7,6 +7,7 @@ import {
   InviteAcceptPage,
   InviteAccountExistsPage,
   InviteInvalidPage,
+  InviteWorkspaceFullPage,
 } from "../routes/invite.tsx";
 import { readSessionCookie } from "../session.ts";
 import * as sessionService from "../../modules/users/services/session.service.ts";
@@ -144,6 +145,11 @@ export function authInvitePages(app: ReturnType<typeof authSetupPages>) {
               );
               set.status = 409;
               return <InviteAccountExistsPage token={body.token} />;
+            }
+            /** The service logged it (#559). */
+            if (result.reason === "workspace_full") {
+              set.status = 409;
+              return <InviteWorkspaceFullPage />;
             }
             set.status = 400;
             return <InviteInvalidPage />;

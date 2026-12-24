@@ -1,8 +1,10 @@
+import { countOf } from "../../utils/plural.ts";
 import type { CustomHeaderProblem } from "./services/custom-headers.ts";
 import type { FromNameProblem } from "./services/from-name.ts";
 import type { TagProblem } from "./services/tags.ts";
 import type { AttachmentProblem } from "./services/attachments.ts";
 import type { ScheduleProblem } from "./services/schedule-time.ts";
+import type { SendPeriod } from "./services/send-period.ts";
 
 /**
  * Rejections `email.service.createEmail` raises for a send it refuses on
@@ -11,7 +13,8 @@ import type { ScheduleProblem } from "./services/schedule-time.ts";
  * class carries its own HTTP status and stable `code`, so the global
  * `.onError` handler in `src/app.ts` maps them all with one branch
  * instead of letting them fall through to a masked 500. The SMTP
- * submission server answers every one of them with SMTP `550`.
+ * submission server answers them with SMTP `550`, except the attachment
+ * budget (`552`) and a workspace's send limit (`452`).
  *
  * Messages never echo submitted content beyond the sender domain name or
  * a syntactically valid custom header name: they reach API callers,
@@ -19,7 +22,7 @@ import type { ScheduleProblem } from "./services/schedule-time.ts";
  */
 export abstract class EmailSendRejectedError extends Error {
   /** HTTP status the REST API answers with. */
-  abstract readonly status: 403 | 404 | 422;
+  abstract readonly status: 403 | 404 | 422 | 429;
   /** Stable machine-readable code, returned as `code` in the body. */
   abstract readonly code: string;
 }
@@ -404,6 +407,47 @@ export class WorkspaceSuspendedError extends EmailSendRejectedError {
     super(
       "This workspace is suspended and cannot send email. Contact the operator of this BunMail instance.",
     );
+  }
+}
+
+/** What a {@link SendLimitReachedError} tells: the limit, and how far the email is over it. */
+interface SendLimitDetails {
+  /** The period the limit is for, in UTC. */
+  period: SendPeriod;
+  /** Recipients allowed per period. */
+  limit: number;
+  /** Recipients still allowed before this email. */
+  remaining: number;
+  /** Recipients of the refused email. */
+  recipients: number;
+  /** Seconds until the count restarts. */
+  retryAfterSec: number;
+}
+
+/**
+ * The email would take its workspace over its daily or monthly limit of
+ * recipients (#559). Nothing is queued and nothing counted. REST answers
+ * `429` with `Retry-After`, SMTP submission `452`: both are temporary.
+ */
+export class SendLimitReachedError extends EmailSendRejectedError {
+  override readonly name = "SendLimitReachedError";
+  readonly status = 429;
+  readonly code: "DAILY_SEND_LIMIT_REACHED" | "MONTHLY_SEND_LIMIT_REACHED";
+  readonly period: SendPeriod;
+  readonly limit: number;
+  readonly retryAfterSec: number;
+
+  constructor(details: SendLimitDetails) {
+    const { period, limit, remaining, recipients, retryAfterSec } = details;
+    const restart = period === "day" ? "at 00:00 UTC" : "on the 1st at 00:00 UTC";
+    super(
+      `This workspace may send to at most ${countOf(limit, "recipient")} a ${period} and has ${remaining} left; this email has ${recipients}. The count restarts ${restart}.`,
+    );
+    this.period = period;
+    this.limit = limit;
+    this.retryAfterSec = retryAfterSec;
+    this.code =
+      period === "day" ? "DAILY_SEND_LIMIT_REACHED" : "MONTHLY_SEND_LIMIT_REACHED";
   }
 }
 

@@ -1,3 +1,5 @@
+import type { WorkspaceLimits } from "./workspace-limits.types.ts";
+
 /**
  * The workspace every existing row belongs to after migration `0049`
  * (#514). A fixed id rather than a random `ws_` one so the migration and
@@ -29,10 +31,12 @@ export interface WorkspaceSummary extends WorkspaceChoice {
   members: number;
   /** Whether the viewer is one of them: only then can it be opened. */
   isMember: boolean;
+  /** What the instance owner limits it to (#559). */
+  limits: WorkspaceLimits;
 }
 
 /**
- * Why an action on a workspace was refused (#534, #558):
+ * Why an action on a workspace was refused (#534, #558, #559):
  *
  * - `not_instance_owner`: the acting account no longer owns the instance
  *   (a request that raced a transfer).
@@ -43,6 +47,8 @@ export interface WorkspaceSummary extends WorkspaceChoice {
  * - `unchanged`: it already has exactly that name.
  * - `default_workspace`: the default workspace is never suspended.
  * - `status_unchanged`: it is already suspended, or already active.
+ * - `invalid_limits`: a limit is not a whole number in its range.
+ * - `limits_unchanged`: it already has exactly those limits.
  */
 export type WorkspaceRefusal =
   | "not_instance_owner"
@@ -51,7 +57,9 @@ export type WorkspaceRefusal =
   | "not_found"
   | "unchanged"
   | "default_workspace"
-  | "status_unchanged";
+  | "status_unchanged"
+  | "invalid_limits"
+  | "limits_unchanged";
 
 /** Outcome of an action on a workspace (#534, #558); the service has already logged it. */
 export type WorkspaceActionResult =

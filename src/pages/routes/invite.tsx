@@ -193,6 +193,24 @@ export function InviteInvalidPage() {
 }
 
 /**
+ * Shown when the workspace is at its limit of members (#559). The
+ * invitation is still open: the same link works once there is a place.
+ */
+export function InviteWorkspaceFullPage() {
+  return (
+    <SetupShell title="Workspace full" subtitle="Invitation">
+      <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-2">
+        This workspace has reached its member limit
+      </h2>
+      <p class="text-sm text-gray-600 dark:text-gray-400">
+        You have not joined it. Ask the person who invited you to make room, then open the
+        link from your invitation again.
+      </p>
+    </SetupShell>
+  );
+}
+
+/**
  * Shown when the create form was sent for an address that has an account
  * (#533): the invitation is still good, by signing in.
  */

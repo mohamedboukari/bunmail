@@ -102,6 +102,7 @@ export async function truncateAll(): Promise<void> {
       email_attachments,
       emails,
       email_tombstones,
+      workspace_usage,
       webhooks,
       templates,
       domains,

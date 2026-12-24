@@ -164,6 +164,7 @@ Set `SMTP_SUBMISSION_DAILY_QUOTA` to cap how many messages each API key can send
 
 - Counts only **accepted** messages toward the cap; rejections don't consume quota.
 - Applies to the SMTP submission path **only**: the REST `POST /api/v1/emails/send` API is unaffected.
+- Different from the [limits of a workspace](workspaces.md#limits-559) (#559), which count **recipients** of the whole workspace over every channel, per day and per month. Both apply; a message over either is refused with `452`, and one refused by the workspace's limit hands its quota slot back.
 - Usage is tracked per `(api_key, UTC day)` in the `smtp_submission_usage` table (`accepted` / `rejected` counters). Every post-auth outcome is recorded, so `rejected` includes quota hits, suppressed recipients, and unregistered-domain rejections.
 - The quota is exact, also under concurrency and across replicas (#190): before the send, one atomic statement takes a slot (`accepted + 1` only while it is below the cap); a message rejected after that (parse error, suppressed recipient, sender check) hands its slot back and is counted as `rejected`. A process that dies between the two keeps the slot (errs on the safe side).
 

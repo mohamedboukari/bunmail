@@ -5,6 +5,7 @@ import { redactEmail } from "../../utils/redact.ts";
 import {
   InviteConfirmPage,
   InviteInvalidPage,
+  InviteWorkspaceFullPage,
   InviteWrongAccountPage,
 } from "../routes/invite.tsx";
 import { readInviteCookie, readSessionCookie } from "../session.ts";
@@ -197,6 +198,11 @@ export function inviteJoinPages(app: PublicDashboard) {
           if (!result.ok && result.reason === "invalid") {
             set.status = 400;
             return <InviteInvalidPage />;
+          }
+          /** The service logged it (#559). */
+          if (!result.ok && result.reason === "workspace_full") {
+            set.status = 409;
+            return <InviteWorkspaceFullPage />;
           }
 
           logger.warn(

@@ -47,6 +47,17 @@ export type InviteRefusal =
   | "not_found";
 
 /**
+ * The workspace has no place for one more member (#559): its members and
+ * pending invitations reach the limit the instance owner set.
+ */
+export interface MemberLimitRefusal {
+  ok: false;
+  reason: "member_limit";
+  /** Members allowed, pending invitations included. */
+  limit: number;
+}
+
+/**
  * Why the invitation email did not go out (#217), so the inviter can be
  * told to share the link by hand:
  *
@@ -97,7 +108,8 @@ export type IssueInvitationResult =
       url: string;
       delivery: InviteMailOutcome;
     }
-  | { ok: false; reason: InviteRefusal };
+  | { ok: false; reason: InviteRefusal }
+  | MemberLimitRefusal;
 
 /** A pending invitation as the Invitations page lists it (#217). */
 export interface PendingInvitation {
@@ -121,7 +133,9 @@ export interface InviteTarget {
   email: string;
   /** Role the account will get. */
   role: InviteRole;
-  /** Name of the workspace it invites into (#533). */
+  /** The workspace it invites into (#533). */
+  workspaceId: string;
+  /** Its name. */
   workspaceName: string;
 }
 
@@ -137,7 +151,8 @@ export interface InviteAcceptance {
  * Result of accepting an invitation (#217). `invalid` covers every dead
  * token (unknown, expired, used, revoked); `account_exists` means an
  * account holds the address: the invitation stays open, to accept by
- * signing in (#533).
+ * signing in (#533). `workspace_full`: the workspace is at its limit of
+ * members (#559); the invitation stays open too.
  */
 export type AcceptInvitationResult =
   | {
@@ -154,7 +169,7 @@ export type AcceptInvitationResult =
       /** Raw cookie value of that session. */
       sessionToken: string;
     }
-  | { ok: false; reason: "invalid" | "account_exists" };
+  | { ok: false; reason: "invalid" | "account_exists" | "workspace_full" };
 
 /** The signed-in account and session accepting an invitation (#533). */
 export interface JoiningAccount {
@@ -168,6 +183,7 @@ export interface JoiningAccount {
  * Result of joining a workspace with an existing account (#533).
  * `wrong_account`: the invitation is for another address.
  * `already_member`: it was one; the invitation is spent and its role kept.
+ * `workspace_full`: as in {@link AcceptInvitationResult}.
  */
 export type JoinWorkspaceResult =
   | {
@@ -177,4 +193,7 @@ export type JoinWorkspaceResult =
       role: InviteRole;
       invitedBy: string | null;
     }
-  | { ok: false; reason: "invalid" | "wrong_account" | "already_member" };
+  | {
+      ok: false;
+      reason: "invalid" | "wrong_account" | "already_member" | "workspace_full";
+    };

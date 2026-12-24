@@ -3,6 +3,7 @@ import { db } from "../../../db/index.ts";
 import { apiKeys } from "../models/api-key.schema.ts";
 import { users } from "../../users/models/user.schema.ts";
 import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
+import { assertApiKeyCapacity } from "../../workspaces/services/workspace-limits.service.ts";
 import { ApiKeyCreatorInactiveError } from "../errors.ts";
 import { generateId } from "../../../utils/id.ts";
 import { generateApiKey } from "../../../utils/crypto.ts";
@@ -87,6 +88,7 @@ function normaliseAllowedSenders(list: string[] | undefined): string[] {
  *   is created in (REST, scripts)
  * @returns The created API key row AND the raw key (shown once)
  * @throws ApiKeyCreatorInactiveError when the creator is gone or deactivated
+ * @throws WorkspaceLimitReachedError when the workspace is at its limit (#559)
  */
 export async function createApiKey(
   input: CreateApiKeyInput,
@@ -118,10 +120,13 @@ export async function createApiKey(
   let apiKey: ApiKey | undefined;
   if (createdByUserId === null) {
     /** The owner's key (no creator row to check): as requested. */
-    [apiKey] = await db
-      .insert(apiKeys)
-      .values({ ...values, isAdmin: requestedAdmin })
-      .returning();
+    [apiKey] = await db.transaction(async (tx) => {
+      await assertApiKeyCapacity(tx, scope.workspaceId);
+      return tx
+        .insert(apiKeys)
+        .values({ ...values, isAdmin: requestedAdmin })
+        .returning();
+    });
   } else {
     apiKey = await db.transaction(async (tx) => {
       const [creator] = await tx
@@ -144,6 +149,7 @@ export async function createApiKey(
         });
         throw new ApiKeyCreatorInactiveError();
       }
+      await assertApiKeyCapacity(tx, scope.workspaceId);
       const isAdmin = requestedAdmin && ADMIN_ROLES.includes(creator.role);
       const [row] = await tx
         .insert(apiKeys)

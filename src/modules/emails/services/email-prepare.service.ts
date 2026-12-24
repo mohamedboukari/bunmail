@@ -42,6 +42,7 @@ import {
   recipientCapProblem,
 } from "./recipient-limits.ts";
 import { prepareAttachments, type PreparedAttachment } from "./attachments.ts";
+import { attachmentBytesOfKey } from "./workspace-send-limit.service.ts";
 import { config } from "../../../config.ts";
 import { generateId } from "../../../utils/id.ts";
 import { logger } from "../../../utils/logger.ts";
@@ -227,8 +228,8 @@ export async function prepareEmail(
   }
 
   /**
-   * Attachments (#181), the last input rules before any database work:
-   * count, total size, filename, `contentId`, strict base64, and blocked
+   * Attachments (#181), the last input rules (the workspace's size limit,
+   * #559, is the one thing read from the database): count, total size, filename, `contentId`, strict base64, and blocked
    * executable types by extension and by sniffed content. They apply to
    * template sends too. The log line holds the rule and the index, never
    * a filename (it may carry personal data) or any content.
@@ -238,7 +239,7 @@ export async function prepareEmail(
     try {
       attachments = await prepareAttachments(
         input.attachments,
-        config.attachments.maxTotalBytes,
+        await attachmentBytesOfKey(apiKeyId),
       );
     } catch (error) {
       if (error instanceof EmailSendRejectedError) {

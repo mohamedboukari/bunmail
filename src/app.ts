@@ -29,6 +29,7 @@ import {
   InboundCursorNotFoundError,
   InboundListQueryError,
 } from "./modules/inbound/errors.ts";
+import { WorkspaceLimitReachedError } from "./modules/workspaces/errors.ts";
 import { pagesPlugin } from "./pages/pages.plugin.tsx";
 import { withRequestContext } from "./middleware/request-context.ts";
 import { securityHeadersPlugin } from "./middleware/security-headers.ts";
@@ -176,7 +177,16 @@ export function startApp(appVersion: string) {
       const sendError = serializeSendError(error);
       if (sendError) {
         set.status = sendError.status;
+        if (sendError.retryAfterSec !== undefined) {
+          set.headers["retry-after"] = String(sendError.retryAfterSec);
+        }
         return sendError.body;
+      }
+
+      /** The workspace is at its limit of domains or active API keys (#559) → 403. */
+      if (error instanceof WorkspaceLimitReachedError) {
+        set.status = error.status;
+        return { success: false, error: error.message, code: error.code };
       }
 
       /** A domain name already registered (case-insensitive) → 409. */

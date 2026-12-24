@@ -15,7 +15,9 @@ import {
   type WorkspaceRefusal,
   type WorkspaceSummary,
 } from "../types/workspace.types.ts";
+import type { WorkspaceLimitsForm } from "../types/workspace-limits.types.ts";
 import { setMembership } from "./membership.service.ts";
+import { changedLimits, parseWorkspaceLimits } from "./workspace-limit-values.ts";
 import {
   normalizeWorkspaceName,
   slugFromName,
@@ -24,8 +26,9 @@ import {
 
 /**
  * The workspaces of the instance, for the instance owner (#534): list
- * them, create one, rename one, suspend or reactivate one (#558). It says which workspaces exist, never what
- * is in them: opening one takes a membership, like for everyone else.
+ * them, create one, rename one, suspend or reactivate one (#558), limit
+ * one (#559). It says which workspaces exist, never what is in them:
+ * opening one takes a membership, like for everyone else.
  *
  * Every change runs under the `bunmail:owner` advisory lock, like
  * every account and member action: two requests never take the same name,
@@ -41,6 +44,16 @@ export interface WorkspaceAdmin extends AuditContext {
   userId: string;
 }
 
+/** The limits of a workspace, as a selection of its columns (#559). */
+const LIMIT_COLUMNS = {
+  limitDailyRecipients: workspaces.limitDailyRecipients,
+  limitMonthlyRecipients: workspaces.limitMonthlyRecipients,
+  limitDomains: workspaces.limitDomains,
+  limitApiKeys: workspaces.limitApiKeys,
+  limitMembers: workspaces.limitMembers,
+  limitAttachmentMb: workspaces.limitAttachmentMb,
+};
+
 /** Every workspace, by name. `viewerId` decides `isMember`. */
 export async function listWorkspaces(viewerId: string): Promise<WorkspaceSummary[]> {
   return withSanitizedErrors(() =>
@@ -53,6 +66,7 @@ export async function listWorkspaces(viewerId: string): Promise<WorkspaceSummary
         statusChangedAt: workspaces.statusChangedAt,
         members: sql<number>`count(${workspaceMembers.userId})::int`,
         isMember: sql<boolean>`coalesce(bool_or(${workspaceMembers.userId} = ${viewerId}), false)`,
+        limits: LIMIT_COLUMNS,
       })
       .from(workspaces)
       .leftJoin(workspaceMembers, eq(workspaceMembers.workspaceId, workspaces.id))
@@ -100,7 +114,7 @@ async function freeSlug(tx: Tx, name: string): Promise<string> {
 
 /** Logs a refusal at `warn`, IDs and the reason only, and answers it. */
 function refuse(
-  action: "create" | "rename" | "suspend" | "reactivate",
+  action: "create" | "rename" | "suspend" | "reactivate" | "limit",
   admin: WorkspaceAdmin,
   reason: WorkspaceRefusal,
   workspaceId?: string,
@@ -237,5 +251,49 @@ export async function setWorkspaceSuspended(
     workspaceId,
     actorId: userId,
   });
+  return { ok: true, workspaceId };
+}
+
+/**
+ * Sets every limit of a workspace at once (#559), one the instance owner
+ * does not belong to included, and the default one too. An empty field is
+ * no limit. A limit below what the workspace already has removes nothing:
+ * it refuses the next addition. The audit event holds only the limits that
+ * changed, with their old and new values.
+ */
+export async function setWorkspaceLimits(
+  admin: WorkspaceAdmin,
+  workspaceId: string,
+  form: WorkspaceLimitsForm,
+): Promise<WorkspaceActionResult> {
+  const { userId, ...audit } = admin;
+  const limits = parseWorkspaceLimits(form);
+  if (limits === null) return refuse("limit", admin, "invalid_limits", workspaceId);
+
+  const refusal = await withOwnerLock(async (tx): Promise<WorkspaceRefusal | null> => {
+    if (!(await ownsInstance(tx, userId))) return "not_instance_owner";
+    const [current] = await tx
+      .select({ name: workspaces.name, limits: LIMIT_COLUMNS })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .limit(1);
+    if (!current) return "not_found";
+    const changes = changedLimits(current.limits, limits);
+    if (changes === null) return "limits_unchanged";
+    await tx.update(workspaces).set(limits).where(eq(workspaces.id, workspaceId));
+    await recordAuditEvent(
+      {
+        ...audit,
+        workspaceId,
+        action: "workspace.limits_changed",
+        target: { type: "workspace", id: workspaceId, label: current.name },
+        metadata: changes,
+      },
+      tx,
+    );
+    return null;
+  });
+  if (refusal) return refuse("limit", admin, refusal, workspaceId);
+  logger.info("Workspace limits changed", { workspaceId, actorId: userId, ...limits });
   return { ok: true, workspaceId };
 }

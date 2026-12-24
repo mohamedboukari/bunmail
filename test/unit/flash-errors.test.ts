@@ -22,6 +22,7 @@ import {
   InvalidCustomHeaderError,
   InvalidFromAddressError,
   InvalidFromNameError,
+  SendLimitReachedError,
   SenderDomainNotRegisteredError,
   SenderDomainUnverifiedError,
   SubjectRequiredError,
@@ -37,6 +38,7 @@ import {
   InboundEventsRequireAdminError,
   WebhookLimitReachedError,
 } from "../../src/modules/webhooks/errors.ts";
+import { WorkspaceLimitReachedError } from "../../src/modules/workspaces/errors.ts";
 import { BlockedUrlError } from "../../src/utils/ssrf-guard.ts";
 import { flashOfLocation } from "../flash-of.ts";
 
@@ -117,6 +119,26 @@ describe("sendErrorFlash", () => {
     });
   });
 
+  test.each([
+    ["day", "send_daily_limit_reached", "at most 7 recipients a day"],
+    ["month", "send_monthly_limit_reached", "at most 7 recipients a month"],
+  ] as const)(
+    "a workspace's limit per %s names the limit (#559)",
+    (period, code, text) => {
+      const flash = sendErrorFlash(
+        new SendLimitReachedError({
+          period,
+          limit: 7,
+          remaining: 0,
+          recipients: 1,
+          retryAfterSec: 60,
+        }),
+      );
+      expect(flash).toEqual({ code, n: 7 });
+      expect(flashOfLocation(flashUrl("/d", flash))?.message).toContain(text);
+    },
+  );
+
   test("the sender domain named by the error never reaches the URL", () => {
     const url = flashUrl(
       "/dashboard/send",
@@ -168,6 +190,10 @@ describe("domainAddErrorFlash", () => {
     expect(domainAddErrorFlash(new InvalidDkimSelectorError())).toBe(
       "domain_invalid_selector",
     );
+    expect(domainAddErrorFlash(new WorkspaceLimitReachedError("domains", 3))).toEqual({
+      code: "domain_limit_reached",
+      n: 3,
+    });
     expect(domainAddErrorFlash(DB_ERROR)).toBe("domain_add_failed");
   });
 

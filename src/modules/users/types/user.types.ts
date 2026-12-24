@@ -37,6 +37,7 @@ export {
   isInviteRole,
   type InviteActor,
   type InviteRefusal,
+  type MemberLimitRefusal,
   type InviteMailFailure,
   type InviteMailOutcome,
   type IssuedInvitation,

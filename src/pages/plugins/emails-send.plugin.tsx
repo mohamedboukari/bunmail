@@ -55,7 +55,7 @@ export function emailSendPages(app: GuardedDashboard) {
               flash={flash}
               apiKeys={activeKeys}
               defaultApiKeyId={defaultApiKeyId}
-              attachmentLimits={sendFormAttachmentLimits()}
+              attachmentLimits={await sendFormAttachmentLimits(auth.workspaceId)}
             />
           );
         },

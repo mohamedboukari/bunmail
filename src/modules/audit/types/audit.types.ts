@@ -9,6 +9,8 @@
  * of defence).
  */
 
+import type { WorkspaceLimitChanges } from "../../workspaces/types/workspace-limits.types.ts";
+
 /** Who performed an action: a dashboard user, an API key, or BunMail itself. */
 export const AUDIT_ACTOR_TYPES = ["user", "api_key", "system"] as const;
 
@@ -264,6 +266,8 @@ export interface AuditMetadataByAction {
   /** Suspended or reactivated by the instance owner (#558). */
   "workspace.suspended": null;
   "workspace.reactivated": null;
+  /** Limits set by the instance owner (#559): only those that changed. */
+  "workspace.limits_changed": WorkspaceLimitChanges;
   "api_key.created": { isAdmin: boolean; allowedSenders: number };
   "api_key.updated": { fields: string[]; allowedSenders?: number };
   "api_key.admin_changed": { isAdmin: boolean };
@@ -358,6 +362,7 @@ export const AUDIT_ACTION_LABELS: { readonly [A in AuditAction]: string } = {
   "workspace.switched": "Switched to the workspace",
   "workspace.suspended": "Workspace suspended",
   "workspace.reactivated": "Workspace reactivated",
+  "workspace.limits_changed": "Workspace limits changed",
   "api_key.created": "API key created",
   "api_key.updated": "API key updated",
   "api_key.admin_changed": "API key admin flag changed",

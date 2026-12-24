@@ -13,7 +13,11 @@ import { createEmail } from "../../emails/services/email.service.ts";
 import { splitToList } from "../../emails/services/recipient-limits.ts";
 import { MAX_ADDRESS_LENGTH } from "../../../utils/recipients.ts";
 import { SuppressedRecipientError } from "../../suppressions/errors.ts";
-import { AttachmentsTooLargeError, EmailSendRejectedError } from "../../emails/errors.ts";
+import {
+  AttachmentsTooLargeError,
+  EmailSendRejectedError,
+  SendLimitReachedError,
+} from "../../emails/errors.ts";
 import { InactiveApiKeyError, UnauthorizedSenderError } from "../../api-keys/errors.ts";
 import type { SendEmailInput } from "../../emails/types/email.types.ts";
 import {
@@ -305,6 +309,16 @@ export function submissionDataHandler({
                     suppressionId: error.suppressionId,
                   });
                   callback(smtpError(error.message, 550, "suppressed"));
+                  return;
+                }
+                /**
+                 * The workspace's daily or monthly send limit (#559): 452,
+                 * temporary like the daily quota above, so the client keeps
+                 * the message and tries again. The service logged the numbers.
+                 */
+                if (error instanceof SendLimitReachedError) {
+                  logger.warn("SMTP submission rejected", { apiKeyId, code: error.code });
+                  callback(smtpError(error.message, 452, "quota"));
                   return;
                 }
                 /**

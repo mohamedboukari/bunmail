@@ -3,6 +3,7 @@ import { logger } from "../../utils/logger.ts";
 import { loggableError } from "../../utils/db-error.ts";
 import { consumeRevealSecret, stashRevealSecret } from "../reveal-store.ts";
 import { ApiKeyCreatorInactiveError } from "../../modules/api-keys/errors.ts";
+import { WorkspaceLimitReachedError } from "../../modules/workspaces/errors.ts";
 import { ApiKeysPage, apiKeysTabOf } from "../routes/api-keys.tsx";
 import { adminGuard, memberGuard } from "../guards.tsx";
 import * as apiKeyService from "../../modules/api-keys/services/api-key.service.ts";
@@ -144,6 +145,16 @@ export function apiKeyPages(app: GuardedDashboard) {
                 "api_key_creator_inactive",
               );
               return "";
+            }
+            /** The service logged it (#559). */
+            if (error instanceof WorkspaceLimitReachedError) {
+              return redirect(
+                set,
+                flashUrl("/dashboard/api-keys", {
+                  code: "api_key_limit_reached",
+                  n: error.limit,
+                }),
+              );
             }
             /**
              * Never the raw message (#448): a failed insert's embeds the query

@@ -17,6 +17,7 @@ import {
 } from "../errors.ts";
 import { normalizeDomainName, parseDomainName } from "./domain-name.ts";
 import { forgetTrackingEpoch } from "../../tracking/services/tracking-epoch.service.ts";
+import { assertDomainCapacity } from "../../workspaces/services/workspace-limits.service.ts";
 import { forgetMtaStsHosts } from "./mta-sts-hosts.service.ts";
 import {
   DEFAULT_DKIM_SELECTOR,
@@ -53,7 +54,8 @@ export function domainNameIs(name: string): SQL {
  * with the public key before DKIM verification can pass.
  *
  * The name is normalised, then checked (#406, see `domain-name.ts`): a
- * name that is not a host name throws {@link InvalidDomainNameError}.
+ * name that is not a host name throws {@link InvalidDomainNameError}. A
+ * workspace at its limit of domains throws `WorkspaceLimitReachedError` (#559).
  *
  * @param input - The domain name to register
  * @returns The newly created domain row
@@ -104,23 +106,26 @@ export async function createDomain(input: CreateDomainInput): Promise<Domain> {
 
   let inserted: Domain[];
   try {
-    inserted = await db
-      .insert(domains)
-      .values({
-        id,
-        name,
-        dkimPrivateKey: encryptedPrivateKey,
-        dkimPublicKey: publicKey,
-        dkimSelector,
-        unsubscribeEmail: input.unsubscribeEmail ?? null,
-        unsubscribeUrl: input.unsubscribeUrl ?? null,
-        notifyEmail: input.notifyEmail ?? null,
-        trackOpens: input.trackOpens ?? false,
-        trackClicks: input.trackClicks ?? false,
-        createdByUserId: input.createdByUserId ?? null,
-        workspaceId: input.workspaceId,
-      })
-      .returning();
+    inserted = await db.transaction(async (tx) => {
+      await assertDomainCapacity(tx, input.workspaceId);
+      return tx
+        .insert(domains)
+        .values({
+          id,
+          name,
+          dkimPrivateKey: encryptedPrivateKey,
+          dkimPublicKey: publicKey,
+          dkimSelector,
+          unsubscribeEmail: input.unsubscribeEmail ?? null,
+          unsubscribeUrl: input.unsubscribeUrl ?? null,
+          notifyEmail: input.notifyEmail ?? null,
+          trackOpens: input.trackOpens ?? false,
+          trackClicks: input.trackClicks ?? false,
+          createdByUserId: input.createdByUserId ?? null,
+          workspaceId: input.workspaceId,
+        })
+        .returning();
+    });
   } catch (error: unknown) {
     /** A concurrent registration of the same name won the race. */
     const sqlState =

@@ -7,6 +7,7 @@ import type {
   InviteMailFailure,
   InviteRefusal,
   IssueInvitationResult,
+  MemberLimitRefusal,
 } from "../../modules/users/types/user.types.ts";
 import { InvitationsPage } from "../routes/invitations.tsx";
 import { ForbiddenPage } from "../routes/forbidden.tsx";
@@ -18,7 +19,13 @@ import { errorMessage } from "../lib/error-message.ts";
 import { revealOwnerOf } from "../lib/reveal-owner.ts";
 import type { GuardedDashboard } from "../lib/session-guard.ts";
 import { dashboardClient } from "../lib/audit.ts";
-import { FLASH_QUERY, flashMessage, flashUrl, toFlash } from "../lib/flash.ts";
+import {
+  FLASH_QUERY,
+  flashMessage,
+  flashUrl,
+  toFlash,
+  type Flash,
+} from "../lib/flash.ts";
 import type { FlashCode } from "../lib/flash-codes.ts";
 
 /* ─── Invitation helpers (#217) ─── */
@@ -54,11 +61,7 @@ const INVITE_REFUSAL_FLASH: Record<InviteRefusal, FlashCode> = {
 };
 
 /** 302 back to the Invitations page with a flash code (never the link or token). */
-function invitationsRedirect(
-  set: Context["set"],
-  code: FlashCode,
-  reveal?: string,
-): string {
+function invitationsRedirect(set: Context["set"], code: Flash, reveal?: string): string {
   const location = flashUrl("/dashboard/invitations", code);
   return redirect(set, `${location}${reveal ? `&reveal=${reveal}` : ""}`);
 }
@@ -71,15 +74,18 @@ function invitationsRedirect(
  */
 function answerInviteRefusal(
   set: Context["set"],
-  reason: InviteRefusal,
+  refusal: { reason: InviteRefusal } | MemberLimitRefusal,
 ): string | Promise<string> {
-  if (reason === "role_not_allowed") {
+  if (refusal.reason === "member_limit") {
+    return invitationsRedirect(set, { code: "invite_member_limit", n: refusal.limit });
+  }
+  if (refusal.reason === "role_not_allowed") {
     set.status = 403;
     return (
       <ForbiddenPage message={flashMessage(INVITE_REFUSAL_FLASH.role_not_allowed)} />
     );
   }
-  return invitationsRedirect(set, INVITE_REFUSAL_FLASH[reason]);
+  return invitationsRedirect(set, INVITE_REFUSAL_FLASH[refusal.reason]);
 }
 
 /**
@@ -95,7 +101,7 @@ async function answerIssuedInvitation(
   result: IssueInvitationResult,
   verb: "sent" | "resent",
 ): Promise<string> {
-  if (!result.ok) return answerInviteRefusal(set, result.reason);
+  if (!result.ok) return answerInviteRefusal(set, result);
   if (result.delivery.sent) {
     return invitationsRedirect(
       set,
@@ -200,7 +206,7 @@ export function invitationPages(app: GuardedDashboard) {
             params.id,
             dashboardClient(request, server),
           );
-          if (!result.ok) return answerInviteRefusal(set, result.reason);
+          if (!result.ok) return answerInviteRefusal(set, result);
           return invitationsRedirect(set, "invitation_revoked");
         },
         {

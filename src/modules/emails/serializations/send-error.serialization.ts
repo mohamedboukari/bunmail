@@ -9,6 +9,7 @@ import {
   InvalidFromNameError,
   InvalidScheduledAtError,
   InvalidTagError,
+  SendLimitReachedError,
 } from "../errors.ts";
 
 /** One validation problem in a refusal's `details`: where, and which rule. */
@@ -39,6 +40,8 @@ export interface SendErrorBody {
 export interface SerializedSendError {
   status: number;
   body: SendErrorBody;
+  /** `Retry-After` in seconds, for a workspace's send limit (#559). */
+  retryAfterSec?: number;
 }
 
 /**
@@ -122,12 +125,15 @@ export function serializeSendError(error: unknown): SerializedSendError | null {
    * Any other send refused on its input (#245): sender domain, template,
    * subject, body, custom header, recipients (#178), idempotency key reuse.
    * Each class carries its own status (404 or 422; 403 for a suspended
-   * workspace, #558) and code.
+   * workspace, #558; 429 for its send limit, #559) and code.
    */
   if (error instanceof EmailSendRejectedError) {
     return {
       status: error.status,
       body: { success: false, error: error.message, code: error.code },
+      ...(error instanceof SendLimitReachedError
+        ? { retryAfterSec: error.retryAfterSec }
+        : {}),
     };
   }
 
