@@ -227,6 +227,8 @@ Events are scoped to the API key that owns the webhook:
 }
 ```
 
+**Go by `bounceType`, not by `status`.** `bounceType` is what BunMail decided: `hard` means the address is suppressed for good, `soft` for 24 hours. `status` and `diagnostic` are what the mail server reported. They can differ: a second temporary bounce while the address is still suppressed makes it permanent, so the event says `hard` with a status such as `4.2.2`.
+
 The send-time path (`source: "inline"`) also carries `recipient`, the address that bounced (`to` is the email's whole `To`). See [bounces.md](bounces.md#webhook-payload) for every shape.
 
 `email.unsubscribed` (#249):
