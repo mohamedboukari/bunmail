@@ -11,7 +11,7 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: parts 1, 2, 3A and 3B.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. Nothing creates a second workspace yet: that comes with part 3C. Part 2 is split in three (#520, #521, #522):
+**Status: parts 1, 2 and 3.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. The instance owner creates workspaces, and every account switches between its own. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
 - **2B (#521), done:** the API and background work.
@@ -31,7 +31,7 @@ Part 3 is split in three as well (#532, #533, #534):
 - **3B (#533), done:** in two parts.
   - **Members:** the Members page, one or more owners per workspace, the Users page for the instance owner only. See [below](#members-533).
   - **Invitations:** into the inviter's current workspace, existing accounts included. See [below](#invitations-533).
-- **3C (#534):** creating workspaces and switching between them.
+- **3C (#534), done:** creating, renaming and switching workspaces. See [below](#creating-and-renaming-534).
 
 With only the default workspace, an instance behaves as before, with two differences. Admins no longer see sign-ins and account changes in the audit log, only the owner does (#528). Admins also no longer deactivate, delete or reset accounts: they remove members from the workspace (#533).
 
@@ -41,14 +41,17 @@ With only the default workspace, an instance behaves as before, with two differe
 src/modules/workspaces/
   ├── models/workspace.schema.ts   ← workspaces, workspace_members, the workspace_id column helpers
   ├── services/key-workspace.service.ts ← keyWorkspace(apiKeyId): a key's workspace as a subquery (#520)
-  ├── services/membership.service.ts ← setMembership, currentWorkspaceOf (#526), highestRoleOf, defaultWorkspaceRoleOf, workspaceAdminIds (#532), hasOtherActiveOwner, isOnlyActiveOwnerSomewhere (#533)
+  ├── services/membership.service.ts ← setMembership, currentWorkspaceOf (#526), highestRoleOf, defaultWorkspaceRoleOf, workspaceAdminIds (#532), workspaceChoicesOf (#534), hasOtherActiveOwner, isOnlyActiveOwnerSomewhere (#533)
   ├── services/member-admin.service.ts ← list, change role, make owner, remove, leave, name an owner (#533)
+  ├── services/workspace-admin.service.ts ← list, create, rename, for the instance owner (#534)
+  ├── services/workspace-switch.service.ts ← the workspace a session works in (#534)
+  ├── services/workspace-name.service.ts ← pure: names and slugs (#534)
   ├── services/member-policy.service.ts ← pure: who may act on which member, which buttons (#533)
   ├── types/member.types.ts        ← MemberSummary, the actions and refusals (#533)
-  └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles
+  └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles, WorkspaceSummary, the refusals (#534)
 ```
 
-The Members page is `src/pages/plugins/members.plugin.tsx` and `src/pages/routes/members.tsx`. Creating and switching workspaces arrive with part 3C.
+The Members page is `src/pages/plugins/members.plugin.tsx` and `src/pages/routes/members.tsx`. The Workspaces page and the switch are `src/pages/plugins/workspaces.plugin.tsx` and `src/pages/routes/workspaces.tsx`; the sidebar menu is `src/pages/components/workspace-switcher.tsx`.
 
 ## Schema
 
@@ -148,6 +151,32 @@ An invitation is into the inviter's current workspace. Its admins see, resend, r
 
 The rules and the flow: [users.md](users.md#invitations-217).
 
+## Creating and renaming (#534)
+
+The instance owner has a **Workspaces** page (`/dashboard/workspaces`, `instanceGuard`): every workspace with its name, number of members and creation date, never what is in it.
+
+- **Creating** makes the instance owner the owner and first member of the new workspace. The session stays where it is; **Open** switches to it.
+- **Renaming** works on every workspace, one the instance owner does not belong to included. Its members see it in their audit log.
+- **Names** are 1 to 100 characters without control or invisible characters, stored in one Unicode form without extra spaces. Two workspaces never have the same name, whatever the case: the switcher could not tell them apart.
+- **The slug** is made from the first name (`Équipe Produit` gives `equipe-produit`, with a random suffix when it is taken or empty) and never changes. Nothing shows it yet.
+- **No deleting.** A workspace created by mistake can be renamed, or used later.
+
+Both run under the `bunmail:owner` advisory lock, so two requests never take the same name, and check there that the account still owns the instance. `WorkspaceRefusal`: `not_instance_owner` gets the `403` page; `invalid_name`, `name_taken`, `not_found` and `unchanged` go back to the page with an error flash.
+
+## Switching (#534)
+
+Every page shows the current workspace under the logo. For an account in several workspaces it is a menu that lists the others, by name, and offers **Leave this workspace** (not to the instance owner in the default one). With a single workspace there is no menu: leaving it would lock the account out of the dashboard. The names come with the session lookup (`workspaceChoicesOf`), so no page costs an extra query.
+
+`POST /dashboard/workspaces/switch` writes `sessions.workspace_id` and goes to the home page.
+
+- **One session.** The account's other browsers stay where they are. A new sign-in starts in the workspace the account joined first.
+- **Only its own.** A workspace the account does not belong to and one that does not exist get the same answer, and only the refusal is logged.
+- **The audit log of the workspace entered** gets `workspace.switched`. It does not say which workspace was left: its admins must not learn where else the account belongs.
+
+**Two tabs.** The workspace belongs to the session, so after a switch in one tab, a form still open in another would act in the new workspace: an invitation sent to the wrong team. `dashboard.js` therefore sends the workspace a page was shown for with every form (`?ws=<id>`), and the session guard answers `409` when it is not the current one: nothing is done. The switch itself and the account pages (`/dashboard/account/*`) mean the same everywhere and are not checked. Without JavaScript nothing is sent and nothing is checked. This prevents a mistake; what a request may reach is still decided by the session alone (`src/pages/lib/page-workspace.tsx`).
+
+**Logs.** `info` `Workspace created` / `Workspace renamed` (`workspaceId`, `actorId`), `Workspace switched` (`from`, `workspaceId`, `userId`, `sessionId`) and `Dashboard POST refused: the page was shown for another workspace`; `warn` `Workspace action refused` and `Workspace switch refused` with the `reason`. Never a name.
+
 ## Migration `0049` (part 1)
 
 - Creates `workspaces` and `workspace_members`, then the default workspace (`ws_default`, slug `default`), before any foreign key is added so each one validates.
@@ -199,6 +228,7 @@ Files past `user.invitation.*` events under the workspace of their invitation, o
 - `test/integration/workspace-roles.integration.test.ts` (#532): the workspace a session works in, authority over accounts, admin keys, reset links, and migration `0053` replayed from the previous schema. `dashboard-route-access.integration.test.ts` runs every guarded route with accounts that hold a different role in each of two workspaces.
 - `test/integration/workspace-members.integration.test.ts` (#533): members of another workspace on every route, the side effects of each action limited to one workspace, an active owner kept through five races, naming an owner, and migration `0054`. The pure rules: `test/unit/member-policy.test.ts`. The page: `test/e2e/dashboard-members.test.ts`.
 - `test/integration/workspace-invitations.integration.test.ts` (#533): invitations of another workspace, no telling whether an address has an account, joining with an existing account, races, and migration `0055`.
+- `test/integration/workspace-switch.integration.test.ts` (#534): one account with a different role in two workspaces sees each one's data and pages after a switch, the same answer for a foreign and an unknown workspace, a form from the workspace that was left, creating and renaming, names taken at the same moment. The pure rules: `test/unit/workspace-name.test.ts`. The browser's part: `test/browser/html-editor.test.ts`.
 - `test/integration/dashboard-workspace-isolation.integration.test.ts` (#527): every dashboard route with an id answers for another workspace's resource exactly as for a missing one; no list, page or export shows it; a new route that is not covered fails.
 - `test/integration/audit-log-workspaces.integration.test.ts` (#528): who sees which audit events, and the workspace stored with each.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

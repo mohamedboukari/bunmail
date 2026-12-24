@@ -10,7 +10,7 @@ Every event is either a **workspace** event or an **instance** event, decided by
 
 | Events | Actions | Read by |
 |---|---|---|
-| Workspace | `api_key.*`, `domain.*`, `webhook.*`, `suppression.*`, `export.downloaded`, `member.*`, `user.role.changed`, `user.invitation.*` (#533) | that workspace's admins, and the owner while it is their current workspace |
+| Workspace | `api_key.*`, `domain.*`, `webhook.*`, `suppression.*`, `export.downloaded`, `member.*`, `user.role.changed`, `user.invitation.*` (#533), `workspace.*` (#534) | that workspace's admins, and the owner while it is their current workspace |
 | Instance | everything else: `auth.*`, `user.*`, `audit_log.purged` | the instance owner only |
 
 - **The workspace is recorded, not guessed.** `workspaceId` is a required field of a workspace event, so an action that forgets it does not compile. It is the calling key's workspace over REST and the session's current one on the dashboard. Passed with an instance action, it is not stored.
@@ -105,6 +105,9 @@ recordAuditEvent(input, tx?)
 | `user.role.changed` | user | user | `from`, `to`: the role in the event's workspace; making an owner with a wrong password: outcome `failure`, `reason` (#533) |
 | `member.removed` / `member.left` (#533) | user | user | `role` (the one held), `keysDisabled` |
 | `member.owner_named` (#533) | user (the instance owner) | user (the new owner) | `from` (null when it was not a member); on a wrong password: outcome `failure`, `reason` |
+| `workspace.created` (#534) | user (the instance owner) | workspace | none |
+| `workspace.renamed` (#534) | user (the instance owner) | workspace (its new name) | `from`: the old name |
+| `workspace.switched` (#534) | user | workspace, the one entered | none: it does not say which one was left |
 | `user.name.changed` (#546) | user (its own account) | user | `removed` (the name was cleared); never the name, old or new |
 | `user.deactivated` | user | user | `sessionsRevoked`, `keysDisabled` |
 | `user.reactivated` | user | user | |

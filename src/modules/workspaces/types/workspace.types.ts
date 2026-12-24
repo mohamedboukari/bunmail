@@ -11,3 +11,36 @@ export const WORKSPACE_STATUSES = ["active", "suspended"] as const;
 
 /** A member's role inside one workspace (#508), the only place roles live (#532). */
 export const WORKSPACE_ROLES = ["owner", "admin", "member"] as const;
+
+/** A workspace an account belongs to, as the sidebar's switcher lists it (#534). */
+export interface WorkspaceChoice {
+  id: string;
+  name: string;
+}
+
+/** One workspace on the instance owner's Workspaces page (#534): nothing about its data. */
+export interface WorkspaceSummary extends WorkspaceChoice {
+  createdAt: Date;
+  /** How many accounts belong to it, deactivated ones included. */
+  members: number;
+  /** Whether the viewer is one of them: only then can it be opened. */
+  isMember: boolean;
+}
+
+/**
+ * Why creating or renaming a workspace was refused (#534):
+ *
+ * - `not_instance_owner`: the acting account no longer owns the instance
+ *   (a request that raced a transfer).
+ * - `invalid_name`: empty, over 100 characters, or with control or
+ *   invisible characters.
+ * - `name_taken`: another workspace has that name, whatever the case.
+ * - `not_found`: no such workspace to rename.
+ * - `unchanged`: it already has exactly that name.
+ */
+export type WorkspaceRefusal =
+  "not_instance_owner" | "invalid_name" | "name_taken" | "not_found" | "unchanged";
+
+/** Outcome of creating or renaming a workspace (#534); the service has already logged it. */
+export type WorkspaceActionResult =
+  { ok: true; workspaceId: string } | { ok: false; reason: WorkspaceRefusal };

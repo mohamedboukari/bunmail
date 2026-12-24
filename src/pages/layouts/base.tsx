@@ -8,6 +8,7 @@ import {
   TemplateIcon,
   GlobeIcon,
   WebhookIcon,
+  WorkspaceIcon,
   InboundIcon,
   NoEntryIcon,
   DocsIcon,
@@ -23,7 +24,13 @@ import {
 } from "../assets/icons.tsx";
 import { config } from "../../config.ts";
 import { PageAssets } from "../static-assets.tsx";
-import { viewerHasSsoLink, viewerIsAdmin, viewerIsInstanceOwner } from "../viewer.ts";
+import { WorkspaceSwitcher } from "../components/workspace-switcher.tsx";
+import {
+  viewerHasSsoLink,
+  viewerIsAdmin,
+  viewerIsInstanceOwner,
+  viewerWorkspace,
+} from "../viewer.ts";
 
 /**
  * Props for the base HTML layout shell.
@@ -46,6 +53,7 @@ interface BaseLayoutProps {
     | "suppressions"
     | "members"
     | "users"
+    | "workspaces"
     | "audit-log"
     | "account"
     | "account-profile"
@@ -77,10 +85,14 @@ export function BaseLayout({
         {/* Self-hosted stylesheet + script (#255): the script sets the theme before paint */}
         <PageAssets />
       </head>
-      {/* data-submit-once: dashboard.js disables a form's button once it submits */}
+      {/*
+        data-submit-once: dashboard.js disables a form's button once it submits.
+        data-workspace: it sends this with every form, so one from before a switch is refused (#534).
+      */}
       <body
         class="h-full bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100"
         data-submit-once
+        data-workspace={viewerWorkspace()?.current.id}
       >
         <div class="flex h-full">
           {/* Sidebar navigation */}
@@ -100,8 +112,8 @@ export function BaseLayout({
  * Change password #279), theme toggle, and logout button.
  *
  * Links to admin-only pages (`adminOnly`) are shown to admins and the
- * owner only (#218), and the Users page (`instanceOwnerOnly`) to the
- * instance owner (#533): what the viewer is comes from the request-scoped
+ * owner only (#218), and the Users and Workspaces pages
+ * (`instanceOwnerOnly`) to the instance owner (#533, #534): what the viewer is comes from the request-scoped
  * holder the session guard fills (`viewer.ts`). When it is unknown they
  * are hidden (fail closed). Display only: the routes check the role.
  */
@@ -162,6 +174,13 @@ function Nav({ activeNav }: { activeNav?: string }) {
       icon: UsersIcon,
       instanceOwnerOnly: true,
     },
+    {
+      id: "workspaces",
+      label: "Workspaces",
+      href: "/dashboard/workspaces",
+      icon: WorkspaceIcon,
+      instanceOwnerOnly: true,
+    },
   ];
   const links = allLinks.filter(
     (link) =>
@@ -180,6 +199,9 @@ function Nav({ activeNav }: { activeNav?: string }) {
           Self-hosted email API
         </p>
       </div>
+
+      {/* The workspace this page shows, and the way to another (#534) */}
+      <WorkspaceSwitcher />
 
       {/* Navigation links */}
       <nav class="flex-1 p-3 space-y-1">

@@ -9,6 +9,7 @@ import {
   setViewerHasSsoLink,
   setViewerIsInstanceOwner,
   setViewerRole,
+  setViewerWorkspace,
 } from "../viewer.ts";
 import * as sessionService from "../../modules/users/services/session.service.ts";
 import { isWellFormedToken } from "../../modules/users/services/token.service.ts";
@@ -19,6 +20,8 @@ import {
 } from "../../modules/users/services/two-factor-policy.service.ts";
 import { redirect } from "./responses.ts";
 import { errorMessage } from "./error-message.ts";
+import { memberActionRefusal } from "../../modules/workspaces/services/member-policy.service.ts";
+import { isFromAnotherWorkspace, workspaceChangedPage } from "./page-workspace.tsx";
 import { expectedOriginLabel, isSameOrigin } from "./same-origin.ts";
 import {
   SESSION_STORE_DOWN,
@@ -69,7 +72,9 @@ const NO_WORKSPACE =
  *    and its actions, until it enrols. Logout and the assets are public
  *    routes, so they stay reachable.
  * 8. An account that belongs to no workspace (#526): 403.
- * 9. The request goes on with `auth` (#222): the account (id, email,
+ * 9. A form shown for another workspace than the current one (#534,
+ *    `page-workspace.tsx`): 409, nothing done.
+ * 10. The request goes on with `auth` (#222): the account (id, email,
  *    role), the session (id, assurance) and the workspace it works in
  *    (#526), all from the lookup in step 3, so a request costs exactly one session query. Each route's own
  *    `beforeHandle` (`memberGuard`, `adminGuard`, `instanceGuard`
@@ -235,6 +240,32 @@ export function withSessionGuard(app: PublicDashboard) {
     setViewerIsInstanceOwner(session.isInstanceOwner);
     /** Sign-in methods stays in the sidebar while the account has an SSO link (#224). */
     setViewerHasSsoLink(session.hasSsoLink);
+    /** The switcher (#534). Always found: the role above comes from that membership. */
+    const current = session.workspaces.find((own) => own.id === workspaceId);
+    if (current) {
+      const self = {
+        id: session.userId,
+        role,
+        isInstanceOwner: session.isInstanceOwner,
+        disabled: false,
+      };
+      setViewerWorkspace({
+        current,
+        workspaces: session.workspaces,
+        canLeave: memberActionRefusal("leave", workspaceId, self, self) === null,
+      });
+    }
+
+    if (isFromAnotherWorkspace(request, path, workspaceId)) {
+      logger.info("Dashboard POST refused: the page was shown for another workspace", {
+        userId: session.userId,
+        workspaceId,
+        path,
+      });
+      /** A `derive`'s answer skips the html plugin, which sets it everywhere else. */
+      set.headers["content-type"] = "text/html; charset=utf-8";
+      return status(409, await workspaceChangedPage());
+    }
     return { auth: toDashboardAuth(session, { workspaceId, role }) };
   });
 }

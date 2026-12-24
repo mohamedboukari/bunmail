@@ -14,6 +14,7 @@ import { apiKeyPages } from "./plugins/api-keys.plugin.tsx";
 import { invitationPages } from "./plugins/invitations.plugin.tsx";
 import { memberPages } from "./plugins/members.plugin.tsx";
 import { userPages } from "./plugins/users.plugin.tsx";
+import { workspacePages } from "./plugins/workspaces.plugin.tsx";
 import { auditLogPages } from "./plugins/audit-log.plugin.tsx";
 import { domainPages } from "./plugins/domains.plugin.tsx";
 import { templatePages } from "./plugins/templates.plugin.tsx";
@@ -70,6 +71,7 @@ const protectedPages = dashboard()
   .use(invitationPages)
   .use(memberPages)
   .use(userPages)
+  .use(workspacePages)
   .use(auditLogPages)
   .use(domainPages)
   .use(templatePages)
@@ -152,6 +154,10 @@ const protectedPages = dashboard()
  * - POST /dashboard/users/:id/remove → delete, confirmed by email (instance owner)
  * - POST /dashboard/users/:id/transfer → hand the instance over, password needed (instance owner)
  * - POST /dashboard/users/:id/reset-password → one-time reset link, revealed once (instance owner, #277)
+ * - GET  /dashboard/workspaces      → every workspace, create and rename forms (instance owner, #534)
+ * - POST /dashboard/workspaces      → create one, owned by the instance owner (instance owner)
+ * - POST /dashboard/workspaces/:id/rename → rename one (instance owner)
+ * - POST /dashboard/workspaces/switch → the workspace this session works in (any role, own workspaces only)
  * - POST /dashboard/workspaces/:id/owner → name the owner of a workspace without an active one (instance owner)
  * - GET  /dashboard/audit-log       → security-relevant actions, filterable, read-only (admin, #221)
  * - GET  /dashboard/domains         → domains list + add form

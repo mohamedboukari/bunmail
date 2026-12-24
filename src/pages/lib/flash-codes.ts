@@ -328,6 +328,21 @@ export const FLASH_MESSAGES = {
   ),
   workspace_owner_named: success("The workspace has an owner again."),
 
+  /* ─── Workspaces (#534) ─── */
+  workspace_not_instance_owner: failure(
+    "Only the owner of this BunMail instance manages workspaces.",
+  ),
+  workspace_created: success(
+    "Workspace created, and you own it. Open it to add a domain and invite people.",
+  ),
+  workspace_renamed: success("Workspace renamed."),
+  workspace_invalid_name: failure(
+    "Enter a name of 1 to 100 characters, without control or invisible characters.",
+  ),
+  workspace_name_taken: failure("Another workspace already has that name."),
+  workspace_not_found: failure("Workspace not found."),
+  workspace_unchanged: failure("Nothing to change: the workspace already has that name."),
+
   /* ─── Invitations (#217) ─── */
   invite_invalid_email: failure("Enter one valid email address."),
   invite_role_not_allowed: failure("Your role cannot grant or manage that role."),

@@ -3,6 +3,7 @@ import type {
   SessionAssurance,
   UserRole,
 } from "./user-value-sets.types.ts";
+import type { WorkspaceChoice } from "../../workspaces/types/workspace.types.ts";
 
 /**
  * Login and session types (#216, #222, #281). Re-exported by
@@ -72,6 +73,8 @@ export interface ActiveSession {
    * then refuses it.
    */
   workspaceId: string | null;
+  /** Every workspace the account belongs to, by name (#534), for the sidebar. */
+  workspaces: WorkspaceChoice[];
   /**
    * The account has a second factor (#220, #223): a confirmed `totp`
    * credential or a passkey, from the same query (`hasSecondFactor`). The

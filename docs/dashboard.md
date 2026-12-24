@@ -49,9 +49,10 @@ Account login (#216): email and password against the `users` and `user_credentia
 6. Rotation, when due (see below).
 7. `REQUIRE_2FA` (#220): an account whose highest role (#532) the policy covers and that has no second factor gets a `302` to `/dashboard/account/two-factor` from every route except that page and its actions (logout and the assets are public routes, so they stay reachable). Logged at `debug` (`Two-factor enrolment required: redirected to the Two-factor page`).
 8. An account that belongs to no workspace gets `403` (#526), on every protected route; logout still works.
-9. The request goes on with `auth` (#222), the account's workspace included (`auth.workspaceId`), then the route's role check (see [Roles](#roles-222)).
+9. A form sent from a page of another workspace than the current one (`?ws=`, added by `dashboard.js`) gets a `409` page and does nothing (#534, see [workspaces.md](workspaces.md#switching-534)).
+10. The request goes on with `auth` (#222), the account's workspace included (`auth.workspaceId`), then the route's role check (see [Roles](#roles-222)).
 
-The guard is an Elysia `resolve`, so its result is typed on every handler registered after it. A `resolve` can only stop a request by returning `status()`, so each refusal above sets its headers (`location`, `set-cookie`) on `set` and returns `status(302 | 403 | 503, body)`.
+The guard is an Elysia `derive`, so it runs before the form is validated (#553) and its result is typed on every handler registered after it. A `derive` can only stop a request by returning `status()`, so each refusal above sets its headers (`location`, `set-cookie`) on `set` and returns `status(302 | 403 | 409 | 503, body)`.
 
 ### Same-origin check (#133, #420)
 
@@ -95,7 +96,7 @@ The role is the one the account holds in the workspace the session works in (#53
 |---|---|---|
 | `memberGuard` | any signed-in account | home, profile (your own name, #546), change password (form and `POST`, #279), active sessions (the page and both sign-out actions, own sessions only, #281), two-factor authentication (the page and its four actions, own account only, #220), send (form and `POST`), a waiting scheduled email's time, send now and cancel (#539, checked in the route: a member's own API keys only), emails and inbound lists and detail pages, restore from trash (single message), inbound reply form, tombstones, templates (view and create; edit and delete of the member's own templates, checked in the service, #219), API keys (#219: the page, create, allowed senders and revoke, scoped in the service to the member's own keys; a member's keys are always restricted), and the view pages (`GET`) of domains, webhooks and their deliveries, DMARC reports and suppressions |
 | `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound, and the Members page and its actions (#533; the owner-only rules are checked in the service). Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
-| `instanceGuard` | the owner of the BunMail instance, whatever its role in the current workspace (#533) | the Users page and its actions (#218, including Reset password #277 and naming a workspace's owner), and the users CSV export: they act on accounts of the whole instance |
+| `instanceGuard` | the owner of the BunMail instance, whatever its role in the current workspace (#533) | the Users page and its actions (#218, including Reset password #277 and naming a workspace's owner), the Workspaces page (#534) and the users CSV export: they act on the whole instance |
 | `ownerGuard` | owners | no route: changing roles and making owners (#533) are owner-only inside the member service, which checks the live role in its transaction |
 
 They are thin wrappers of `requireRole(min)`, which ranks owner > admin > member. `requireAssurance(level)` is the same kind of check on the session: `requireAssurance("mfa")` refuses a `password` session. No route uses it: two-factor authentication (#220) is enforced by the login (a `pending` session until the code) and by the `REQUIRE_2FA` policy in the guard, so accounts without a second factor keep working unchanged.
@@ -165,7 +166,7 @@ Admins and owners see who belongs to the current workspace at **Members** (`/das
 | Make admin / Make member | `POST /dashboard/members/:id/role` (`role`) | an owner, on anyone else | none |
 | Make owner | `POST /dashboard/members/:id/owner` (`password`) | an owner, on an active admin or member | the acting owner's password, throttled like login |
 | Remove | `POST /dashboard/members/:id/remove` | an owner on anyone else, an admin on plain members | browser confirm |
-| Leave workspace | `POST /dashboard/members/leave` | anyone but the last active owner | browser confirm |
+| Leave workspace | `POST /dashboard/members/leave` | anyone but the last active owner; also in the sidebar's workspace menu, for members too (#534) | browser confirm |
 
 Only the membership ends: the account and its other workspaces stay, and it stays signed in. The API keys it created in this workspace stop working ("Disabled: creator left the workspace"). Records it created show **Former member**.
 
@@ -432,6 +433,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/api-keys          | API keys list + create form: every key with its creator and why it is disabled (admins, owner), or the member's own keys (#219). Two tabs with counts: **Active** (default) and **Revoked** (`?tab=revoked`: revoked keys and keys disabled with their creator); only the open tab's keys are rendered, any other `tab` value opens Active |
 | GET /dashboard/invitations       | Pending invitations + invite form, one-time link reveal (admin, the current workspace's, #217, #533) |
 | GET /dashboard/members           | Members of the current workspace, with the actions the viewer may take (admin, #533) |
+| GET /dashboard/workspaces        | Every workspace of the instance: create, rename, open one's own (instance owner, #534) |
 | GET /dashboard/users             | Every account, its workspaces and status, one-time reset link reveal (instance owner, #218, #277, #533) |
 | GET /dashboard/audit-log         | Security-relevant actions (sign-ins, account, 2FA, API key, domain, webhook, suppression changes), filter by action, actor and outcome; read-only (admin, #221) |
 | GET /dashboard/domains           | Domains list (with who added each, #219) + add form (name, optional DKIM selector, #250) |
@@ -523,6 +525,7 @@ The pages load two files (the Send, reply and template pages a third, the visual
 | `data-autosubmit` | On a `<select>`: submit its own form on change (the pagination's **Rows per page**, #429) |
 | `data-max-files`, `data-max-total-mb`, `data-attachment-summary`, `data-attachment-list` | On a file input (the Send form, #488): an over-limit selection marks the input invalid, so the browser blocks the submit; the form's `[data-attachment-summary]` shows the count and total size of the chosen files (red while over a limit) and its `[data-attachment-list]` lists them, each with a Remove button that rebuilds the input's file list (`DataTransfer`); using the picker again adds to the chosen files instead of replacing them (a file with the same name, size and date is kept once, and the summary says how many were skipped) |
 | `data-upload-form`, `data-upload-error` | On a form (the Send form): submitted with `fetch`. A redirect is followed (the flash, or the login page); anything else is written as text in the form's `[data-upload-error]`, and the form stays as filled in: "Not sent" for a `413` (the server or a proxy in front of it) or another 4xx; for a 5xx, a network error or no answer within 2 minutes the outcome is unknown (the email may already be queued), so the message says to check the Emails list before sending again |
+| `data-workspace` | On `<body>` (dashboard layout): the workspace the page shows, sent with every POST form as `?ws=` so the server refuses one from before a switch (#534) |
 | `data-submit-once` | On `<body>` (dashboard layout): a submitted form's button is disabled with "Processing…" |
 | `data-bulk`, `data-bulk-all`, `data-bulk-row`, `data-bulk-bar`, `data-bulk-count` | Bulk selection: select-all, row boxes, the action bar and its count |
 | `data-chip-input` | Email chip input (`email-chip-input.tsx`) |
@@ -574,6 +577,7 @@ src/pages/
 │   ├── invitations.plugin.tsx ← Invitations
 │   ├── members.plugin.tsx    ← Members of the current workspace: role, owner, remove, leave (#533)
 │   ├── users.plugin.tsx      ← Accounts, for the instance owner: status, removal, transfer, reset link, naming an owner
+│   ├── workspaces.plugin.tsx ← Workspaces: list, create, rename (instance owner) and the switch (every role, #534)
 │   ├── audit-log.plugin.tsx  ← Audit log page (#221)
 │   ├── passkeys.plugin.tsx   ← Passkey sign-in and second step (public), the Passkeys page (#223); composes the two public groups below, re-exports the Passkeys page (#387)
 │   ├── passkey-sign-in.plugin.tsx ← Passwordless passkey sign-in: options and finish (public)
@@ -758,6 +762,9 @@ A new flash: add its code (lower snake case, never reused for another meaning) t
 - Make a member an owner → `POST /dashboard/members/:id/owner` (form field: `password`, your own)
 - Remove a member → `POST /dashboard/members/:id/remove`
 - Leave the workspace → `POST /dashboard/members/leave`
+- Create a workspace → `POST /dashboard/workspaces` (form field: `name`, #534)
+- Rename a workspace → `POST /dashboard/workspaces/:id/rename` (form field: `name`)
+- Work in another workspace → `POST /dashboard/workspaces/switch` (form field: `workspaceId`; goes to `/dashboard`)
 - Name the owner of a workspace that has none → `POST /dashboard/workspaces/:id/owner` (form fields: `userId`, `password`)
 - Deactivate / reactivate an account → `POST /dashboard/users/:id/deactivate`, `POST /dashboard/users/:id/reactivate`
 - Remove an account → `POST /dashboard/users/:id/remove` (form field: `confirm`, the account's email)

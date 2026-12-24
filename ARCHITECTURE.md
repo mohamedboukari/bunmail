@@ -454,7 +454,7 @@ bunmail/
 │   │   │   └── types/                    ← role / credential / assurance / purpose / invite / SSO value sets; user.types.ts keeps Tx and DbExecutor and re-exports one file per concern (#387): user-value-sets, invite, account, password, owner, session, two-factor, passkey
 │   │   ├── workspaces/                   ← Workspaces (#508); see docs/workspaces.md
 │   │   │   ├── models/                   ← workspaces, workspace_members, workspaceIdColumn() / optionalWorkspaceIdColumn()
-│   │   │   ├── services/                 ← key-workspace.service.ts (a key's workspace as a subquery, #520)
+│   │   │   ├── services/                 ← a key's workspace (#520), memberships and roles (#526, #532), members (#533), create / rename / switch (#534)
 │   │   │   └── types/                    ← DEFAULT_WORKSPACE_ID (ws_default), statuses, roles
 │   │   └── dmarc-reports/                ← DMARC `rua` aggregate report ingest (#41)
 │   │       ├── dmarc-reports.plugin.ts   ← Routes: list + get
@@ -499,6 +499,8 @@ bunmail/
 │       │   ├── invite.tsx                ← Invitation accept form, confirmation, invalid-link / account-exists / wrong-account pages (standalone, #217, #533)
 │       │   ├── invitations.tsx           ← Invitations: invite form, pending list, one-time link (#217)
 │       │   ├── members.tsx               ← Members of the current workspace: roles, owners, removal, leaving (#533)
+│       │   ├── workspaces.tsx            ← Workspaces of the instance: create, rename, open (#534)
+│       │   ├── workspace-changed.tsx     ← 409: the form came from a page of another workspace (#534)
 │       │   ├── users.tsx                 ← Users (instance owner): accounts, deactivate, remove, transfer (#218), reset link (#277), workspaces without an owner (#533)
 │       │   ├── audit-log.tsx             ← Audit log: security-relevant actions, filters (#221)
 │       │   ├── reset.tsx                 ← Password reset form + invalid-link page (standalone, #277)
@@ -539,6 +541,7 @@ bunmail/
 │       │   └── dmarc-report-detail.tsx   ← DMARC report detail (per-source-IP, #41)
 │       └── components/
 │           ├── account-name.tsx          ← A name on Members and Users, linked to Profile on your own row (#546)
+│           ├── workspace-switcher.tsx    ← The current workspace in the sidebar, and the switch (#534)
 │           ├── stats-card.tsx            ← Stat card (label, value, accent)
 │           ├── status-badge.tsx          ← Status + verification badges
 │           ├── schedule-field.tsx        ← Date and time field in the viewer's time zone (#539)
@@ -1348,6 +1351,10 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 | POST   | /dashboard/members/:id/owner       | Make another owner, confirmed by password (owners only, in the service) | Admin |
 | POST   | /dashboard/members/:id/remove      | End the membership (owner: anyone else; admin: members) | Admin |
 | POST   | /dashboard/members/leave           | End your own membership, unless you are the last active owner | Member |
+| GET    | /dashboard/workspaces              | Every workspace: create, rename, open (#534) | Instance owner |
+| POST   | /dashboard/workspaces              | Create a workspace, owned by the instance owner | Instance owner |
+| POST   | /dashboard/workspaces/:id/rename   | Rename a workspace | Instance owner |
+| POST   | /dashboard/workspaces/switch       | Change the workspace this session works in | Member |
 | GET    | /dashboard/users                   | Every account with its workspaces, status and allowed actions (#218) | Instance owner |
 | GET    | /dashboard/audit-log               | Security-relevant actions, filter by action, actor and outcome; read-only (#221) | Admin |
 | POST   | /dashboard/users/:id/deactivate    | Disable, revoke sessions and open invitations | Instance owner |

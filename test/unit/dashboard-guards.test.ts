@@ -171,6 +171,7 @@ describe("toDashboardAuth", () => {
           isInstanceOwner: false,
           assurance: "mfa",
           workspaceId: "ws_9",
+          workspaces: [{ id: "ws_9", name: "Nine" }],
           hasSecondFactor: true,
           hasSsoLink: false,
           matched: "current",

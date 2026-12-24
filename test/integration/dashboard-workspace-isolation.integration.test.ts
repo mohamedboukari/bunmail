@@ -318,7 +318,9 @@ const lists = routes.filter(
   (r) =>
     r.method === "GET" &&
     !r.path.includes("/:") &&
-    !/^\/dashboard\/(login|setup|invite|reset|account|assets|users)/.test(r.path),
+    !/^\/dashboard\/(login|setup|invite|reset|account|assets|users|workspaces)/.test(
+      r.path,
+    ),
 );
 
 describe("another workspace's resources (#527)", () => {

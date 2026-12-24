@@ -30,6 +30,8 @@ import { workspaceMembers } from "../../workspaces/models/workspace.schema.ts";
 import {
   currentWorkspaceOf,
   highestRoleOf,
+  parseWorkspaceChoices,
+  workspaceChoicesOf,
 } from "../../workspaces/services/membership.service.ts";
 
 /**
@@ -136,7 +138,8 @@ export async function createSession(
  * workspace the session works in (#532), the
  * session's assurance (#222) and whether the account has a second factor
  * (#220, #223, for the `REQUIRE_2FA` policy) and whether it has an SSO link
- * (#224, for the sidebar), and the workspace the account works in (#526):
+ * (#224, for the sidebar), the workspace the account works in (#526) and
+ * all those it belongs to (#534, for the switcher):
  * the guard builds the handlers' `auth` from it without a second query.
  */
 export async function findActiveSession(token: string): Promise<ActiveSession | null> {
@@ -152,6 +155,7 @@ export async function findActiveSession(token: string): Promise<ActiveSession | 
         isInstanceOwner: users.isInstanceOwner,
         assurance: sessions.assurance,
         workspaceId: workspaceMembers.workspaceId,
+        workspaces: workspaceChoicesOf(sessions.userId),
         hasSecondFactor: hasSecondFactor(sessions.userId),
         hasSsoLink: hasSsoLink(sessions.userId),
         isCurrent: sql<boolean>`${sessions.tokenHash} = ${tokenHash}`,
@@ -199,6 +203,7 @@ export async function findActiveSession(token: string): Promise<ActiveSession | 
     isInstanceOwner: row.isInstanceOwner,
     assurance: row.assurance,
     workspaceId: row.workspaceId,
+    workspaces: parseWorkspaceChoices(row.workspaces),
     hasSecondFactor: row.hasSecondFactor,
     hasSsoLink: row.hasSsoLink,
     matched: row.isCurrent ? "current" : "previous",

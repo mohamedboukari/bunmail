@@ -237,6 +237,7 @@ export const findActiveSession = mock((token: string): Promise<ActiveSession | n
       isInstanceOwner: s.role === "owner",
       assurance: s.assurance,
       workspaceId: "ws_default",
+      workspaces: [{ id: "ws_default", name: "Default" }],
       /** No second factor (#220, #223): its SQL and the 2FA flows are integration-tested. */
       hasSecondFactor: false,
       /** No SSO link (#224): integration-tested. */
@@ -1049,6 +1050,8 @@ export function registerDashboardMocks(): void {
     setMembership: mock(() => Promise.resolve()),
     setDefaultWorkspaceRole: mock(() => Promise.resolve()),
     currentWorkspaceOf: mock(() => sql`null`),
+    workspaceChoicesOf: mock(() => sql`null`),
+    parseWorkspaceChoices: mock(() => []),
     defaultWorkspaceRoleOf: mock(() => sql`null`),
     highestRoleOf: mock(() => sql`null`),
     hasActiveOwner: mock(() => Promise.resolve(true)),
