@@ -269,7 +269,7 @@ Every workspace shares the sending IPs, so mailbox providers judge them together
 - **A warning is only a warning.** Nothing is limited or suspended automatically: the workspace cleans its lists, or the instance owner acts. No warning below 100 recipients, where a single bounce is already past the threshold.
 - **Independent of the data.** The counts live in `workspace_usage`, so purging an email or removing a suppression changes no rate. This is what sets the bounce rate apart from the one in the **Outbound** section, which is computed from the emails still stored, all of them, per email.
 - **On the day it arrives.** A bounce or a complaint can come days after the email, so it counts on its own day; a rate never shows more than 100%. A scheduled email counts as sent on the day it is accepted.
-- **Bounces:** every recipient an `email.bounced` is raised for, hard or soft. One found while sending counts with the outcome of the attempt, once. A DSN counts once per recipient of an email: whoever received the email can send its DSN again, and a repeat changes nothing (`handleBounce`). A refusal of the sender (policy) is not a bounce.
+- **Bounces:** every recipient an `email.bounced` is raised for, hard or soft. One found while sending counts with the outcome of the attempt, once. A DSN counts once per recipient of an email: whoever received the email can send its DSN again, and a repeat counts nothing, even after its suppression was removed or expired (`counted_bounces`, #564). A refusal of the sender (policy) is not a bounce.
 - **Complaints:** one per address and API key, when the complaint suppression is filed. A report that names no recipient of an email with several is not counted: nothing tells it from a repeat. Complaints arrive only from the providers whose [feedback loop](feedback-loops.md) you joined; Gmail has none, so a low rate is not proof that Gmail users do not complain.
 - **If a count cannot be written** while the outcome of a sent email is stored, the outcome is stored without it (`uncountedBounces` on the `error` line `Webhook events not recorded for a sent email`): a statistic must never make an email go out twice.
 - **Metrics:** `bunmail_workspace_recipients_total`, `bunmail_workspace_bounces_total` and `bunmail_workspace_complaints_total`, labelled by workspace id ([metrics.md](metrics.md#metrics)).
@@ -322,6 +322,10 @@ Adds the six limit columns, all empty, and the table `workspace_usage`. Nothing 
 ## Migration `0059` (#560)
 
 Adds `bounces` and `complaints` to `workspace_usage`, 0 for the days before it.
+
+## Migration `0060` (#564)
+
+Creates `counted_bounces`, empty: a bounce message that arrived before it and is sent again counts once more, then never again.
 
 ## Decisions (#508)
 

@@ -12,7 +12,15 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { Elysia } from "elysia";
 import { and, eq, sql } from "drizzle-orm";
 import { withRequestContext } from "../../src/middleware/request-context.ts";
-import { handleParsedBounce } from "../../src/modules/bounces/services/bounce-handler.service.ts";
+import {
+  handleParsedBounce,
+  resolveReturnPath,
+} from "../../src/modules/bounces/services/bounce-handler.service.ts";
+import {
+  mintReturnPath,
+  recipientOrder,
+} from "../../src/modules/bounces/services/return-path.ts";
+import { countedBounces } from "../../src/modules/bounces/models/counted-bounce.schema.ts";
 import type { ParsedBounce } from "../../src/modules/bounces/types/bounce.types.ts";
 import type { DeliveryGroup } from "../../src/modules/emails/models/email.schema.ts";
 import { createEmail } from "../../src/modules/emails/services/email.service.ts";
@@ -112,15 +120,20 @@ const dueAgain = () =>
   db.update(emails).set({ nextAttemptAt: sql`NOW() - interval '1 second'` });
 
 /** A DSN at the return path of `recipient` in `emailId`. */
-function bounce(
+async function bounce(
   emailId: string,
   recipient: string,
   kind: ParsedBounce["kind"] = "hard",
 ): Promise<unknown> {
   const status = { hard: "5.1.1", soft: "4.4.7", policy: "5.7.1" }[kind];
+  const [row] = await db.select().from(emails).where(eq(emails.id, emailId));
+  if (!row) throw new Error("no such email");
+  const recipientIndex = recipientOrder(row.toAddress, row.cc, row.bcc).indexOf(
+    recipient,
+  );
   return handleParsedBounce(
     { kind, recipient, status, diagnostic: "no", source: "rfc3464" },
-    { email: { id: emailId, apiKeyId: keyB, tags: null }, recipient },
+    { email: { id: emailId, apiKeyId: keyB, tags: null }, recipient, recipientIndex },
   );
 }
 
@@ -223,6 +236,60 @@ describe("bounces that come back later", () => {
   test("the same for a temporary one, which files a suppression each time", async () => {
     const { id } = await sent("p0@example.org");
     for (let i = 0; i < 4; i += 1) await bounce(id, "p0@example.org", "soft");
+    expect((await counted()).bounces).toBe(1);
+  });
+
+  test("nor when its suppression was removed, or a temporary one expired (#564)", async () => {
+    const { id } = await sent("p0@example.org");
+    await bounce(id, "p0@example.org", "soft");
+    await db.update(suppressions).set({ expiresAt: sql`NOW() - interval '1 hour'` });
+    await bounce(id, "p0@example.org", "soft");
+    await db.delete(suppressions);
+    await bounce(id, "p0@example.org");
+    expect(await db.$count(suppressions)).toBe(1);
+    expect((await counted()).bounces).toBe(1);
+  });
+
+  test("nor when copies arrive at the same moment", async () => {
+    const { id } = await sent("p0@example.org");
+    await Promise.all(Array.from({ length: 8 }, () => bounce(id, "p0@example.org")));
+    expect((await counted()).bounces).toBe(1);
+  });
+
+  test("the position comes from the return path: two recipients, two counts", async () => {
+    const { id: emailId } = await sent("p0@example.org, p1@example.org");
+    for (const index of [0, 1, 1, 0]) {
+      const recipient = `p${index}@example.org`;
+      const address = mintReturnPath({ emailId, index, recipient }, "example.com");
+      const binding = await resolveReturnPath(address ?? "");
+      if (!binding) throw new Error("the return path does not resolve");
+      await handleParsedBounce(
+        { kind: "hard", recipient, status: "5.1.1", diagnostic: "no", source: "rfc3464" },
+        binding,
+      );
+    }
+    expect((await counted()).bounces).toBe(2);
+  });
+
+  test("a bounce that could not be recorded counts when it is delivered again", async () => {
+    const { id } = await sent("p0@example.org");
+    await failWritesWhere("workspace_usage", { workspace_id: WS_B });
+    const failed = await bounce(id, "p0@example.org").then(
+      () => false,
+      () => true,
+    );
+    expect(failed).toBe(true);
+    await removeInjectedFailures();
+    await bounce(id, "p0@example.org");
+    expect((await counted()).bounces).toBe(1);
+  });
+
+  test("what was counted goes with the email, the count stays", async () => {
+    const { id } = await sent("p0@example.org");
+    await bounce(id, "p0@example.org");
+    expect(await db.$count(countedBounces)).toBe(1);
+    await db.delete(emails);
+    expect(await db.$count(countedBounces)).toBe(0);
     expect((await counted()).bounces).toBe(1);
   });
 

@@ -38,3 +38,4 @@ export {
   workspaceMembers,
 } from "../modules/workspaces/models/workspace.schema.ts";
 export { workspaceUsage } from "../modules/workspaces/models/workspace-usage.schema.ts";
+export { countedBounces } from "../modules/bounces/models/counted-bounce.schema.ts";

@@ -8,6 +8,8 @@ Repeatedly sending to bouncing addresses is the **single fastest way to kill IP 
 
 ```
 src/modules/bounces/
+├── models/
+│   └── counted-bounce.schema.ts    ← counted_bounces: which recipients of an email were counted (#564)
 ├── services/
 │   ├── bounce-parser.service.ts    ← Pure RFC 3464 + heuristic-gated regex fallback parser
 │   ├── bounce-handler.service.ts   ← Escalation, suppression, email status and email.bounced in one transaction
@@ -135,7 +137,7 @@ When a DSN parses cleanly as a hard or soft bounce and arrived at a verified ret
 4. **Mark the original email row**: `status = 'bounced'`, only if the queue has finished with it (`sent` or `failed`); a row still being retried keeps its status so its other recipients are still attempted. The dashboard / `GET /emails?status=bounced` filter then shows it correctly.
 5. **Enqueue the `email.bounced` webhook** (a `webhook_deliveries` row per subscribed webhook, see [webhooks.md](webhooks.md#transactional-outbox-184)) with the original email id, recipient, bounce type, status, diagnostic, and `suppressionId` (so receivers can cross-reference the suppression in effect: the one just written, or the permanent one left in place).
 
-6. **Count it** for the workspace (#560), only if step 4 changed the row or step 3 wrote a suppression, and the suppression on file did not come from this same email: a DSN that is sent again counts nothing. See [workspaces.md](workspaces.md#usage-and-rates-560).
+6. **Count it** for the workspace (#560), once per recipient of an email: `counted_bounces` (`email_id`, `recipient_index`, both the primary key, deleted with the email) remembers who was counted, so a DSN that is sent again counts nothing, whatever happened to the suppression (#564). See [workspaces.md](workspaces.md#usage-and-rates-560).
 
 Steps 3 to 6 are one transaction (#184): the suppression, the status, the event and the count commit together or not at all. A failure is logged (`Bounce not recorded: transaction rolled back`) and the receiver answers the DSN with `451`, so the sending MTA delivers it again later.
 
