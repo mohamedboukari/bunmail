@@ -4,6 +4,7 @@ import {
   MAX_HTML_INPUT_LENGTH,
   MAX_TEXT_OUTPUT_LENGTH,
 } from "../../src/modules/emails/services/html-to-text.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * The bounded HTML-to-text converter behind the text alternative of
@@ -190,11 +191,9 @@ describe("htmlToText: time budget at 10 MB", () => {
     ["many list items", () => "<li>".repeat(TEN_MB / 4)],
   ])(
     "%s",
-    (_name, build) => {
+    async (_name, build) => {
       const html = build();
-      const start = performance.now();
-      htmlToText(html);
-      expect(performance.now() - start).toBeLessThan(BUDGET_MS);
+      await withinBudget(BUDGET_MS, () => htmlToText(html));
     },
     RUNNER_TIMEOUT_MS,
   );

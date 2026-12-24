@@ -212,6 +212,10 @@ Everything that parses untrusted input has a unit test that feeds it generated i
 
 Inputs are generated in the test, never stored as fixtures. Budgets are deliberately loose (hundreds of ms to a few seconds) to stay stable on CI; each was checked to fail against a quadratic implementation.
 
+Measure with `withinBudget(budgetMs, run)` from `test/time-budget.ts`, never with one `performance.now()` pair (#542). A CI runner now and then takes 50 times longer than usual for a moment, so a run over its budget is tried up to three times and passes when one is inside. A run more than three times over fails at once: that is a regression, not a slow moment. Build the input outside `run`. Tests of a **timeout** (a server that never answers) are different: their time is the behaviour under test, so they measure it directly, once.
+
+A time budget does not prove a size cap. The decompression bombs of `test/unit/dmarc-parser.test.ts` are valid reports padded past the cap, so they parse if the cap is gone.
+
 ## DKIM verifier vectors (#373)
 
 `test/fake-dns.ts` is a fake DNS server on 127.0.0.1 (UDP and TCP on one port, answers built byte for byte by the test) for the TXT resolver `src/utils/dns-txt.ts`: `useFakeDns()` runs one per file, `test/unit/dns-txt.test.ts` and `dns-txt-hardening.test.ts` pass it as `servers` (the parser alone, with its fixed-seed fuzz, is `dns-wire.test.ts`), and `test/unit/dns-txt-callers.test.ts` points `dns.setServers` at it (restored after) to check each caller's default TXT path with multi-string records. Tests that reach a TXT lookup by default stub it through the module's seam (`setDomainDnsDeps`, `setMtaStsDeps`) rather than `mock.module("dns/promises")`, which does not reach the helper.

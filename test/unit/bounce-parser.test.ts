@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { parseBounce } from "../../src/modules/bounces/services/bounce-parser.service.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * Unit tests for the DSN parser. Pure function: fixtures in, parsed
@@ -219,33 +220,27 @@ describe("parseBounce: Original-Recipient", () => {
 describe("parseBounce: bounded time on large inputs", () => {
   const BUDGET_MS = 1000;
 
-  function timed(raw: string): number {
-    const start = performance.now();
-    parseBounce(raw);
-    return performance.now() - start;
-  }
-
-  test("fallback path with many identifier-shaped tokens", () => {
+  test("fallback path with many identifier-shaped tokens", async () => {
     const tokens = Array.from({ length: 20_000 }, (_, i) => `<id${i}@h.example>`).join(
       " ",
     );
     const raw =
       "From: MAILER-DAEMON@example.org\nSubject: Undelivered Mail\n\n" +
       `550 5.1.1 rejected\nReferences: ${tokens}\n${tokens}\n`;
-    expect(timed(raw)).toBeLessThan(BUDGET_MS);
+    await withinBudget(BUDGET_MS, () => parseBounce(raw));
   });
 
-  test("long Content-Type header repeating multipart/report", () => {
+  test("long Content-Type header repeating multipart/report", async () => {
     const raw = `Content-Type: ${"multipart/report;".repeat(60_000)}\n\nbody\n`;
-    expect(timed(raw)).toBeLessThan(BUDGET_MS);
+    await withinBudget(BUDGET_MS, () => parseBounce(raw));
   });
 
-  test("long Final-Recipient value without an address", () => {
+  test("long Final-Recipient value without an address", async () => {
     const raw =
       "Content-Type: multipart/report; report-type=delivery-status\n\n" +
       "Original-Message-ID: <m@h.example>\nStatus: 5.1.1\n" +
       `Final-Recipient: rfc822; ${"a".repeat(1_000_000)}\n`;
-    expect(timed(raw)).toBeLessThan(BUDGET_MS);
+    await withinBudget(BUDGET_MS, () => parseBounce(raw));
   });
 });
 

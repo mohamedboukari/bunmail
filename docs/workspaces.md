@@ -11,7 +11,7 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: parts 1, 2 and 3, and suspension and limits from part 4.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. The instance owner creates workspaces, and every account switches between its own. Part 2 is split in three (#520, #521, #522):
+**Status: all four parts are done.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. The instance owner creates workspaces, and every account switches between its own. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
 - **2B (#521), done:** the API and background work.

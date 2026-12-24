@@ -4,6 +4,7 @@ import {
   parseAggregateReport,
   looksLikeDmarcReport,
 } from "../../src/modules/dmarc-reports/services/dmarc-parser.service.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * Unit tests for the DMARC aggregate report parser.
@@ -337,22 +338,25 @@ describe("looksLikeDmarcReport heuristic", () => {
  * pegging the CPU, and must do so quickly.
  */
 describe("parseAggregateReport: DoS resistance (#129)", () => {
+  /**
+   * A valid report followed by blanks up to 60 MB, a few KB compressed.
+   * Without the 25 MB cap it parses, so `null` proves the cap (#542):
+   * 60 MB of zeros is `null` either way.
+   */
+  function oversizedReport(): Uint8Array {
+    const xml = strToU8(SAMPLE_REPORT_XML);
+    const padded = new Uint8Array(60 * 1024 * 1024).fill(0x20);
+    padded.set(xml);
+    return padded;
+  }
+
   test("gzip decompression bomb → null (capped, no OOM/hang)", () => {
-    /** ~60 MB of zeros compresses to a few KB; inflating it uncapped would
-     *  blow past the 25 MB output cap. */
-    const bomb = gzipSync(new Uint8Array(60 * 1024 * 1024));
-    const start = Date.now();
-    const result = parseAggregateReport(bomb);
-    const elapsed = Date.now() - start;
-    expect(result).toBeNull();
-    /** Must abort promptly, not inflate the whole 60 MB. */
-    expect(elapsed).toBeLessThan(2000);
+    expect(parseAggregateReport(gzipSync(oversizedReport()))).toBeNull();
   });
 
   test("zip decompression bomb → null (capped)", () => {
-    const bomb = zipSync({ "report.xml": new Uint8Array(60 * 1024 * 1024) });
-    const result = parseAggregateReport(bomb);
-    expect(result).toBeNull();
+    const bomb = zipSync({ "report.xml": oversizedReport() });
+    expect(parseAggregateReport(bomb)).toBeNull();
   });
 
   test("a report just under the output cap still parses", () => {
@@ -366,7 +370,7 @@ describe("parseAggregateReport: DoS resistance (#129)", () => {
     expect(result?.orgName).toBe("Microsoft Corporation");
   });
 
-  test("billion-laughs DOCTYPE → null (entity expansion rejected)", () => {
+  test("billion-laughs DOCTYPE → null (entity expansion rejected)", async () => {
     const bomb = `<?xml version="1.0"?>
 <!DOCTYPE feedback [
   <!ENTITY lol "lol">
@@ -375,11 +379,8 @@ describe("parseAggregateReport: DoS resistance (#129)", () => {
   <!ENTITY lol4 "&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;">
 ]>
 <feedback><report_metadata><org_name>&lol4;</org_name></report_metadata></feedback>`;
-    const start = Date.now();
-    const result = parseAggregateReport(strToU8(bomb));
-    const elapsed = Date.now() - start;
+    const result = await withinBudget(2_000, () => parseAggregateReport(strToU8(bomb)));
     expect(result).toBeNull();
-    expect(elapsed).toBeLessThan(2000);
   });
 
   test("custom internal entities are not expanded (processEntities off)", () => {

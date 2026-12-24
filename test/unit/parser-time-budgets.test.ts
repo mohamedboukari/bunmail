@@ -9,6 +9,7 @@ import {
 import { verifyDkimSignatures } from "../../src/modules/inbound/services/dkim-verifier.service.ts";
 import { buildInboundNotification } from "../../src/modules/inbound/services/inbound-notify.service.ts";
 import { keyName, keyRecord, publicKeyValue } from "../dkim-vectors.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * Time budgets for parsers on the unauthenticated inbound path (#232).
@@ -19,7 +20,8 @@ import { keyName, keyRecord, publicKeyValue } from "../dkim-vectors.ts";
  * generous budget so a super-linear regression fails CI instead of being
  * found by whoever sends the first crafted message. The bounce parser has
  * its own budget tests in bounce-parser.test.ts, and the recipient parser
- * in recipients.test.ts.
+ * in recipients.test.ts. `withinBudget` tries a slow run again, so one slow
+ * moment of the machine is not a failure (#542).
  *
  * Bun kills a test after 5 s by default, before an assertion budget can
  * report anything useful, so the heavy cases carry an explicit runner
@@ -31,18 +33,6 @@ import { keyName, keyRecord, publicKeyValue } from "../dkim-vectors.ts";
 const RUNNER_TIMEOUT_MS = 30_000;
 
 const TEN_MB = 10 * 1024 * 1024;
-
-function timedSync(run: () => unknown): number {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
-}
-
-async function timedAsync(run: () => Promise<unknown>): Promise<number> {
-  const start = performance.now();
-  await run();
-  return performance.now() - start;
-}
 
 describe("looksLikeDmarcReport at 10 MB", () => {
   /**
@@ -63,14 +53,19 @@ describe("looksLikeDmarcReport at 10 MB", () => {
       "zip content type with a huge body",
       () => "Content-Type: application/zip\n\n" + "a ".repeat(TEN_MB / 2),
     ],
-  ])("%s", (_name, build) => {
-    const raw = build();
-    expect(timedSync(() => looksLikeDmarcReport(raw))).toBeLessThan(BUDGET_MS);
-  });
+  ])(
+    "%s",
+    async (_name, build) => {
+      const raw = build();
+      await withinBudget(BUDGET_MS, () => looksLikeDmarcReport(raw));
+    },
+    RUNNER_TIMEOUT_MS,
+  );
 });
 
 describe("parseAggregateReport at the decompression cap", () => {
-  const BUDGET_MS = 5_000;
+  /** 50k records take 2 to 3.3 s in CI; quadratic time at 25 MB takes hours. */
+  const BUDGET_MS = 10_000;
 
   function report(records: number, pad = ""): Uint8Array {
     const record = `<record><row><source_ip>203.0.113.9</source_ip><count>1</count>
@@ -88,27 +83,30 @@ describe("parseAggregateReport at the decompression cap", () => {
 
   test(
     "50k records",
-    () => {
+    async () => {
       const bytes = report(50_000);
-      expect(timedSync(() => parseAggregateReport(bytes))).toBeLessThan(BUDGET_MS);
+      const parsed = await withinBudget(BUDGET_MS, () => parseAggregateReport(bytes));
+      expect(parsed?.records).toHaveLength(50_000);
     },
     RUNNER_TIMEOUT_MS,
   );
 
   test(
     "records padded with a 1 MB text node",
-    () => {
+    async () => {
       const bytes = report(1, "<x>" + "p".repeat(1024 * 1024) + "</x>");
-      expect(timedSync(() => parseAggregateReport(bytes))).toBeLessThan(BUDGET_MS);
+      const parsed = await withinBudget(BUDGET_MS, () => parseAggregateReport(bytes));
+      expect(parsed?.records).toHaveLength(1);
     },
     RUNNER_TIMEOUT_MS,
   );
 
   test(
     "a gzip bomb just under the cap is rejected quickly",
-    () => {
+    async () => {
       const bomb = gzipSync(new Uint8Array(24 * 1024 * 1024));
-      expect(timedSync(() => parseAggregateReport(bomb))).toBeLessThan(BUDGET_MS);
+      const parsed = await withinBudget(BUDGET_MS, () => parseAggregateReport(bomb));
+      expect(parsed).toBeNull();
     },
     RUNNER_TIMEOUT_MS,
   );
@@ -154,13 +152,12 @@ describe("mailparser at 10 MB (inbound and submission)", () => {
       const raw = build();
       /** mailparser caps the number of MIME parts itself (EMAXLEN); a quick
        *  rejection is as good as a quick parse. Anything else is a bug. */
-      const ms = await timedAsync(() =>
+      await withinBudget(BUDGET_MS, () =>
         simpleParser(raw).catch((err: unknown) => {
           if (!(err instanceof Error && "code" in err && err.code === "EMAXLEN"))
             throw err;
         }),
       );
-      expect(ms).toBeLessThan(BUDGET_MS);
     },
     RUNNER_TIMEOUT_MS,
   );
@@ -197,21 +194,19 @@ describe("buildInboundNotification with 10 MB fields", () => {
     ],
   ])(
     "%s",
-    (_name, fields) => {
-      expect(
-        timedSync(() =>
-          buildInboundNotification({
-            to: "inbox@example.org",
-            detailUrl: null,
-            receivedAt: new Date(),
-            sizeBytes: TEN_MB,
-            /** The preview on: the most work the builder can do. */
-            preview: true,
-            skipped: null,
-            ...fields,
-          }),
-        ),
-      ).toBeLessThan(BUDGET_MS);
+    async (_name, fields) => {
+      await withinBudget(BUDGET_MS, () =>
+        buildInboundNotification({
+          to: "inbox@example.org",
+          detailUrl: null,
+          receivedAt: new Date(),
+          sizeBytes: TEN_MB,
+          /** The preview on: the most work the builder can do. */
+          preview: true,
+          skipped: null,
+          ...fields,
+        }),
+      );
     },
     RUNNER_TIMEOUT_MS,
   );
@@ -270,9 +265,7 @@ describe("verifyDkimSignatures at 10 MB (#373)", () => {
     "%s",
     async (_name, build) => {
       const raw = Buffer.from(build(), "latin1");
-      expect(
-        await timedAsync(() => verifyDkimSignatures(raw, { resolveTxt })),
-      ).toBeLessThan(BUDGET_MS);
+      await withinBudget(BUDGET_MS, () => verifyDkimSignatures(raw, { resolveTxt }));
     },
     RUNNER_TIMEOUT_MS,
   );

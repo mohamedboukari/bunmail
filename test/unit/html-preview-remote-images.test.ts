@@ -13,6 +13,7 @@ import {
   PAGE_CSP,
   securityHeadersPlugin,
 } from "../../src/middleware/security-headers.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * Remote images in email previews (#419).
@@ -103,7 +104,7 @@ describe("hasRemoteImages (#419)", () => {
     expect(hasRemoteImages(html)).toBe(false);
   });
 
-  test("runs in linear time on hostile input (5 MB payloads)", () => {
+  test("runs in linear time on hostile input (5 MB payloads)", async () => {
     const size = 5_000_000;
     const payloads = [
       `<img src=${" ".repeat(size)}`,
@@ -114,9 +115,7 @@ describe("hasRemoteImages (#419)", () => {
       "src=".repeat(size / 4),
     ];
     for (const payload of payloads) {
-      const started = performance.now();
-      expect(hasRemoteImages(payload)).toBe(false);
-      expect(performance.now() - started).toBeLessThan(250);
+      expect(await withinBudget(250, () => hasRemoteImages(payload))).toBe(false);
     }
   });
 
@@ -177,14 +176,12 @@ describe("sanitizeEmailForPreview (#419)", () => {
     );
   });
 
-  test("runs in linear time on a large hostile email", () => {
+  test("runs in linear time on a large hostile email", async () => {
     const html =
       `<div>${" ".repeat(2_000_000)}` +
       '<link rel="prerender" href="https://tracker.example/r">'.repeat(20_000) +
       "<div>".repeat(100_000);
-    const started = performance.now();
-    const out = sanitizeEmailForPreview(html);
-    expect(performance.now() - started).toBeLessThan(1000);
+    const out = await withinBudget(1_000, () => sanitizeEmailForPreview(html));
     expect(out).not.toBeNull();
     expect(out).not.toContain("<link");
   });

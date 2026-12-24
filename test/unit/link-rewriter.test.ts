@@ -6,6 +6,7 @@ import {
 } from "../../src/modules/tracking/services/link-rewriter.ts";
 import { lastBodyClose } from "../../src/modules/tracking/services/html-scan.ts";
 import { decodeHref } from "../../src/modules/tracking/services/href-decode.ts";
+import { withinBudget } from "../time-budget.ts";
 
 /**
  * The click tracking link rewriter (#187): only quoted http(s) hrefs of
@@ -188,7 +189,7 @@ describe("adversarial input", () => {
     expect(out.signed).toEqual([["https://example.com/%C3%BC", 0]]);
   });
 
-  test("linear time on large and pathological inputs", () => {
+  test("linear time on large and pathological inputs", async () => {
     const cases = [
       "<a ".repeat(200_000),
       `<a href="`.repeat(100_000),
@@ -200,11 +201,9 @@ describe("adversarial input", () => {
       `<a b="c" `.repeat(100_000),
     ];
     for (const html of cases) {
-      const started = performance.now();
-      rewrite(html);
-      expect(performance.now() - started).toBeLessThan(2000);
+      await withinBudget(2_000, () => rewrite(html));
     }
-  });
+  }, 30_000);
 });
 
 describe("security review fixes", () => {
