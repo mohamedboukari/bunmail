@@ -39,6 +39,7 @@ import {
   releaseRowWithEvents,
 } from "./queue-outcome.service.ts";
 import { checkScheduledEmail } from "./scheduled-check.service.ts";
+import { wasHeldBySuspension } from "./workspace-suspension.service.ts";
 import { trackingForEmail } from "../../tracking/services/tracking-injection.ts";
 
 /** The mailer, injectable so tests can drive the queue without SMTP. */
@@ -91,6 +92,16 @@ export async function sendClaimedEmail(
       ),
     );
     logger.warn("Email not sent: API key revoked", { emailId, apiKeyId: email.apiKeyId });
+    return;
+  }
+
+  /**
+   * An email held while its workspace was suspended (#558) and past the
+   * retry window by now: a password reset from three weeks ago helps
+   * nobody. Any other old email is still attempted, as before.
+   */
+  if (email.ageMs > retryMaxAgeMs() && (await wasHeldBySuspension(emailId))) {
+    await failHeldTooLong(email, claim);
     return;
   }
 
@@ -456,6 +467,49 @@ async function refuseScheduled(
     attempt: claim.attempt,
   });
   emailsFinished.inc({ status: "failed", source: metricSource(email) });
+}
+
+/** `last_error` of an email not sent because of a suspension (#558). */
+const HELD_TOO_LONG =
+  "Not sent within the retry window: the workspace was suspended (MAIL_RETRY_MAX_AGE_HOURS)";
+
+/**
+ * Ends an email its workspace's suspension held past the retry window
+ * (#558), without sending. Never attempted: `failed` with `email.failed`.
+ * Attempted before: only the recipients still waiting fail, so an email
+ * already delivered to some of them ends as `sent`, as when the retry
+ * window runs out.
+ */
+async function failHeldTooLong(email: ClaimedEmail, claim: Claim): Promise<void> {
+  logger.warn("Email not sent: held too long by the suspension of its workspace", {
+    emailId: email.id,
+    apiKeyId: email.apiKeyId,
+    workspaceId: email.workspaceId,
+  });
+  if (email.deliveryState === null || email.messageId === null) {
+    await failBeforeSend(email, claim, HELD_TOO_LONG);
+    emailsFinished.inc({ status: "failed", source: metricSource(email) });
+    return;
+  }
+  const deliveryState: DeliveryState = {};
+  const priorStatuses = new Map<string, DeliveryGroup["status"]>();
+  for (const [mxHost, group] of Object.entries(email.deliveryState)) {
+    priorStatuses.set(mxHost, group.status);
+    deliveryState[mxHost] =
+      group.status === "retry"
+        ? {
+            ...group,
+            status: "failed",
+            lastError: HELD_TOO_LONG,
+            updatedAt: new Date().toISOString(),
+          }
+        : group;
+  }
+  await recordSendOutcome(email, claim, {
+    deliveryState,
+    messageId: email.messageId,
+    priorStatuses,
+  });
 }
 
 /**

@@ -2,7 +2,10 @@ import { BaseLayout } from "../layouts/base.tsx";
 import { FlashMessage } from "../components/flash-message.tsx";
 import { TimeDisplay } from "../components/time-display.tsx";
 import { SwitchForm } from "../components/workspace-switcher.tsx";
-import type { WorkspaceSummary } from "../../modules/workspaces/types/workspace.types.ts";
+import {
+  DEFAULT_WORKSPACE_ID,
+  type WorkspaceSummary,
+} from "../../modules/workspaces/types/workspace.types.ts";
 import { INVITE_NAME_MAX_LENGTH } from "../../modules/users/services/invite-policy.service.ts";
 
 /** Props for the Workspaces page (#534). */
@@ -40,8 +43,41 @@ function OpenAction({
 }
 
 /**
+ * Suspends a workspace, or reactivates it (#558). The default one has no
+ * button: it is never suspended.
+ */
+function StatusAction({ workspace }: { workspace: WorkspaceSummary }) {
+  if (workspace.id === DEFAULT_WORKSPACE_ID) return "";
+  const path = `/dashboard/workspaces/${encodeURIComponent(workspace.id)}`;
+  if (workspace.suspended) {
+    return (
+      <form method="POST" action={`${path}/reactivate`}>
+        <button
+          type="submit"
+          class={ACTION_BUTTON}
+          data-confirm="Reactivate this workspace? It can send again. The emails held meanwhile are sent, except those too old to be useful."
+        >
+          Reactivate
+        </button>
+      </form>
+    );
+  }
+  return (
+    <form method="POST" action={`${path}/suspend`}>
+      <button
+        type="submit"
+        class="text-xs font-medium text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300"
+        data-confirm="Suspend this workspace? It cannot send any more, and its waiting emails are held. Its data stays, and it still receives mail."
+      >
+        Suspend
+      </button>
+    </form>
+  );
+}
+
+/**
  * Workspaces page (#534, instance owner only): every workspace with its
- * number of members, a form to create one and a form to rename each. What
+ * number of members, a form to create one, and to rename and suspend each. What
  * is in a workspace is never shown here. Every dynamic value is escaped.
  */
 export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageProps) {
@@ -73,7 +109,7 @@ export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageP
         <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
           A workspace has its own domains, API keys, emails and members, and shares none
           of them. You become its owner: open it to add a domain and invite people. A
-          workspace can be renamed but not deleted.
+          workspace can be renamed or suspended, but not deleted.
         </p>
       </div>
 
@@ -90,11 +126,16 @@ export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageP
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             {workspaces.map((workspace) => (
               <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors align-top">
-                <td
-                  class="px-4 py-3 font-medium text-gray-900 dark:text-gray-100 break-words"
-                  safe
-                >
-                  {workspace.name}
+                <td class="px-4 py-3 font-medium text-gray-900 dark:text-gray-100 break-words">
+                  <span safe>{workspace.name}</span>
+                  {workspace.suspended && (
+                    <p class="text-xs font-normal text-red-600 dark:text-red-400 mt-0.5">
+                      Suspended{" "}
+                      {workspace.statusChangedAt !== null && (
+                        <TimeDisplay value={workspace.statusChangedAt} />
+                      )}
+                    </p>
+                  )}
                 </td>
                 <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
                   {workspace.members}
@@ -105,6 +146,7 @@ export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageP
                 <td class="px-4 py-3">
                   <div class="flex flex-wrap items-baseline gap-3">
                     <OpenAction workspace={workspace} currentId={currentId} />
+                    <StatusAction workspace={workspace} />
                     <details>
                       <summary class={`${ACTION_BUTTON} cursor-pointer`}>Rename</summary>
                       <form

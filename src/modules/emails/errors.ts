@@ -19,7 +19,7 @@ import type { ScheduleProblem } from "./services/schedule-time.ts";
  */
 export abstract class EmailSendRejectedError extends Error {
   /** HTTP status the REST API answers with. */
-  abstract readonly status: 404 | 422;
+  abstract readonly status: 403 | 404 | 422;
   /** Stable machine-readable code, returned as `code` in the body. */
   abstract readonly code: string;
 }
@@ -388,6 +388,22 @@ export class ScheduledLimitReachedError extends EmailSendRejectedError {
       `This API key already has ${limit} scheduled emails waiting, the most it may have.`,
     );
     this.limit = limit;
+  }
+}
+
+/**
+ * The sending key's workspace is suspended (#558): it can read everything,
+ * but nothing new is accepted for sending. Nothing is queued.
+ */
+export class WorkspaceSuspendedError extends EmailSendRejectedError {
+  override readonly name = "WorkspaceSuspendedError";
+  readonly status = 403;
+  readonly code = "WORKSPACE_SUSPENDED";
+
+  constructor() {
+    super(
+      "This workspace is suspended and cannot send email. Contact the operator of this BunMail instance.",
+    );
   }
 }
 

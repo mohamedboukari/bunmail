@@ -10,6 +10,7 @@ import { emails } from "../models/email.schema.ts";
 import type { Email, Tx } from "../types/email.types.ts";
 import { attachmentStorage } from "./attachment-storage.ts";
 import { describeScheduleProblem, parseScheduledAt } from "./schedule-time.ts";
+import { assertWorkspaceMaySend } from "./workspace-suspension.service.ts";
 
 /**
  * Scheduled emails (#539): a `queued` row whose `next_attempt_at` is the
@@ -112,7 +113,8 @@ function waitingById(id: string, apiKeyId: string): SQL | undefined {
  * Moves a waiting email to another time. A single conditional update: if
  * a worker claims the row first, its `attempts` is no longer 0 and nothing
  * is updated; if this comes first, the claim sees the new time and leaves
- * the row alone.
+ * the row alone. Refused while the workspace is suspended (#558), like a
+ * new send; cancelling is not.
  */
 export async function rescheduleEmail(
   id: string,
@@ -120,6 +122,7 @@ export async function rescheduleEmail(
   scheduledAt: string,
 ): Promise<ScheduleResult> {
   const at = checkScheduledAt(scheduledAt, { id, apiKeyId });
+  await assertWorkspaceMaySend(apiKeyId, { id });
   const [email] = await db
     .update(emails)
     .set({ scheduledAt: at, nextAttemptAt: at, updatedAt: new Date() })
@@ -132,12 +135,14 @@ export async function rescheduleEmail(
 
 /**
  * Makes a waiting email due now. It stays a scheduled email (its time is
- * now), so it goes through the checks of one.
+ * now), so it goes through the checks of one. Refused while the workspace
+ * is suspended (#558).
  */
 export async function sendScheduledNow(
   id: string,
   apiKeyId: string,
 ): Promise<ScheduleResult> {
+  await assertWorkspaceMaySend(apiKeyId, { id });
   const [email] = await db
     .update(emails)
     .set({ scheduledAt: sql`NOW()`, nextAttemptAt: sql`NOW()`, updatedAt: new Date() })

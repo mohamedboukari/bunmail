@@ -34,7 +34,14 @@ const stats = {
 
 function snapshot(overrides: Partial<DbSnapshot> = {}): DbSnapshot {
   return {
-    queue: { queued: 7, scheduled: 0, sending: 2, due: 3, oldestDueAgeSeconds: 4 },
+    queue: {
+      queued: 7,
+      scheduled: 0,
+      sending: 2,
+      held: 0,
+      due: 3,
+      oldestDueAgeSeconds: 4,
+    },
     webhooks: { pending: 5, due: 1 },
     suppressions: [
       { reason: "bounce", count: 12 },
@@ -79,6 +86,7 @@ describe("System health card", () => {
           queued: 1,
           scheduled: 0,
           sending: 0,
+          held: 0,
           due: 1,
           oldestDueAgeSeconds: QUEUE_STUCK_AFTER_SECONDS + 420,
         },
@@ -87,6 +95,14 @@ describe("System health card", () => {
     expect(html).toContain("stuck?");
     expect(html).toContain("12 min");
     expect(html).not.toContain(">moving<");
+  });
+
+  test("emails held by a suspended workspace are named only when there are some (#558)", async () => {
+    expect(await render({ snapshot: snapshot() })).not.toContain("Held");
+    const queue = { ...snapshot().queue, held: 41 };
+    const html = await render({ snapshot: snapshot({ queue }) });
+    expect(html).toContain(">41<");
+    expect(html).toContain("Held emails belong to a suspended workspace.");
   });
 
   test("no active suppressions says so", async () => {

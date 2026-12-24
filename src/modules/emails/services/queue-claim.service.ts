@@ -5,6 +5,7 @@ import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { db, type DbExecutor } from "../../../db/index.ts";
 import { emails } from "../models/email.schema.ts";
 import { apiKeys } from "../../api-keys/models/api-key.schema.ts";
+import { workspaces } from "../../workspaces/models/workspace.schema.ts";
 import { attachmentStorage } from "./attachment-storage.ts";
 import { logger } from "../../../utils/logger.ts";
 
@@ -65,6 +66,9 @@ const LEASE_EXPIRED = sql`COALESCE(${emails.leaseUntil}, (${emails.updatedAt} AT
  *      within a rank: round-robin across keys. A single key keeps plain
  *      FIFO order.
  *
+ * The emails of a suspended workspace (#558) are held: neither subquery
+ * sees them, so they stay as they are until it is reactivated.
+ *
  * The lock sits in the per-key subqueries because Postgres refuses
  * `FOR UPDATE` at the level of a window function. Locking there keeps
  * `SKIP LOCKED` doing its job: concurrent workers skip each other's rows
@@ -81,7 +85,10 @@ function fairDueEmailIds(n: number): SQL {
           PARTITION BY due.api_key_id ORDER BY due.next_attempt_at, due.created_at, due.id
         ) AS key_rank
       FROM (
-        SELECT per_key.* FROM ${apiKeys} CROSS JOIN LATERAL (
+        SELECT per_key.* FROM ${apiKeys}
+        JOIN ${workspaces} ON ${workspaces.id} = ${apiKeys.workspaceId}
+          AND ${workspaces.status} = 'active'
+        CROSS JOIN LATERAL (
           SELECT ${emails.id}, ${emails.apiKeyId}, ${emails.nextAttemptAt}, ${emails.createdAt}
           FROM ${emails}
           WHERE ${emails.apiKeyId} = ${apiKeys.id}
@@ -96,6 +103,8 @@ function fairDueEmailIds(n: number): SQL {
         SELECT expired.* FROM (
           SELECT ${emails.id}, ${emails.apiKeyId}, ${emails.nextAttemptAt}, ${emails.createdAt}
           FROM ${emails}
+          JOIN ${workspaces} ON ${workspaces.id} = ${emails.workspaceId}
+            AND ${workspaces.status} = 'active'
           WHERE ${emails.status} = 'sending'
             AND ${emails.deletedAt} IS NULL
             AND ${LEASE_EXPIRED}

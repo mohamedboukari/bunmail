@@ -99,10 +99,28 @@ export function BaseLayout({
           <Nav activeNav={activeNav} />
 
           {/* Main content area */}
-          <main class="flex-1 overflow-y-auto p-6 lg:p-8">{children}</main>
+          <main class="flex-1 overflow-y-auto p-6 lg:p-8">
+            <SuspendedBanner />
+            {children}
+          </main>
         </div>
       </body>
     </html>
+  );
+}
+
+/** Says on every page of a suspended workspace (#558) why nothing is sent. */
+function SuspendedBanner() {
+  if (!viewerWorkspace()?.current.suspended) return "";
+  return (
+    <div
+      role="status"
+      class="mb-6 px-4 py-3 rounded-lg text-sm border bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300"
+    >
+      <strong>This workspace is suspended and cannot send email.</strong> Emails that were
+      waiting are held until it is reactivated. Everything else still works. Contact the
+      operator of this BunMail instance.
+    </div>
   );
 }
 

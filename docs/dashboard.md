@@ -433,7 +433,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/api-keys          | API keys list + create form: every key with its creator and why it is disabled (admins, owner), or the member's own keys (#219). Two tabs with counts: **Active** (default) and **Revoked** (`?tab=revoked`: revoked keys and keys disabled with their creator); only the open tab's keys are rendered, any other `tab` value opens Active |
 | GET /dashboard/invitations       | Pending invitations + invite form, one-time link reveal (admin, the current workspace's, #217, #533) |
 | GET /dashboard/members           | Members of the current workspace, with the actions the viewer may take (admin, #533) |
-| GET /dashboard/workspaces        | Every workspace of the instance: create, rename, open one's own (instance owner, #534) |
+| GET /dashboard/workspaces        | Every workspace of the instance: create, rename, open one's own (#534), suspend and reactivate (#558); instance owner. Every page of a suspended workspace shows a banner |
 | GET /dashboard/users             | Every account, its workspaces and status, one-time reset link reveal (instance owner, #218, #277, #533) |
 | GET /dashboard/audit-log         | Security-relevant actions (sign-ins, account, 2FA, API key, domain, webhook, suppression changes), filter by action, actor and outcome; read-only (admin, #221) |
 | GET /dashboard/domains           | Domains list (with who added each, #219) + add form (name, optional DKIM selector, #250) |
@@ -764,6 +764,7 @@ A new flash: add its code (lower snake case, never reused for another meaning) t
 - Leave the workspace → `POST /dashboard/members/leave`
 - Create a workspace → `POST /dashboard/workspaces` (form field: `name`, #534)
 - Rename a workspace → `POST /dashboard/workspaces/:id/rename` (form field: `name`)
+- Suspend or reactivate a workspace → `POST /dashboard/workspaces/:id/suspend`, `POST /dashboard/workspaces/:id/reactivate` (#558)
 - Work in another workspace → `POST /dashboard/workspaces/switch` (form field: `workspaceId`; goes to `/dashboard`)
 - Name the owner of a workspace that has none → `POST /dashboard/workspaces/:id/owner` (form fields: `userId`, `password`)
 - Deactivate / reactivate an account → `POST /dashboard/users/:id/deactivate`, `POST /dashboard/users/:id/reactivate`

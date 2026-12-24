@@ -31,6 +31,13 @@ export const workspaces = pgTable(
     /** `active` | `suspended`; see `WORKSPACE_STATUSES`. */
     status: varchar("status", { length: 10 }).notNull().default("active"),
 
+    /**
+     * When it was last suspended or reactivated (#558), on the database
+     * clock; null when it never was. After a reactivation it tells which
+     * emails were due while the workspace was suspended.
+     */
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }),
+
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

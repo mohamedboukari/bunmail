@@ -123,7 +123,7 @@ gauge(
 gauge(
   registry,
   "bunmail_emails",
-  "Live emails not yet final, by status (queued includes retries that wait; scheduled emails before their time are counted as scheduled; trashed rows excluded).",
+  "Live emails not yet final, by status (queued includes retries that wait; scheduled emails before their time are counted as scheduled, both as held while their workspace is suspended; trashed rows excluded).",
   ["status"],
   async () => {
     const queue = (await dbSnapshot())?.queue;
@@ -132,6 +132,7 @@ gauge(
       { labels: { status: "queued" }, value: queue.queued },
       { labels: { status: "scheduled" }, value: queue.scheduled },
       { labels: { status: "sending" }, value: queue.sending },
+      { labels: { status: "held" }, value: queue.held },
     ];
   },
 );

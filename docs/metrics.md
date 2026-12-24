@@ -72,9 +72,9 @@ No label carries an email address, a domain, an API key or a raw path, so the nu
 | `process_start_time_seconds`, `process_resident_memory_bytes` | gauge | | The usual process metrics |
 | `process_cpu_seconds_total` | counter | | User and system CPU time |
 | `bunmail_metrics_db_up` | gauge | | 1 when the last database snapshot worked, 0 when it failed (the database gauges are then absent) |
-| `bunmail_emails` | gauge | `status` (`queued`, `scheduled`, `sending`) | Live emails not yet final; `queued` includes retries that wait, `scheduled` is the scheduled emails (#539) whose time has not come, trashed rows are excluded |
-| `bunmail_emails_due` | gauge | | Queued emails whose next attempt is due now |
-| `bunmail_queue_oldest_due_age_seconds` | gauge | | How long the most overdue queued email has been due. Near 0 on a healthy queue, however old its waiting retries are |
+| `bunmail_emails` | gauge | `status` (`queued`, `scheduled`, `sending`, `held`) | Live emails not yet final; `queued` includes retries that wait, `scheduled` is the scheduled emails (#539) whose time has not come, `held` is every waiting email of a suspended workspace (#558, counted in neither of the other two), trashed rows are excluded |
+| `bunmail_emails_due` | gauge | | Queued emails whose next attempt is due now, without the held ones |
+| `bunmail_queue_oldest_due_age_seconds` | gauge | | How long the most overdue queued email has been due. Near 0 on a healthy queue, however old its waiting retries are. Held emails do not count |
 | `bunmail_emails_finished_total` | counter | `status` (`sent`, `bounced`, `failed`, `cancelled`), `source` (`api`, `smtp`) | Emails that reached a final status, counted once when the outcome is stored |
 | `bunmail_email_send_attempt_duration_seconds` | histogram | | One send attempt (every MX group of one email), claim to stored outcome |
 | `bunmail_mx_deliveries_total` | counter | `tls` (`starttls`, `plaintext`) | Recipient MX groups delivered, by transport security. Counts every MX delivery the server makes, system mail included (inbound "new mail" notifications, invitations), while `bunmail_emails_finished_total` counts only queued emails |
@@ -102,7 +102,7 @@ The database gauges (the queue, the webhook backlog, the suppressions) come from
 
 ## On the dashboard
 
-Admins and the owner see a **System health** card on the dashboard home, from the same snapshot (so the page and a scrape never disagree): the queue (due now, sending, queued with retries, scheduled emails that wait for their time, and a **moving** or **stuck?** badge once the most overdue email has waited over 5 minutes), the webhook backlog (due now, pending) and the active suppressions by reason. When the database does not answer, the card says so instead of showing zeros. It needs no `METRICS_TOKEN`: it is for operators without a monitoring stack.
+Admins and the owner see a **System health** card on the dashboard home, from the same snapshot (so the page and a scrape never disagree): the queue (due now, sending, queued with retries, scheduled emails that wait for their time, held emails of suspended workspaces when there are some, and a **moving** or **stuck?** badge once the most overdue email has waited over 5 minutes), the webhook backlog (due now, pending) and the active suppressions by reason. When the database does not answer, the card says so instead of showing zeros. It needs no `METRICS_TOKEN`: it is for operators without a monitoring stack.
 
 ## Example alerts
 

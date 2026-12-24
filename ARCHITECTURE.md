@@ -142,6 +142,7 @@ bunmail/
 │   │   │   │   ├── schedule-time.ts      ← `scheduledAt` rules (#539)
 │   │   │   │   ├── email-schedule.service.ts ← Scheduled emails: limit per key, change time, send now, cancel (#539)
 │   │   │   │   ├── scheduled-check.service.ts ← Checks of a due scheduled email (#539)
+│   │   │   │   ├── workspace-suspension.service.ts ← Sends of a suspended workspace: refused, or held (#558)
 │   │   │   │   ├── email-query.service.ts ← Reads, lists, tag filters, attachment lookups
 │   │   │   │   ├── email-trash.service.ts ← Trash, restore, permanent delete
 │   │   │   │   ├── idempotency.service.ts ← Idempotency keys of the send API (#188)
@@ -654,6 +655,7 @@ The queue is DB-driven for crash recovery with an in-memory poll loop.
 │       per API key (LATERAL): its first n due 'queued' rows      │
 │         ORDER BY next_attempt_at LIMIT n                        │
 │         FOR UPDATE SKIP LOCKED   ← concurrent-safe              │
+│         (none of a suspended workspace: held, #558)             │
 │       + rows whose lease expired (at most n)                    │
 │       ranked within their key (row_number), then                │
 │       ORDER BY rank, next_attempt_at                            │
@@ -759,7 +761,7 @@ Off unless `TLSRPT_ENABLED=true`. After each outbound MX session, `mailer-delive
 
 ### `workspaces` / `workspace_members` (#508)
 
-One instance serves several isolated workspaces (#508). `workspaces`: `id` (`ws_`; the default is `ws_default`), `name`, `slug` (UNIQUE, `^[a-z0-9][a-z0-9-]*$`), `status` (CHECK IN `active`, `suspended`), `created_at`. `workspace_members`: `(workspace_id, user_id)` PK, `role` (CHECK IN `owner`, `admin`, `member`), FK `workspaces` RESTRICT and `users` CASCADE, index on `user_id`. Every table that owns data has `workspace_id` (NOT NULL, FK RESTRICT, no default since migration `0051`, #528: every insert names its workspace); `audit_events` and `user_tokens` have a nullable one; the TLS report tables have none (instance-level). Migration `0049` moves every existing row and account into `ws_default` without a table rewrite. See [docs/workspaces.md](docs/workspaces.md).
+One instance serves several isolated workspaces (#508). `workspaces`: `id` (`ws_`; the default is `ws_default`), `name`, `slug` (UNIQUE, `^[a-z0-9][a-z0-9-]*$`), `status` (CHECK IN `active`, `suspended`), `status_changed_at` (the last suspension or reactivation, #558), `created_at`. `workspace_members`: `(workspace_id, user_id)` PK, `role` (CHECK IN `owner`, `admin`, `member`), FK `workspaces` RESTRICT and `users` CASCADE, index on `user_id`. Every table that owns data has `workspace_id` (NOT NULL, FK RESTRICT, no default since migration `0051`, #528: every insert names its workspace); `audit_events` and `user_tokens` have a nullable one; the TLS report tables have none (instance-level). Migration `0049` moves every existing row and account into `ws_default` without a table rewrite. See [docs/workspaces.md](docs/workspaces.md).
 
 ### `emails`
 
@@ -1354,6 +1356,8 @@ A successful send also returns `warnings` (#245): the sender domain's records th
 | GET    | /dashboard/workspaces              | Every workspace: create, rename, open (#534) | Instance owner |
 | POST   | /dashboard/workspaces              | Create a workspace, owned by the instance owner | Instance owner |
 | POST   | /dashboard/workspaces/:id/rename   | Rename a workspace | Instance owner |
+| POST   | /dashboard/workspaces/:id/suspend  | Refuse the workspace's sends and hold its queue, keep its data (#558) | Instance owner |
+| POST   | /dashboard/workspaces/:id/reactivate | Let it send again (#558) | Instance owner |
 | POST   | /dashboard/workspaces/switch       | Change the workspace this session works in | Member |
 | GET    | /dashboard/users                   | Every account with its workspaces, status and allowed actions (#218) | Instance owner |
 | GET    | /dashboard/audit-log               | Security-relevant actions, filter by action, actor and outcome; read-only (#221) | Admin |

@@ -2,7 +2,10 @@ import { t } from "elysia";
 import { logger } from "../../utils/logger.ts";
 import { memberGuard } from "../guards.tsx";
 import { scheduleTimeErrorFlash } from "../flash-errors.ts";
-import { InvalidScheduledAtError } from "../../modules/emails/errors.ts";
+import {
+  InvalidScheduledAtError,
+  WorkspaceSuspendedError,
+} from "../../modules/emails/errors.ts";
 import * as emailService from "../../modules/emails/services/email.service.ts";
 import * as apiKeyService from "../../modules/api-keys/services/api-key.service.ts";
 import type { DashboardAuth } from "../../modules/users/types/user.types.ts";
@@ -52,7 +55,12 @@ async function changeScheduled(
     });
     return { flash: "scheduled_not_yours", email };
   }
-  const result = await change(id, email.apiKeyId);
+  const result = await change(id, email.apiKeyId).catch((error: unknown) => {
+    /** The service has logged it (#558). */
+    if (error instanceof WorkspaceSuspendedError) return null;
+    throw error;
+  });
+  if (result === null) return { flash: "send_workspace_suspended", email };
   if (result.ok) {
     logger.info("Scheduled email changed via dashboard", {
       emailId: id,

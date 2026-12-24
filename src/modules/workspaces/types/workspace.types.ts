@@ -6,7 +6,7 @@
  */
 export const DEFAULT_WORKSPACE_ID = "ws_default";
 
-/** `active` workspaces work normally; `suspended` ones are refused sending (#517). */
+/** `active` workspaces work normally; `suspended` ones are refused sending (#558). */
 export const WORKSPACE_STATUSES = ["active", "suspended"] as const;
 
 /** A member's role inside one workspace (#508), the only place roles live (#532). */
@@ -16,11 +16,15 @@ export const WORKSPACE_ROLES = ["owner", "admin", "member"] as const;
 export interface WorkspaceChoice {
   id: string;
   name: string;
+  /** Whether it is refused sending (#558). */
+  suspended: boolean;
 }
 
 /** One workspace on the instance owner's Workspaces page (#534): nothing about its data. */
 export interface WorkspaceSummary extends WorkspaceChoice {
   createdAt: Date;
+  /** When it was last suspended or reactivated (#558); null when it never was. */
+  statusChangedAt: Date | null;
   /** How many accounts belong to it, deactivated ones included. */
   members: number;
   /** Whether the viewer is one of them: only then can it be opened. */
@@ -28,19 +32,27 @@ export interface WorkspaceSummary extends WorkspaceChoice {
 }
 
 /**
- * Why creating or renaming a workspace was refused (#534):
+ * Why an action on a workspace was refused (#534, #558):
  *
  * - `not_instance_owner`: the acting account no longer owns the instance
  *   (a request that raced a transfer).
  * - `invalid_name`: empty, over 100 characters, or with control or
  *   invisible characters.
  * - `name_taken`: another workspace has that name, whatever the case.
- * - `not_found`: no such workspace to rename.
+ * - `not_found`: no such workspace.
  * - `unchanged`: it already has exactly that name.
+ * - `default_workspace`: the default workspace is never suspended.
+ * - `status_unchanged`: it is already suspended, or already active.
  */
 export type WorkspaceRefusal =
-  "not_instance_owner" | "invalid_name" | "name_taken" | "not_found" | "unchanged";
+  | "not_instance_owner"
+  | "invalid_name"
+  | "name_taken"
+  | "not_found"
+  | "unchanged"
+  | "default_workspace"
+  | "status_unchanged";
 
-/** Outcome of creating or renaming a workspace (#534); the service has already logged it. */
+/** Outcome of an action on a workspace (#534, #558); the service has already logged it. */
 export type WorkspaceActionResult =
   { ok: true; workspaceId: string } | { ok: false; reason: WorkspaceRefusal };

@@ -121,7 +121,8 @@ export function serializeSendError(error: unknown): SerializedSendError | null {
   /**
    * Any other send refused on its input (#245): sender domain, template,
    * subject, body, custom header, recipients (#178), idempotency key reuse.
-   * Each class carries its own status (404 or 422) and code.
+   * Each class carries its own status (404 or 422; 403 for a suspended
+   * workspace, #558) and code.
    */
   if (error instanceof EmailSendRejectedError) {
     return {

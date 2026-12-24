@@ -229,6 +229,8 @@ const ROUTES: Record<string, RouteSpec> = {
   "GET /dashboard/workspaces": { access: "instance" },
   "POST /dashboard/workspaces": { access: "instance", body: { name: " " } },
   "POST /dashboard/workspaces/:id/rename": { access: "instance", body: { name: "x" } },
+  "POST /dashboard/workspaces/:id/suspend": { access: "instance" },
+  "POST /dashboard/workspaces/:id/reactivate": { access: "instance" },
   /** Every role switches, among its own workspaces only (workspace-switch integration test). */
   "POST /dashboard/workspaces/switch": {
     access: "member",

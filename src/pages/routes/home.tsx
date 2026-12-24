@@ -510,10 +510,15 @@ function SystemHealthCard({ snapshot }: { snapshot: DbSnapshot | null }) {
                 <HealthFigure label="Sending" value={snapshot.queue.sending} />
                 <HealthFigure label="Queued" value={snapshot.queue.queued} />
                 <HealthFigure label="Scheduled" value={snapshot.queue.scheduled} />
+                {snapshot.queue.held > 0 && (
+                  <HealthFigure label="Held" value={snapshot.queue.held} />
+                )}
               </dl>
               <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
                 Queued includes retries that wait; due now should drain within seconds.
                 Scheduled emails wait for their time.
+                {snapshot.queue.held > 0 &&
+                  " Held emails belong to a suspended workspace."}
               </p>
             </div>
             <div>
