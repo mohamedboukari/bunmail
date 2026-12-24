@@ -143,6 +143,8 @@ src/modules/emails/
 │   ├── email-schedule.service.ts   ← Scheduled emails: limit per key, change time, send now, cancel (#539)
 │   ├── scheduled-check.service.ts  ← The checks of a due scheduled email: send, fail or retry (#539)
 │   ├── workspace-suspension.service.ts ← Refuses sends of a suspended workspace, tells which emails it held (#558)
+│   ├── workspace-send-limit.service.ts ← Counts the recipients of a workspace, refuses a send over its limit, its attachment budget (#559)
+│   ├── send-period.ts              ← Pure: when a daily or monthly count restarts (#559)
 │   ├── email-query.service.ts      ← Reads and lists, tag filters (#189), attachment metadata and download lookups
 │   ├── email-trash.service.ts      ← Trash, restore, permanent delete and empty trash, per API key and per workspace (#527)
 │   ├── batch-send.service.ts       ← POST /batch: items in order, each created or refused on its own (#178)
@@ -327,7 +329,7 @@ Responses carry `tracking: { opens, clicks }`, `firstOpenedAt` and `firstClicked
 
 A send may carry up to 10 files, `[{ filename, content, contentType?, contentId? }]` (base64 `content` on REST, the parsed parts on SMTP submission, the uploaded files of the dashboard Send form, #488, which sets no `contentId`). The rules live in `services/attachments.ts`, applied by `createEmail` after the other input rules and before any database work, so they hold on every ingress:
 
-- **Limits:** at most 10 (`TooManyAttachmentsError`, `422 TOO_MANY_ATTACHMENTS`); at most `ATTACHMENTS_MAX_TOTAL_MB` (default 5, 1 to 18, MB of 1,000,000 bytes) decoded in total, which is also the per-file limit (`AttachmentsTooLargeError`, `422 ATTACHMENTS_TOO_LARGE`, SMTP `552`). The total is checked from the base64 length before anything is decoded, then exactly.
+- **Limits:** at most 10 (`TooManyAttachmentsError`, `422 TOO_MANY_ATTACHMENTS`); at most `ATTACHMENTS_MAX_TOTAL_MB` (default 5, 1 to 18, MB of 1,000,000 bytes), or the workspace's own lower limit (#559), decoded in total, which is also the per-file limit (`AttachmentsTooLargeError`, `422 ATTACHMENTS_TOO_LARGE`, SMTP `552`). The total is checked from the base64 length before anything is decoded, then exactly.
 - **Input rules** (`InvalidAttachmentError`, `422 VALIDATION_ERROR` at `/attachments/<i>/<field>`): the filename (1 to 255 characters after trimming; no control, line-separator or bidi-control character, no lone surrogate, no `/` or `\`, not only dots), the `contentId` (`^[A-Za-z0-9._%+-]+(@[A-Za-z0-9.-]+)?$`, 1 to 128 characters), and strict base64 (decoded, then re-encoded: only the canonical padded standard encoding is accepted).
 - **Blocked files** (`AttachmentTypeNotAllowedError`, `422 ATTACHMENT_TYPE_NOT_ALLOWED` with `index`): the last extension (case-insensitive, trailing dots and spaces ignored) is one of `BLOCKED_EXTENSIONS`, or `file-type` recognises the bytes as an executable, script container or installer (`BLOCKED_SNIFFED_TYPES`: PE, ELF, Mach-O, Java class and jar, cab, apk, deb, rpm, crx, xpi, lnk, macOS alias, reg, chm, swf, wasm, dmg, iso; plus Windows Installer files, which are compound files told apart from Office documents by their root class id). A sniff that throws refuses the file. Archives and macro-enabled Office files are allowed (see `THREAT_MODEL.md`).
 - **Content-Type:** never the declared one. The sniffed type when the bytes are recognised, else a text type for `txt`, `log`, `csv`, `tsv`, `md`, `ics`, `vcf`, `json`, `xml`, else `application/octet-stream`.
@@ -372,6 +374,8 @@ When an email is created, the sender's domain (from `from` address) is looked up
 - SPF and DMARC never block: they only warn.
 
 **Other typed rejections** (`errors.ts`, mapped by the global `onError` from each class's `status` and `code`, SMTP `550`): `404 TEMPLATE_NOT_FOUND` when `templateId` is not a template of the calling key, `422 SUBJECT_REQUIRED` when neither the request nor the template gives a subject, `422 BODY_REQUIRED` when neither gives an `html` or `text` body (#250), `422 INVALID_CUSTOM_HEADER` when a custom header breaks a rule (see [Custom Headers](#custom-headers)); for attachments (#181), `422 TOO_MANY_ATTACHMENTS`, `422 ATTACHMENTS_TOO_LARGE` (SMTP `552`), `422 ATTACHMENT_TYPE_NOT_ALLOWED` (with the attachment's `index`) and `422 VALIDATION_ERROR` at `/attachments/<i>/<field>` (see [Attachments](#attachments-181)). Messages never echo submitted content other than the sender domain name or a valid custom header name.
+
+**Send limits of a workspace (#559).** `insertPreparedEmail` ends with `countSend`, which adds the email's recipients to `workspace_usage` and throws `SendLimitReachedError` when the workspace goes over its daily or monthly limit: `429 DAILY_SEND_LIMIT_REACHED` / `MONTHLY_SEND_LIMIT_REACHED` with `Retry-After`, SMTP `452`. The transaction rolls back, so nothing is stored or counted. See [workspaces.md](workspaces.md#limits-559).
 
 ## Custom Headers
 

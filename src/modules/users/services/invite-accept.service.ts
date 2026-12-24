@@ -27,6 +27,7 @@ import {
   UNIQUE_VIOLATION,
   acceptableInvite,
   emailHasAccount,
+  emailIsMember,
   revokeOpenInvites,
   withInviteLock,
 } from "./invite-store.service.ts";
@@ -35,6 +36,7 @@ import {
   addMembership,
   setMembership,
 } from "../../workspaces/services/membership.service.ts";
+import { memberLimitReached } from "../../workspaces/services/workspace-limits.service.ts";
 import { workspaces } from "../../workspaces/models/workspace.schema.ts";
 import { sessions } from "../models/session.schema.ts";
 
@@ -60,6 +62,7 @@ export async function findLiveInvitation(token: string): Promise<InviteTarget | 
         id: userTokens.id,
         email: userTokens.email,
         role: userTokens.role,
+        workspaceId: workspaces.id,
         workspaceName: workspaces.name,
       })
       .from(userTokens)
@@ -72,8 +75,25 @@ export async function findLiveInvitation(token: string): Promise<InviteTarget | 
     invitationId: row.id,
     email: row.email,
     role: row.role,
+    workspaceId: row.workspaceId,
     workspaceName: row.workspaceName,
   };
+}
+
+/**
+ * Whether the workspace has no place left (#559), which takes a limit
+ * lowered after the invitation was sent. Asked before the invitation is
+ * spent, so the link works again once there is a place.
+ */
+async function workspaceIsFull(tx: Tx, target: InviteTarget): Promise<boolean> {
+  const limit = await memberLimitReached(tx, target.workspaceId);
+  if (limit === null) return false;
+  logger.warn("Invitation not accepted: workspace member limit reached", {
+    invitationId: target.invitationId,
+    workspaceId: target.workspaceId,
+    limit,
+  });
+  return true;
 }
 
 /** A spent invitation: whom it was for, and what it grants. */
@@ -130,7 +150,8 @@ async function spendInvitation(
  *    held during argon2id.
  * 3. Under the address lock, in one transaction: refuse if an account
  *    holds the address (the invitation stays open: its holder signs in to
- *    accept it, `joinWorkspace`, #533); spend the token with a conditional
+ *    accept it, `joinWorkspace`, #533) or the workspace is at its limit of
+ *    members (#559, the invitation stays open too); spend the token with a conditional
  *    `UPDATE ... SET used_at = now()` on the live predicate plus the
  *    inviter re-check (`inviterStillGrants`: an inviter deleted, disabled
  *    or demoted since sending makes the token invalid; a concurrent
@@ -170,6 +191,9 @@ export async function acceptInvitation(
       async (tx): Promise<AcceptInvitationResult> => {
         if (await emailHasAccount(tx, target.email)) {
           return { ok: false, reason: "account_exists" };
+        }
+        if (await workspaceIsFull(tx, target)) {
+          return { ok: false, reason: "workspace_full" };
         }
 
         const spent = await spendInvitation(tx, tokenHash);
@@ -242,7 +266,7 @@ export async function acceptInvitation(
  *
  * In one transaction under the address lock: the account must be enabled
  * and hold the invited address (its row is locked, so a deactivation waits
- * or wins), the token is spent like in {@link acceptInvitation}, the
+ * or wins), the workspace must have a place (#559), the token is spent like in {@link acceptInvitation}, the
  * membership inserted. An account that is a member already keeps its role:
  * an invitation never changes one.
  */
@@ -262,6 +286,13 @@ export async function joinWorkspace(
       .for("share");
     if (!holder || holder.disabledAt !== null || holder.email !== target.email) {
       return { ok: false, reason: "wrong_account" };
+    }
+    /** A member already takes no new place, whatever the limit. */
+    if (
+      !(await emailIsMember(tx, target.email, target.workspaceId)) &&
+      (await workspaceIsFull(tx, target))
+    ) {
+      return { ok: false, reason: "workspace_full" };
     }
     const spent = await spendInvitation(tx, hashToken(token));
     if (!spent) return { ok: false, reason: "invalid" };

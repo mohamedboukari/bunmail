@@ -1,3 +1,5 @@
+import { countOf } from "../../utils/plural.ts";
+import { MAX_ATTACHMENTS_MAX_TOTAL_MB } from "../../config/smtp.ts";
 import { INVITE_NAME_MAX_LENGTH } from "../../modules/users/services/invite-policy.service.ts";
 import { PASSKEY_NAME_MAX_LENGTH } from "../../modules/users/services/passkey-policy.service.ts";
 import { queuedWithWarningsText, scheduledWithWarningsText } from "../send-warnings.ts";
@@ -355,6 +357,15 @@ export const FLASH_MESSAGES = {
   workspace_status_unchanged: failure(
     "Nothing to change: the workspace is already in that state.",
   ),
+  workspace_limits_saved: success(
+    "Limits saved. Nothing the workspace already has is removed.",
+  ),
+  workspace_invalid_limits: failure(
+    `Nothing was saved: each limit is a whole number of at least 1, and at most ${MAX_ATTACHMENTS_MAX_TOTAL_MB} for the attachments, or empty for no limit.`,
+  ),
+  workspace_limits_unchanged: failure(
+    "Nothing to change: the workspace already has those limits.",
+  ),
 
   /* ─── Invitations (#217) ─── */
   invite_invalid_email: failure("Enter one valid email address."),
@@ -519,6 +530,36 @@ export const NUMERIC_FLASH_MESSAGES = {
   send_attachments_too_large: {
     type: "error",
     text: (n) => `Attachments may total at most ${n} MB.`,
+  },
+  /** `n`: the workspace's daily limit of recipients (#559). */
+  send_daily_limit_reached: {
+    type: "error",
+    text: (n) =>
+      `Nothing was sent: this workspace may send to at most ${countOf(n, "recipient")} a day, and this email goes over it. The count restarts at 00:00 UTC.`,
+  },
+  /** `n`: the workspace's monthly limit of recipients (#559). */
+  send_monthly_limit_reached: {
+    type: "error",
+    text: (n) =>
+      `Nothing was sent: this workspace may send to at most ${countOf(n, "recipient")} a month, and this email goes over it. The count restarts on the 1st at 00:00 UTC.`,
+  },
+  /** `n`: the workspace's limit of domains (#559). */
+  domain_limit_reached: {
+    type: "error",
+    text: (n) =>
+      `This workspace may have at most ${countOf(n, "domain")}. Delete one first, or contact the operator of this BunMail instance.`,
+  },
+  /** `n`: the workspace's limit of active API keys (#559). */
+  api_key_limit_reached: {
+    type: "error",
+    text: (n) =>
+      `This workspace may have at most ${countOf(n, "active API key")}. Revoke one first, or contact the operator of this BunMail instance.`,
+  },
+  /** `n`: the workspace's limit of members (#559). */
+  invite_member_limit: {
+    type: "error",
+    text: (n) =>
+      `This workspace may have at most ${countOf(n, "member")}, pending invitations included. Remove a member or revoke an invitation first, or contact the operator of this BunMail instance.`,
   },
   /** `n`: the limit of unique recipients. */
   send_too_many_recipients: {

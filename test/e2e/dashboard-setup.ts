@@ -391,6 +391,7 @@ export const INVITE_TARGET: InviteTarget = {
   invitationId: "utk_invite",
   email: "new@example.com",
   role: "admin",
+  workspaceId: "ws_default",
   workspaceName: "Acme",
 };
 /** The raw accept link the fake create returns; must never reach a URL. */
@@ -792,6 +793,15 @@ export function registerDashboardMocks(): void {
       error: errorLog,
     },
   }));
+  /** Every export (#559): the send limits need Postgres; the budget is the config's 5 MB. */
+  void mock.module(
+    "../../src/modules/emails/services/workspace-send-limit.service.ts",
+    () => ({
+      countSend: mock(() => Promise.resolve()),
+      attachmentBytesOfWorkspace: mock(() => Promise.resolve(5_000_000)),
+      attachmentBytesOfKey: mock(() => Promise.resolve(5_000_000)),
+    }),
+  );
   void mock.module("../../src/modules/emails/services/stats.service.ts", () => ({
     getDashboardStats: mock(() =>
       Promise.resolve({

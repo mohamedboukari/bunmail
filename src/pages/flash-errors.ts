@@ -9,6 +9,7 @@ import {
   InvalidFromNameError,
   InvalidScheduledAtError,
   ScheduledLimitReachedError,
+  SendLimitReachedError,
   SenderDomainNotRegisteredError,
   SenderDomainUnverifiedError,
   SubjectRequiredError,
@@ -31,6 +32,7 @@ import {
   InboundEventsRequireAdminError,
   WebhookLimitReachedError,
 } from "../modules/webhooks/errors.ts";
+import { WorkspaceLimitReachedError } from "../modules/workspaces/errors.ts";
 import { BlockedUrlError } from "../utils/ssrf-guard.ts";
 import { BYTES_PER_MB } from "../config/smtp.ts";
 import { MAX_SCHEDULE_DAYS } from "../modules/emails/services/schedule-time.ts";
@@ -98,6 +100,15 @@ export function sendErrorFlash(error: unknown): Flash {
   if (error instanceof UnauthorizedSenderError) return "send_sender_not_allowed";
   if (error instanceof InactiveApiKeyError) return "send_key_revoked";
   if (error instanceof WorkspaceSuspendedError) return "send_workspace_suspended";
+  if (error instanceof SendLimitReachedError) {
+    return {
+      code:
+        error.period === "day"
+          ? "send_daily_limit_reached"
+          : "send_monthly_limit_reached",
+      n: error.limit,
+    };
+  }
   /** Any other refusal on its input: none of them is reachable from the form. */
   if (error instanceof EmailSendRejectedError) return "send_rejected";
   return "send_failed";
@@ -122,6 +133,9 @@ export function domainAddErrorFlash(error: unknown): Flash {
   if (error instanceof DomainAlreadyRegisteredError) return "domain_already_registered";
   if (error instanceof InvalidDomainNameError) return "domain_invalid_name";
   if (error instanceof InvalidDkimSelectorError) return "domain_invalid_selector";
+  if (error instanceof WorkspaceLimitReachedError) {
+    return { code: "domain_limit_reached", n: error.limit };
+  }
   return "domain_add_failed";
 }
 

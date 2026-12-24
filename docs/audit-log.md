@@ -109,6 +109,7 @@ recordAuditEvent(input, tx?)
 | `workspace.renamed` (#534) | user (the instance owner) | workspace (its new name) | `from`: the old name |
 | `workspace.switched` (#534) | user | workspace, the one entered | none: it does not say which one was left |
 | `workspace.suspended` / `workspace.reactivated` (#558) | user (the instance owner) | workspace | none |
+| `workspace.limits_changed` (#559) | user (the instance owner) | workspace | each limit that changed, as `{ from, to }`; `null` is no limit |
 | `user.name.changed` (#546) | user (its own account) | user | `removed` (the name was cleared); never the name, old or new |
 | `user.deactivated` | user | user | `sessionsRevoked`, `keysDisabled` |
 | `user.reactivated` | user | user | |

@@ -231,6 +231,17 @@ const ROUTES: Record<string, RouteSpec> = {
   "POST /dashboard/workspaces/:id/rename": { access: "instance", body: { name: "x" } },
   "POST /dashboard/workspaces/:id/suspend": { access: "instance" },
   "POST /dashboard/workspaces/:id/reactivate": { access: "instance" },
+  "POST /dashboard/workspaces/:id/limits": {
+    access: "instance",
+    body: {
+      limitDailyRecipients: "",
+      limitMonthlyRecipients: "",
+      limitDomains: "",
+      limitApiKeys: "",
+      limitMembers: "",
+      limitAttachmentMb: "",
+    },
+  },
   /** Every role switches, among its own workspaces only (workspace-switch integration test). */
   "POST /dashboard/workspaces/switch": {
     access: "member",

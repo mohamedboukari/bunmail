@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   index,
+  integer,
   pgTable,
   primaryKey,
   timestamp,
@@ -38,6 +39,18 @@ export const workspaces = pgTable(
      */
     statusChangedAt: timestamp("status_changed_at", { withTimezone: true }),
 
+    /**
+     * What the instance owner limits (#559), see `WorkspaceLimits`. Null,
+     * the default, is no limit; 0 is not allowed, so it can never be
+     * mistaken for one.
+     */
+    limitDailyRecipients: integer("limit_daily_recipients"),
+    limitMonthlyRecipients: integer("limit_monthly_recipients"),
+    limitDomains: integer("limit_domains"),
+    limitApiKeys: integer("limit_api_keys"),
+    limitMembers: integer("limit_members"),
+    limitAttachmentMb: integer("limit_attachment_mb"),
+
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -47,6 +60,11 @@ export const workspaces = pgTable(
       sql`${table.status} IN (${literals(WORKSPACE_STATUSES)})`,
     ),
     check("workspaces_slug_format_check", sql`${table.slug} ~ '^[a-z0-9][a-z0-9-]*$'`),
+    /** Every limit is empty or at least 1: `LEAST` ignores nulls. */
+    check(
+      "workspaces_limits_check",
+      sql`LEAST(${table.limitDailyRecipients}, ${table.limitMonthlyRecipients}, ${table.limitDomains}, ${table.limitApiKeys}, ${table.limitMembers}, ${table.limitAttachmentMb}) >= 1`,
+    ),
   ],
 );
 

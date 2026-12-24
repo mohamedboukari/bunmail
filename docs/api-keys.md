@@ -79,7 +79,7 @@ src/modules/api-keys/
 
 ### `createApiKey(input: CreateApiKeyInput, scope: KeyScope): Promise<{ apiKey: ApiKey; rawKey: string }>`
 
-Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). The key belongs to `scope.workspaceId` (#528: required, nothing falls back to the default workspace). With a `KeyActor` (the dashboard) it also belongs to that user, and a member's key is always restricted (`input.isAdmin` is ignored). With `{ workspaceId }` (REST: the calling key's workspace), `input.createdByUserId` is recorded (the calling key's creator).
+Creates a new API key. Generates `bm_live_<32 hex>`, hashes with SHA-256, stores the hash, and returns the raw key (shown once). `input.allowedSenders` (optional) sets the sender allowlist (normalised lower-case/deduped; defaults to `[]` = unrestricted). The key belongs to `scope.workspaceId` (#528: required, nothing falls back to the default workspace). With a `KeyActor` (the dashboard) it also belongs to that user, and a member's key is always restricted (`input.isAdmin` is ignored). With `{ workspaceId }` (REST: the calling key's workspace), `input.createdByUserId` is recorded (the calling key's creator). A workspace at its limit of active keys gets `WorkspaceLimitReachedError` (`403 API_KEY_LIMIT_REACHED`, #559, [workspaces.md](workspaces.md#limits-559)); revoked keys do not count.
 
 ### `updateApiKey(id, input: UpdateApiKeyInput, scope: KeyScope): Promise<ApiKey | undefined>`
 

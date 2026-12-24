@@ -14,6 +14,7 @@ import {
 } from "./idempotency.service.ts";
 import { IdempotencyKeyReusedError } from "../errors.ts";
 import { assertScheduleCapacity } from "./email-schedule.service.ts";
+import { countSend } from "./workspace-send-limit.service.ts";
 import { attachmentStorage } from "./attachment-storage.ts";
 import { logger } from "../../../utils/logger.ts";
 import { enqueueEvent } from "../../webhooks/services/webhook-dispatch.service.ts";
@@ -189,7 +190,8 @@ async function replayIdempotentSend(
 /**
  * Inserts a prepared send with status `queued` in `tx` (the idempotent
  * send's transaction, or the one `createEmail` opens), with its
- * attachments (#181) and its `email.queued` event (#371), and logs it.
+ * attachments (#181) and its `email.queued` event (#371), counts its
+ * recipients against the workspace's send limits (#559), and logs it.
  * The event goes through the webhook outbox in the same transaction, so a
  * subscriber hears about an email exactly when it exists.
  */
@@ -218,6 +220,8 @@ async function insertPreparedEmail(
     },
     { apiKeyId },
   );
+  /** Last on purpose: other sends of a limited workspace wait from here to the commit. */
+  await countSend(tx, values);
 
   logger.debug("Email created and queued", {
     id,

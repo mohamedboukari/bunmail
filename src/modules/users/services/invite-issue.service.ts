@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { config } from "../../../config.ts";
 import { db } from "../../../db/index.ts";
 import { generateId } from "../../../utils/id.ts";
@@ -15,6 +15,7 @@ import {
   type InviteRole,
   type IssueInvitationResult,
   type IssuedInvitation,
+  type MemberLimitRefusal,
   type SessionClient,
   type Tx,
 } from "../types/user.types.ts";
@@ -37,6 +38,7 @@ import {
   revokeOpenInvites,
   withInviteLock,
 } from "./invite-store.service.ts";
+import { memberLimitReached } from "../../workspaces/services/workspace-limits.service.ts";
 import { workspaces } from "../../workspaces/models/workspace.schema.ts";
 
 /**
@@ -76,11 +78,28 @@ async function hasHigherPendingInvite(
 }
 
 /**
+ * How many places pending invitations hold in the workspace (#559) when
+ * `email` is invited: all of them, or none when the address already has one,
+ * since replacing it adds nobody.
+ */
+async function placesHeld(tx: Tx, email: string, workspaceId: string): Promise<number> {
+  const [row] = await tx
+    .select({
+      all: sql<number>`count(*)::int`,
+      own: sql<number>`(count(*) filter (where ${userTokens.email} = ${email}))::int`,
+    })
+    .from(userTokens)
+    .where(and(liveInvite(), eq(userTokens.workspaceId, workspaceId)));
+  return row === undefined || row.own > 0 ? 0 : row.all;
+}
+
+/**
  * Replaces the open invitations for `email` into the actor's workspace with
  * a fresh one under the address lock: refuses when the address belongs to a
  * member of it, refuses when a live invitation grants a role the actor
- * cannot grant (nothing changes), otherwise revokes them and inserts the
- * new token. The expiry is set on the database clock and read back.
+ * cannot grant (nothing changes), refuses when the workspace has no place
+ * for one more member (#559), otherwise revokes them and inserts the new
+ * token. The expiry is set on the database clock and read back.
  *
  * An address that holds an account elsewhere in the instance is invited
  * like any other (#533): the answer, the email and the page say nothing
@@ -90,7 +109,9 @@ async function replaceInvite(
   tx: Tx,
   input: { email: string; role: InviteRole; actor: InviteActor },
 ): Promise<
-  { ok: true; issued: IssuedWithInviter } | { ok: false; reason: InviteRefusal }
+  | { ok: true; issued: IssuedWithInviter }
+  | { ok: false; reason: InviteRefusal }
+  | MemberLimitRefusal
 > {
   const { workspaceId } = input.actor;
   if (await emailIsMember(tx, input.email, workspaceId)) {
@@ -99,6 +120,10 @@ async function replaceInvite(
   if (await hasHigherPendingInvite(tx, input.email, input.actor)) {
     return { ok: false, reason: "pending_higher_role" };
   }
+  const limit = await memberLimitReached(tx, workspaceId, () =>
+    placesHeld(tx, input.email, workspaceId),
+  );
+  if (limit !== null) return { ok: false, reason: "member_limit", limit };
   const replaced = await revokeOpenInvites(tx, input.email, workspaceId);
 
   const { token, hash } = mintToken();
@@ -189,7 +214,7 @@ async function deliver(issued: IssuedWithInviter): Promise<IssueInvitationResult
 export function logRefusal(
   action: "create" | "resend" | "revoke",
   actor: InviteActor,
-  reason: InviteRefusal,
+  reason: InviteRefusal | MemberLimitRefusal["reason"],
   extra: Record<string, unknown>,
 ): void {
   logger.warn("Invitation refused", {

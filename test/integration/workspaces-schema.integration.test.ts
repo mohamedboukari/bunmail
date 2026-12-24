@@ -24,6 +24,7 @@ const OWNING_TABLES = [
   "inbound_emails",
   "dmarc_reports",
   "email_tombstones",
+  "workspace_usage",
 ];
 
 /** Tables holding both workspace and instance rows. */

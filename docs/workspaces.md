@@ -11,7 +11,7 @@ The epic ships in four parts:
 | 3 | #516 | Dashboard: workspace switcher, members and invitations per workspace, instance owner pages |
 | 4 | #517 | Per-workspace limits, bounce and complaint rates, suspension |
 
-**Status: parts 1, 2 and 3, and suspension from part 4.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. The instance owner creates workspaces, and every account switches between its own. Part 2 is split in three (#520, #521, #522):
+**Status: parts 1, 2 and 3, and suspension and limits from part 4.** Every query, page, export and audit event is limited to one workspace, no row can be written without naming its own, and an account's role is the one it holds in the workspace it is working in. The instance owner creates workspaces, and every account switches between its own. Part 2 is split in three (#520, #521, #522):
 
 - **2A (#520), done:** the sending boundary. A send's sender domain must belong to the sending key's workspace, at send time and in the delivery-time name fallback, so mail is never signed with another workspace's DKIM key. The domains API lists, shows, changes and registers only the key's workspace's domains (another's is `404`; a name another workspace owns is `409`). The auth middleware injects `apiKeyWorkspaceId`.
 - **2B (#521), done:** the API and background work.
@@ -36,7 +36,7 @@ Part 3 is split in three as well (#532, #533, #534):
 Part 4 is split in three (#558, #559, #560):
 
 - **4A (#558), done:** suspending and reactivating a workspace. See [below](#suspending-558).
-- **4B (#559):** limits per workspace.
+- **4B (#559), done:** limits per workspace. See [below](#limits-559).
 - **4C (#560):** bounce and complaint rates, usage and metrics per workspace.
 
 With only the default workspace, an instance behaves as before, with two differences. Admins no longer see sign-ins and account changes in the audit log, only the owner does (#528). Admins also no longer deactivate, delete or reset accounts: they remove members from the workspace (#533).
@@ -45,14 +45,19 @@ With only the default workspace, an instance behaves as before, with two differe
 
 ```
 src/modules/workspaces/
+  ├── errors.ts                    ← WorkspaceLimitReachedError: domains and API keys (#559)
   ├── models/workspace.schema.ts   ← workspaces, workspace_members, the workspace_id column helpers
+  ├── models/workspace-usage.schema.ts ← workspace_usage: recipients per UTC day (#559)
   ├── services/key-workspace.service.ts ← keyWorkspace(apiKeyId): a key's workspace as a subquery (#520)
   ├── services/membership.service.ts ← setMembership, currentWorkspaceOf (#526), highestRoleOf, defaultWorkspaceRoleOf, workspaceAdminIds (#532), workspaceChoicesOf (#534), hasOtherActiveOwner, isOnlyActiveOwnerSomewhere (#533)
   ├── services/member-admin.service.ts ← list, change role, make owner, remove, leave, name an owner (#533)
-  ├── services/workspace-admin.service.ts ← list, create, rename (#534), suspend and reactivate (#558), for the instance owner
+  ├── services/workspace-admin.service.ts ← list, create, rename (#534), suspend and reactivate (#558), set the limits (#559), for the instance owner
+  ├── services/workspace-limits.service.ts ← the limits of domains, API keys and members (#559)
+  ├── services/workspace-limit-values.ts ← pure: reading the limits form, what changed (#559)
   ├── services/workspace-switch.service.ts ← the workspace a session works in (#534)
   ├── services/workspace-name.service.ts ← pure: names and slugs (#534)
   ├── services/member-policy.service.ts ← pure: who may act on which member, which buttons (#533)
+  ├── types/workspace-limits.types.ts ← WorkspaceLimits, the form, the recorded changes (#559)
   ├── types/member.types.ts        ← MemberSummary, the actions and refusals (#533)
   └── types/workspace.types.ts     ← DEFAULT_WORKSPACE_ID, statuses, roles, WorkspaceSummary, the refusals (#534)
 ```
@@ -70,6 +75,7 @@ The Members page is `src/pages/plugins/members.plugin.tsx` and `src/pages/routes
 | `slug` | varchar(63) | NOT NULL, UNIQUE, `^[a-z0-9][a-z0-9-]*$` |
 | `status` | varchar(10) | NOT NULL, default `active`, CHECK IN `active`, `suspended` |
 | `status_changed_at` | timestamptz | nullable: the last suspension or reactivation (#558, migration `0057`), null when there was none |
+| `limit_daily_recipients`, `limit_monthly_recipients`, `limit_domains`, `limit_api_keys`, `limit_members`, `limit_attachment_mb` | integer | nullable, null is no limit; CHECK each is at least 1 (#559, migration `0058`) |
 | `created_at` | timestamptz | NOT NULL, default `now()` |
 
 ### `workspace_members`
@@ -83,11 +89,22 @@ The Members page is `src/pages/plugins/members.plugin.tsx` and `src/pages/routes
 
 Index on `user_id` (the switcher's "which workspaces am I in", #516). A workspace that still has members or data cannot be deleted (`RESTRICT`): it is suspended instead.
 
+### `workspace_usage` (#559)
+
+| Column | Type | Constraints |
+|---|---|---|
+| `workspace_id` | varchar(36) | FK `workspaces` RESTRICT; PK with `day` and `shard` |
+| `day` | date | UTC day, on the database clock |
+| `shard` | smallint | NOT NULL: 0 for a workspace with a send limit, else 1 to 16 at random |
+| `recipients` | integer | NOT NULL, default 0, CHECK not negative: recipients of the emails accepted that day, in this shard |
+
+A day's count is the sum of its rows, at most 17 per workspace and day, never purged. With a single row, every send would wait for the commit of the one before.
+
 ### `workspace_id` on the tables that own data
 
 | Table | Column |
 |---|---|
-| `api_keys`, `domains`, `emails`, `templates`, `suppressions`, `webhooks`, `inbound_emails`, `dmarc_reports`, `email_tombstones` | NOT NULL, FK `workspaces` RESTRICT, no default (`workspaceIdColumn()`) |
+| `api_keys`, `domains`, `emails`, `templates`, `suppressions`, `webhooks`, `inbound_emails`, `dmarc_reports`, `email_tombstones`, `workspace_usage` | NOT NULL, FK `workspaces` RESTRICT, no default (`workspaceIdColumn()`) |
 | `audit_events` | nullable (`optionalWorkspaceIdColumn()`): a workspace action has one, an instance action (a sign-in, an account change) none |
 | `user_tokens` | nullable: invitations invite into a workspace; setup and password-reset tokens have none |
 
@@ -182,7 +199,7 @@ Every page shows the current workspace under the logo. For an account in several
 
 **Two tabs.** The workspace belongs to the session, so after a switch in one tab, a form still open in another would act in the new workspace: an invitation sent to the wrong team. `dashboard.js` therefore sends the workspace a page was shown for with every form (`?ws=<id>`), and the session guard answers `409` when it is not the current one: nothing is done. The switch itself and the account pages (`/dashboard/account/*`) mean the same everywhere and are not checked. Without JavaScript nothing is sent and nothing is checked. This prevents a mistake; what a request may reach is still decided by the session alone (`src/pages/lib/page-workspace.tsx`).
 
-**Logs.** `info` `Workspace created` / `Workspace renamed` / `Workspace suspended` / `Workspace reactivated` (`workspaceId`, `actorId`), `Workspace switched` (`from`, `workspaceId`, `userId`, `sessionId`) and `Dashboard POST refused: the page was shown for another workspace`; `warn` `Workspace action refused` and `Workspace switch refused` with the `reason`. Never a name.
+**Logs.** `info` `Workspace created` / `Workspace renamed` / `Workspace suspended` / `Workspace reactivated` / `Workspace limits changed` (`workspaceId`, `actorId`), `Workspace switched` (`from`, `workspaceId`, `userId`, `sessionId`) and `Dashboard POST refused: the page was shown for another workspace`; `warn` `Workspace action refused` and `Workspace switch refused` with the `reason`. Never a name.
 
 ## Suspending (#558)
 
@@ -203,6 +220,36 @@ The instance owner suspends a workspace, or reactivates it, on the Workspaces pa
 - **Metrics:** held emails are counted as `held`, not as due, so a suspension does not look like a stuck queue ([metrics.md](metrics.md)).
 
 `WorkspaceRefusal`: `default_workspace`, `not_found` and `status_unchanged` go back to the page with an error flash.
+
+## Limits (#559)
+
+The instance owner limits a workspace on the Workspaces page (**Limits**), one they do not belong to and the default one included. Every limit is empty by default, which means no limit: an instance that sets none behaves as before.
+
+| Limit | Counts | At the limit |
+|---|---|---|
+| Recipients per day | recipients of the emails accepted since 00:00 UTC | `429 DAILY_SEND_LIMIT_REACHED` with `Retry-After`; SMTP submission `452` |
+| Recipients per month | the same since the 1st, 00:00 UTC | `429 MONTHLY_SEND_LIMIT_REACHED` with `Retry-After`; SMTP submission `452` |
+| Domains | every domain of the workspace, verified or not | `403 DOMAIN_LIMIT_REACHED` |
+| Active API keys | keys that are not revoked or disabled | `403 API_KEY_LIMIT_REACHED` |
+| Members | memberships, of deactivated accounts too, and pending invitations | the invitation is refused with a banner |
+| Attachments per email | decoded size, in MB of 1,000,000 bytes | `422 ATTACHMENTS_TOO_LARGE`; SMTP submission `552` |
+
+Every refusal names the limit. Nothing is dropped or queued for later: the sender is told.
+
+- **Recipients, not messages.** An email to 3 addresses counts 3; `cc` and `bcc` count, an address given twice counts once. An email that does not fit is refused whole, and a smaller one may still fit.
+- **Counted once, when the email is accepted.** A replay under an `Idempotency-Key`, a delivery retry and mail BunMail sends itself (invitations, alerts) do not count. A scheduled email counts on the day it is accepted, and cancelling it gives nothing back.
+- **Always counted**, with or without a limit, so a limit set in the middle of a month knows what was sent. Counting starts with the upgrade to migration `0058`: emails accepted before it are not in it.
+- **Exact under load.** The count is the last statement of the transaction that stores the email (`countSend`, `src/modules/emails/services/workspace-send-limit.service.ts`). With a send limit it locks one row, so sends of that workspace that race each other are counted one after the other; without one, sends do not wait for each other. The limit is never exceeded (only emails being accepted at the very moment a first send limit is set may not see it), and a refusal rolls back the count with the email. Domains, keys and members lock the workspace's own row instead (`workspace-limits.service.ts`), which does not hold up sends.
+- **With both send limits reached**, the answer is the monthly one: it restarts later.
+- **Lowering a limit removes nothing.** A workspace over a new limit keeps what it has and is refused the next one.
+- **Members:** inviting an address that already has a pending invitation, or resending it, takes no second place. If the limit was lowered since the invitation was sent, accepting it answers `409` with a page that says the workspace is full; the link stays valid and works once there is a place. An account that is a member already is not affected.
+- **Not limited:** the instance owner becoming the owner of a workspace it creates, naming an owner for a workspace without one, transferring the instance, and the keys made by the seed script on the server.
+- **Attachments** can only be lowered: the smaller of this limit and `ATTACHMENTS_MAX_TOTAL_MB` applies. The Send page shows it.
+- **`SMTP_SUBMISSION_DAILY_QUOTA` still applies**, next to these: it counts messages per API key, over SMTP only.
+
+**Setting them.** One form sets all six, each a whole number of at least 1 (0 is refused: elsewhere in BunMail it means "no limit"; to stop a workspace, suspend it). It runs under the owner lock like every workspace action. The audit log of the workspace gets `workspace.limits_changed` with the old and new value of each limit that changed. `WorkspaceRefusal`: `invalid_limits`, `limits_unchanged` and `not_found` go back to the page with an error flash.
+
+**Logs.** `warn` `Send blocked: workspace send limit reached` (`id`, `apiKeyId`, `workspaceId`, `period`, `limit`, `remaining`, `recipients`), `Workspace limit reached` (`workspaceId`, `resource`, `limit`), `Invitation refused` with `reason: member_limit` and `Invitation not accepted: workspace member limit reached`; `info` `Workspace limits changed` with the new limits.
 
 ## Migration `0049` (part 1)
 
@@ -243,6 +290,10 @@ Files past `user.invitation.*` events under the workspace of their invitation, o
 
 Adds `workspaces.status_changed_at`, nullable. Nothing else changes.
 
+## Migration `0058` (#559)
+
+Adds the six limit columns, all empty, and the table `workspace_usage`. Nothing is limited until the instance owner sets a limit.
+
 ## Decisions (#508)
 
 - `workspace_id` directly on emails, templates, suppressions and webhooks, not only on the owning tables.
@@ -261,6 +312,7 @@ Adds `workspaces.status_changed_at`, nullable. Nothing else changes.
 - `test/integration/workspace-invitations.integration.test.ts` (#533): invitations of another workspace, no telling whether an address has an account, joining with an existing account, races, and migration `0055`.
 - `test/integration/workspace-switch.integration.test.ts` (#534): one account with a different role in two workspaces sees each one's data and pages after a switch, the same answer for a foreign and an unknown workspace, a form from the workspace that was left, creating and renaming, names taken at the same moment. The pure rules: `test/unit/workspace-name.test.ts`. The browser's part: `test/browser/html-editor.test.ts`.
 - `test/integration/workspace-suspension.integration.test.ts` (#558): every way to send refused while everything can be read, the queue holding and releasing each kind of email, the retry window, and who may suspend what.
+- `test/integration/workspace-limits.integration.test.ts` (#559): each limit at its boundary and with parallel requests, what counts and what does not, lowering a limit, and who may set one. The pure rules: `test/unit/workspace-limits.test.ts`.
 - `test/integration/dashboard-workspace-isolation.integration.test.ts` (#527): every dashboard route with an id answers for another workspace's resource exactly as for a missing one; no list, page or export shows it; a new route that is not covered fails.
 - `test/integration/audit-log-workspaces.integration.test.ts` (#528): who sees which audit events, and the workspace stored with each.
 - The integration helper's `truncateAll` leaves `workspaces` alone, so the default workspace survives between tests; truncating `users` cascades to `workspace_members`.

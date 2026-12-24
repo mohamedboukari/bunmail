@@ -19,11 +19,15 @@ function chainable<T>(result: T): T {
   return proxy as T;
 }
 
+const fakeDb = {
+  select: mock(() => chainable(selectResult)),
+  insert: mock(() => chainable(insertResult)),
+  update: mock(() => chainable(updateResult)),
+};
 void mock.module("../../src/db/index.ts", () => ({
   db: {
-    select: mock(() => chainable(selectResult)),
-    insert: mock(() => chainable(insertResult)),
-    update: mock(() => chainable(updateResult)),
+    ...fakeDb,
+    transaction: (run: (tx: typeof fakeDb) => Promise<unknown>) => run(fakeDb),
   },
 }));
 

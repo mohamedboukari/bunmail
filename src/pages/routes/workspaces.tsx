@@ -6,6 +6,11 @@ import {
   DEFAULT_WORKSPACE_ID,
   type WorkspaceSummary,
 } from "../../modules/workspaces/types/workspace.types.ts";
+import {
+  WORKSPACE_LIMIT_NAMES,
+  type WorkspaceLimitName,
+} from "../../modules/workspaces/types/workspace-limits.types.ts";
+import { maxOfLimit } from "../../modules/workspaces/services/workspace-limit-values.ts";
 import { INVITE_NAME_MAX_LENGTH } from "../../modules/users/services/invite-policy.service.ts";
 
 /** Props for the Workspaces page (#534). */
@@ -75,10 +80,62 @@ function StatusAction({ workspace }: { workspace: WorkspaceSummary }) {
   );
 }
 
+/** What each limit is called on the page. */
+const LIMIT_LABELS: Record<WorkspaceLimitName, string> = {
+  limitDailyRecipients: "Recipients per day (UTC)",
+  limitMonthlyRecipients: "Recipients per month (UTC)",
+  limitDomains: "Domains",
+  limitApiKeys: "Active API keys",
+  limitMembers: "Members and pending invitations",
+  limitAttachmentMb: "Attachments per email, in MB",
+};
+
+/** Shows and sets the limits of a workspace (#559). An empty field is no limit. */
+function LimitsForm({ workspace }: { workspace: WorkspaceSummary }) {
+  const set = WORKSPACE_LIMIT_NAMES.filter((name) => workspace.limits[name] !== null);
+  return (
+    <details>
+      <summary class={`${ACTION_BUTTON} cursor-pointer`} safe>
+        {set.length === 0 ? "Limits" : `Limits (${set.length})`}
+      </summary>
+      <form
+        method="POST"
+        action={`/dashboard/workspaces/${encodeURIComponent(workspace.id)}/limits`}
+        class="mt-2 grid gap-2 w-80"
+      >
+        {WORKSPACE_LIMIT_NAMES.map((name) => (
+          <label class="flex items-center justify-between gap-3 text-xs text-gray-600 dark:text-gray-300">
+            <span safe>{LIMIT_LABELS[name]}</span>
+            <input
+              type="number"
+              name={name}
+              min="1"
+              max={maxOfLimit(name)}
+              step="1"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="No limit"
+              value={workspace.limits[name]?.toString() ?? ""}
+              class="w-28 px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs"
+            />
+          </label>
+        ))}
+        <p class="text-xs text-gray-500 dark:text-gray-400">
+          Empty means no limit. A limit below what the workspace already has removes
+          nothing: it refuses the next one.
+        </p>
+        <button type="submit" class={`${ACTION_BUTTON} justify-self-start`}>
+          Save limits
+        </button>
+      </form>
+    </details>
+  );
+}
+
 /**
  * Workspaces page (#534, instance owner only): every workspace with its
- * number of members, a form to create one, and to rename and suspend each. What
- * is in a workspace is never shown here. Every dynamic value is escaped.
+ * number of members, a form to create one, and to rename, suspend and
+ * limit (#559) each. What is in a workspace is never shown here. Every dynamic value is escaped.
  */
 export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageProps) {
   return (
@@ -169,6 +226,7 @@ export function WorkspacesPage({ workspaces, currentId, flash }: WorkspacesPageP
                         </button>
                       </form>
                     </details>
+                    <LimitsForm workspace={workspace} />
                   </div>
                 </td>
               </tr>

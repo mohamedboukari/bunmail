@@ -4,6 +4,7 @@ import { loggableError } from "../../utils/db-error.ts";
 import { DomainsPage } from "../routes/domains.tsx";
 import { DomainDetailPage } from "../routes/domain-detail.tsx";
 import { adminGuard, memberGuard, roleAtLeast } from "../guards.tsx";
+import { WorkspaceLimitReachedError } from "../../modules/workspaces/errors.ts";
 import { dkimRotationErrorFlash, domainAddErrorFlash } from "../flash-errors.ts";
 import {
   DkimRotationError,
@@ -147,6 +148,8 @@ export function domainPages(app: GuardedDashboard) {
               logger.warn("Domain not added via dashboard: invalid name", ids);
             } else if (error instanceof InvalidDkimSelectorError) {
               logger.warn("Domain not added via dashboard: invalid DKIM selector", ids);
+            } else if (error instanceof WorkspaceLimitReachedError) {
+              logger.warn("Domain not added via dashboard: workspace limit reached", ids);
             } else {
               /** Never the raw message: a database error's embeds the query parameters (#448). */
               logger.error("Failed to add domain via dashboard", {

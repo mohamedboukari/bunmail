@@ -459,7 +459,7 @@ export function inboundPages(app: GuardedDashboard) {
               flash={undefined}
               apiKeys={activeKeys}
               defaultApiKeyId={activeKeys[0]?.id}
-              attachmentLimits={sendFormAttachmentLimits()}
+              attachmentLimits={await sendFormAttachmentLimits(auth.workspaceId)}
               prefill={{
                 /**
                  * Reply from the address that received it (#506), not the
