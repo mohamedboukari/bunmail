@@ -4,6 +4,7 @@ import {
   EmailIcon,
   SendIcon,
   KeyIcon,
+  MailboxIcon,
   PasskeyIcon,
   TemplateIcon,
   GlobeIcon,
@@ -23,6 +24,7 @@ import {
   LinkIcon,
 } from "../assets/icons.tsx";
 import { config } from "../../config.ts";
+import { hasMailboxServer } from "../../modules/mailboxes/services/mailbox-access.service.ts";
 import { PageAssets } from "../static-assets.tsx";
 import { WorkspaceSwitcher } from "../components/workspace-switcher.tsx";
 import {
@@ -49,6 +51,7 @@ interface BaseLayoutProps {
     | "templates"
     | "webhooks"
     | "inbound"
+    | "mailboxes"
     | "dmarc-reports"
     | "suppressions"
     | "members"
@@ -138,6 +141,8 @@ function SuspendedBanner() {
 function Nav({ activeNav }: { activeNav?: string }) {
   const showAdminLinks = viewerIsAdmin();
   const showInstanceLinks = viewerIsInstanceOwner();
+  /** Only in the workspace of the configured mailbox server (#574). */
+  const showMailboxes = hasMailboxServer(viewerWorkspace()?.current.id ?? "");
 
   /** Nav items with their labels, paths, and SVG icons */
   const allLinks = [
@@ -159,6 +164,14 @@ function Nav({ activeNav }: { activeNav?: string }) {
     { id: "domains", label: "Domains", href: "/dashboard/domains", icon: GlobeIcon },
     { id: "webhooks", label: "Webhooks", href: "/dashboard/webhooks", icon: WebhookIcon },
     { id: "inbound", label: "Inbound", href: "/dashboard/inbound", icon: InboundIcon },
+    {
+      id: "mailboxes",
+      label: "Mailboxes",
+      href: "/dashboard/mailboxes",
+      icon: MailboxIcon,
+      adminOnly: true,
+      hidden: !showMailboxes,
+    },
     {
       id: "dmarc-reports",
       label: "DMARC",
@@ -202,6 +215,7 @@ function Nav({ activeNav }: { activeNav?: string }) {
   ];
   const links = allLinks.filter(
     (link) =>
+      !link.hidden &&
       (showAdminLinks || !link.adminOnly) &&
       (showInstanceLinks || !link.instanceOwnerOnly),
   );

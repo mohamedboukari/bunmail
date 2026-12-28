@@ -891,6 +891,7 @@ export function registerDashboardMocks(): void {
     /** The REST API's scoped reads (#520); the dashboard does not call them yet. */
     listDomainsInWorkspace: mock(() => Promise.resolve([])),
     getDomainInWorkspace: mock(() => Promise.resolve(undefined)),
+    domainExistsInWorkspace: mock(() => Promise.resolve(false)),
     suggestedSpfRecord: mock(() => "v=spf1 a:mail.example.com -all"),
     spfAuthorizationTerm: mock(() => "a:mail.example.com"),
     /** Refuses a name as the real service does (#406), so the error flash is exercised. */

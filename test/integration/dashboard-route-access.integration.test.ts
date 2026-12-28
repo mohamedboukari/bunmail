@@ -326,6 +326,15 @@ const ROUTES: Record<string, RouteSpec> = {
   },
   "POST /dashboard/inbound/trash/empty": { access: "admin" },
 
+  /** 404 for an admin here: no mailbox server is configured (mailboxes-page integration test, #574). */
+  "GET /dashboard/mailboxes": { access: "admin" },
+  "POST /dashboard/mailboxes": { access: "admin", body: { address: "x@example.com" } },
+  "GET /dashboard/mailboxes/:id": { access: "admin" },
+  "POST /dashboard/mailboxes/:id/disable": { access: "admin" },
+  "POST /dashboard/mailboxes/:id/enable": { access: "admin" },
+  "POST /dashboard/mailboxes/:id/delete": { access: "admin", body: { confirm: "x" } },
+  "POST /dashboard/mailboxes/:id/devices/:deviceId/revoke": { access: "admin" },
+
   "GET /dashboard/dmarc-reports": { access: "member" },
   "GET /dashboard/dmarc-reports/:id": { access: "member" },
 

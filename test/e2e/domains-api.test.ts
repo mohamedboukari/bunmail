@@ -130,6 +130,7 @@ void mock.module("../../src/modules/domains/services/domain.service.ts", () => (
   spfAuthorizationTerm: mock(() => "a:mail.example.com"),
   /** The routes' scoped reads (#520): the mock key's workspace owns `dom_test123`. */
   listDomainsInWorkspace: mock(() => Promise.resolve([mockDomain])),
+  domainExistsInWorkspace: mock(() => Promise.resolve(false)),
   getDomainInWorkspace: mock((id: string) =>
     Promise.resolve(id === "dom_test123" ? mockDomain : undefined),
   ),

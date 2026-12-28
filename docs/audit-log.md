@@ -10,7 +10,7 @@ Every event is either a **workspace** event or an **instance** event, decided by
 
 | Events | Actions | Read by |
 |---|---|---|
-| Workspace | `api_key.*`, `domain.*`, `webhook.*`, `suppression.*`, `export.downloaded`, `member.*`, `user.role.changed`, `user.invitation.*` (#533), `workspace.*` (#534) | that workspace's admins, and the owner while it is their current workspace |
+| Workspace | `api_key.*`, `domain.*`, `webhook.*`, `suppression.*`, `export.downloaded`, `member.*`, `user.role.changed`, `user.invitation.*` (#533), `workspace.*` (#534), `mailbox.*` (#574) | that workspace's admins, and the owner while it is their current workspace |
 | Instance | everything else: `auth.*`, `user.*`, `audit_log.purged` | the instance owner only |
 
 - **The workspace is recorded, not guessed.** `workspaceId` is a required field of a workspace event, so an action that forgets it does not compile. It is the calling key's workspace over REST and the session's current one on the dashboard. Passed with an instance action, it is not stored.
@@ -121,6 +121,8 @@ recordAuditEvent(input, tx?)
 | `domain.tracking_links_revoked` (#424) | user or api_key | domain | `epoch` (the new tracking epoch; every click link of an older one stops redirecting) |
 | `webhook.created` / `deleted` | user or api_key | webhook (label: origin only) | `events` |
 | `suppression.created` / `deleted` | api_key or user | suppression (label: the address) | `reason` |
+| `mailbox.created` / `disabled` / `enabled` / `deleted` (#574) | user | mailbox (label: its address) | none; when the mailbox server did not say whether it was done: outcome `failure`, `reason` |
+| `mailbox.device_revoked` (#574) | user | mailbox_device (label: the address and the device's name) | same |
 | `audit_log.purged` | system (`retention purge`) | audit_log | `deleted`, `retentionDays` |
 | `export.downloaded` (#430) | user (an admin or the owner) | none | `table`, `filters` (the names of the page filters it followed, never their values), `rows`, `truncated`: what the server produced, not what the client received (the server runs a few MB ahead); `failure` when the database failed, a cell could not be written or the client went away; a refused export is `failure` with `rows: 0` and `reason` `rate_limited` (the per-user budget) or `busy` (no free export slot); a request started by another site (`Sec-Fetch-Site`) is not recorded |
 

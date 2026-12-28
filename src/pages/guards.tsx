@@ -1,6 +1,8 @@
 import type { Context } from "elysia";
 import { logger } from "../utils/logger.ts";
 import { ForbiddenPage } from "./routes/forbidden.tsx";
+import { NotFoundPage } from "./routes/not-found.tsx";
+import { hasMailboxServer } from "../modules/mailboxes/services/mailbox-access.service.ts";
 import type {
   ActiveSession,
   DashboardAuth,
@@ -167,6 +169,17 @@ export const instanceGuard: RouteGuard = ({ auth, request, path, set }) => {
   });
   set.status = 403;
   return <ForbiddenPage message="This page is for the owner of this BunMail instance." />;
+};
+
+/**
+ * The workspace of the configured mailbox server (#574). Anywhere else, and
+ * without one, its pages do not exist: a 404. Not a role check: it comes
+ * after the route's `adminGuard`, never instead of it.
+ */
+export const mailboxGuard: RouteGuard = ({ auth, set }) => {
+  if (hasMailboxServer(auth.workspaceId)) return undefined;
+  set.status = 404;
+  return <NotFoundPage />;
 };
 
 /**
