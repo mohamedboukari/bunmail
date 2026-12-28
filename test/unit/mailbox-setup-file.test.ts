@@ -1,5 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { config } from "../../src/config.ts";
 import {
+  mailAppServers,
   setupFile,
   type SetupFileInput,
 } from "../../src/modules/mailboxes/services/mail-app-servers.service.ts";
@@ -75,5 +77,48 @@ describe("setupFile", () => {
       });
       expect(await lint.exited).toBe(0);
     }
+  });
+});
+
+describe("mailAppServers", () => {
+  const { mailbox, smtpSubmission, mail } = config;
+  const use = (
+    mode: "none" | "implicit" | "starttls",
+    {
+      enabled = true,
+      imapHost = null,
+    }: { enabled?: boolean; imapHost?: string | null } = {},
+  ) => {
+    Reflect.set(config, "mailbox", { imapHost });
+    Reflect.set(config, "smtpSubmission", { enabled, port: 2525, tls: { mode } });
+    Reflect.set(config, "mail", { hostname: "mail.example.com" });
+  };
+  afterEach(() => {
+    Reflect.set(config, "mailbox", mailbox);
+    Reflect.set(config, "smtpSubmission", smtpSubmission);
+    Reflect.set(config, "mail", mail);
+  });
+
+  test("the hosts, the ports and how to connect", () => {
+    use("starttls");
+    expect(mailAppServers()).toEqual({
+      imap: { host: "mail.example.com", port: 993 },
+      smtp: { host: "mail.example.com", port: 2525, security: "STARTTLS" },
+    });
+    use("implicit", { imapHost: "imap.example.com" });
+    expect(mailAppServers()).toMatchObject({
+      imap: { host: "imap.example.com" },
+      smtp: { host: "mail.example.com", security: "TLS" },
+    });
+  });
+
+  test("none while a mail app could not send safely", () => {
+    use("none");
+    expect(mailAppServers()).toBeNull();
+    use("implicit", { enabled: false });
+    expect(mailAppServers()).toBeNull();
+    use("implicit");
+    Reflect.set(config, "mailbox", null);
+    expect(mailAppServers()).toBeNull();
   });
 });
