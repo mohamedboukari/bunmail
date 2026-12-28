@@ -80,6 +80,10 @@ The per-recipient one-click link BunMail puts in `List-Unsubscribe` (see [emails
 
 See [suppressions.md](suppressions.md#one-click-unsubscribe).
 
+### Mailbox setup (public, #574)
+
+`GET /mailbox-setup?token=`, `POST /mailbox-setup` and `POST /mailbox-setup/file`: the HTML pages behind a mailbox setup link. The token is the credential; not a JSON API. See [mailboxes.md](mailboxes.md#setup-links).
+
 ---
 
 ### Public tracking endpoints (#187)

@@ -172,7 +172,7 @@ Only the membership ends: the account and its other workspaces stay, and it stay
 
 ### Mailboxes (#574)
 
-With a bunmail-mailbox server configured, admins and owners of its workspace manage its users and their devices at **Mailboxes** (`/dashboard/mailboxes`): add, disable, enable, delete, revoke a device. In every other workspace the routes answer `404` and the menu has no entry (`mailboxGuard`, after `adminGuard`). Settings, rules and failures: [docs/mailboxes.md](mailboxes.md).
+With a bunmail-mailbox server configured, admins and owners of its workspace manage its users and their devices at **Mailboxes** (`/dashboard/mailboxes`): add, disable, enable, delete, revoke a device, and make the setup link with which the person adds one. In every other workspace the routes answer `404` and the menu has no entry (`mailboxGuard`, after `adminGuard`). Settings, rules and failures: [docs/mailboxes.md](mailboxes.md). The link leads to a public page, `/mailbox-setup`, that needs no account ([Setup links](mailboxes.md#setup-links)).
 
 ### Users (#218)
 
@@ -452,7 +452,7 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/inbound/:id       | Inbound email detail + HTML preview, remote images blocked unless `?images=1` ([Email previews](#email-previews-419)); "In reply to" links the email of ours it answers, when linked (#192) |
 | GET /dashboard/inbound/:id/reply | Send form pre-filled as a reply (#86), carrying the inbound id so the send sets `In-Reply-To` / `References` (#192) |
 | GET /dashboard/mailboxes         | Users of the bunmail-mailbox server + add form; `503` with the reason when it does not answer (admin, only in its workspace, #574) |
-| GET /dashboard/mailboxes/:id     | One mailbox: its devices, revoke, disable or enable, delete (admin, #574) |
+| GET /dashboard/mailboxes/:id     | One mailbox: its devices, setup link, revoke, disable or enable, delete (admin, #574) |
 | GET /dashboard/dmarc-reports     | DMARC aggregate reports list + domain filter (#41)                |
 | GET /dashboard/dmarc-reports/:id | DMARC report detail, per source IP (#41)                          |
 | GET /dashboard/suppressions      | Suppressions across every API key (#89)                           |
@@ -476,7 +476,7 @@ The CSP depends on the path:
 
 | Where | Policy |
 |-------|--------|
-| `/`, `/dashboard`, `/dashboard/...`, the public unsubscribe pages `/u/...` (#249), and the HTML 404 page on any path | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` |
+| `/`, `/dashboard`, `/dashboard/...`, the public unsubscribe pages `/u/...` (#249), the public mailbox setup pages `/mailbox-setup...` (#574), and the HTML 404 page on any path | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` |
 | Everything else (API, `/api/docs`, `/health`, `/favicon.svg`) | `object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` |
 
 `script-src 'self'` with no `'unsafe-inline'`: the pages load no third-party code and carry no inline script or `on*=` attribute (#255, part 2), so an injected script does not run. `style-src` keeps `'unsafe-inline'` because the email preview is a `srcdoc` iframe, which inherits the page's policy, and email HTML relies on inline styles; `img-src https: data:` is what lets a preview show remote images once the viewer asks for them; by default the preview blocks them itself ([Email previews](#email-previews-419)). A previewed email's plain `http:` images, remote fonts and remote stylesheets never load. The OpenAPI reference at `/api/docs` (Scalar, from a CDN with inline scripts) keeps the baseline policy.
@@ -630,6 +630,7 @@ src/pages/
 ├── viewer.ts                 ← Request-scoped viewer role for the sidebar (#218), and whether the viewer holds an SSO link (#224)
 ├── landing.plugin.tsx        ← Public landing page at /
 ├── unsubscribe.plugin.tsx    ← Public one-click unsubscribe pages at /u/:token (#249, see suppressions.md)
+├── mailbox-setup.plugin.tsx  ← Public setup pages of a mailbox at /mailbox-setup (#574, see mailboxes.md)
 ├── static-assets.tsx         ← Serves dashboard.css / dashboard.js, content-hash URLs, 1-year cache (#255)
 ├── assets/
 │   ├── dashboard.input.css   ← Tailwind v4 source of dashboard.css (`bun run build:css`, output gitignored)
@@ -682,6 +683,7 @@ src/pages/
 │   ├── webhook-deliveries.tsx ← Delivery history of one webhook (#30)
 │   ├── webhook-delivery-detail.tsx ← Delivery detail + replay (#30)
 │   ├── mailboxes.tsx         ← Mailboxes page and the page of one mailbox (#574)
+│   ├── mailbox-setup.tsx     ← Public setup form, passwords once, link not valid (#574)
 │   ├── suppressions.tsx      ← Suppressions across every API key (#89)
 │   ├── dmarc-reports.tsx     ← DMARC reports list + domain filter (#41)
 │   └── dmarc-report-detail.tsx ← DMARC report detail (#41)
@@ -819,6 +821,7 @@ A new flash: add its code (lower snake case, never reused for another meaning) t
 - Add a mailbox → `POST /dashboard/mailboxes` (form field: `address`, #574)
 - Disable / enable a mailbox → `POST /dashboard/mailboxes/:id/disable`, `.../enable`
 - Delete a mailbox and its mail → `POST /dashboard/mailboxes/:id/delete` (form field: `confirm`, its address)
+- Make (or replace) / revoke a mailbox's setup link → `POST /dashboard/mailboxes/:id/setup-link`, `.../setup-link/revoke`
 - Revoke a mailbox's device → `POST /dashboard/mailboxes/:id/devices/:deviceId/revoke`
 
 **Scheduled emails** (#539, any signed-in account)

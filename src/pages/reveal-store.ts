@@ -42,10 +42,16 @@ const REVEAL_MAX_ENTRIES = 1000;
  * `password_reset_link` (#277) is shown to the admin who issued it on the
  * Users page. `recovery_codes` (#220) are the TOTP recovery codes, one per
  * line, shown on the Two-factor page to the user and session that
- * enabled 2FA or regenerated them.
+ * enabled 2FA or regenerated them. A `mailbox_setup_link` (#574) is shown
+ * on the mailbox's page to the admin who made it.
  */
 export type RevealKind =
-  "api_key" | "webhook_secret" | "invite_link" | "password_reset_link" | "recovery_codes";
+  | "api_key"
+  | "webhook_secret"
+  | "invite_link"
+  | "password_reset_link"
+  | "recovery_codes"
+  | "mailbox_setup_link";
 
 /** The dashboard user and session a reveal belongs to (from `auth`, #222). */
 export interface RevealOwner {

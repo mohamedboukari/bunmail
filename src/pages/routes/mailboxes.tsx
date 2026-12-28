@@ -11,6 +11,7 @@ import type {
   MailboxFailure,
   MailboxRefusal,
   MailboxResult,
+  SetupLinkInfo,
 } from "../../modules/mailboxes/types/mailbox.types.ts";
 
 const CARD =
@@ -224,6 +225,106 @@ function DeviceRow({ mailbox, device }: { mailbox: Mailbox; device: MailboxDevic
   );
 }
 
+/** What became of the latest link, in words. */
+function SetupLinkStatus({ link }: { link: SetupLinkInfo }) {
+  switch (link.state) {
+    case "waiting":
+      return (
+        <p class="text-sm mb-3">
+          A link is waiting to be used, until <TimeDisplay value={link.expiresAt} />.
+        </p>
+      );
+    case "used":
+      return (
+        <p class="text-sm mb-3">
+          The last link was used <TimeDisplay value={link.usedAt} /> for{" "}
+          <span class="font-medium" safe>
+            {link.deviceName ?? "a device"}
+          </span>
+          .
+        </p>
+      );
+    case "expired":
+      return (
+        <p class="text-sm mb-3">
+          The last link expired <TimeDisplay value={link.expiresAt} /> without being used.
+        </p>
+      );
+    case "ended":
+      return <p class="text-sm mb-3">The last link no longer works.</p>;
+  }
+}
+
+/** Make, replace or revoke the link with which the person adds a device. */
+function SetupLinkCard({
+  mailboxId,
+  link,
+  canCreate,
+}: {
+  mailboxId: number;
+  link: SetupLinkInfo | null;
+  canCreate: boolean;
+}) {
+  const base = `/dashboard/mailboxes/${mailboxId}/setup-link`;
+  const waiting = link?.state === "waiting";
+  return (
+    <div class={`${CARD} p-4 mb-4`}>
+      <h2 class="text-sm font-semibold mb-1">Setup link</h2>
+      <p class="text-sm text-gray-500 dark:text-gray-400 mb-3">
+        The person opens it on their phone or computer, names the device and gets the
+        passwords, which are shown only there. A link adds one device and works for 48
+        hours.
+      </p>
+      {link !== null && <SetupLinkStatus link={link} />}
+      <div class="flex flex-wrap gap-3">
+        {canCreate && (
+          <form method="POST" action={base}>
+            <button
+              type="submit"
+              class={PLAIN_BUTTON}
+              data-confirm={
+                waiting
+                  ? "Make a new link? The one still waiting stops working."
+                  : undefined
+              }
+            >
+              {waiting ? "Replace setup link" : "Make setup link"}
+            </button>
+          </form>
+        )}
+        {waiting && (
+          <form method="POST" action={`${base}/revoke`}>
+            <button type="submit" class={DANGER_BUTTON}>
+              Revoke setup link
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The link itself, once, right after it was made. */
+function RevealedLink({ url }: { url: string }) {
+  return (
+    <div class="bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800 rounded-lg px-4 py-3 text-sm mb-4">
+      <p class="font-medium mb-1">
+        Copy this link now and send it to the person. It won't be shown again:
+      </p>
+      <code
+        class="block bg-amber-100 dark:bg-amber-900 px-3 py-2 rounded font-mono text-xs break-all select-all"
+        safe
+      >
+        {url}
+      </code>
+      <p class="text-xs mt-2">
+        Whoever opens it first can read and send this mailbox's mail, so send it
+        privately. Do not use it yourself to check it: it works once.
+      </p>
+    </div>
+  );
+}
+
 /** Disable, enable and delete. */
 function MailboxActions({ mailbox }: { mailbox: Mailbox }) {
   const base = `/dashboard/mailboxes/${mailbox.id}`;
@@ -234,8 +335,8 @@ function MailboxActions({ mailbox }: { mailbox: Mailbox }) {
           <h2 class="text-sm font-semibold mb-1">Disable</h2>
           <p class="text-sm text-gray-500 dark:text-gray-400 mb-3">
             No device can log in or send. The mail is kept and new mail is still stored.
-            After enabling it again, each device needs a new sending key before it can
-            send.
+            Its setup link ends. After enabling it again, each device must be set up again
+            before it can send.
           </p>
           <form method="POST" action={`${base}/disable`}>
             <button
@@ -251,8 +352,8 @@ function MailboxActions({ mailbox }: { mailbox: Mailbox }) {
         <div class={`${CARD} p-4`}>
           <h2 class="text-sm font-semibold mb-1">Enable</h2>
           <p class="text-sm text-gray-500 dark:text-gray-400 mb-3">
-            Its devices receive mail again. To send, each needs a new sending key:{" "}
-            <code>mailboxd sending-key renew</code> on the mailbox server.
+            Its devices receive mail again but cannot send. To send, revoke each one and
+            set it up again with a new setup link.
           </p>
           <form method="POST" action={`${base}/enable`}>
             <button type="submit" class={PLAIN_BUTTON}>
@@ -290,7 +391,11 @@ function MailboxActions({ mailbox }: { mailbox: Mailbox }) {
 }
 
 /** One mailbox with its devices. Live devices first. */
-function MailboxView({ mailbox, devices }: MailboxDetails) {
+function MailboxView({
+  mailbox,
+  devices,
+  setupLink,
+}: MailboxDetails & { setupLink: SetupLinkInfo | null }) {
   const sorted = [
     ...devices.filter(({ revokedAt }) => revokedAt === null),
     ...devices.filter(({ revokedAt }) => revokedAt !== null),
@@ -306,8 +411,8 @@ function MailboxView({ mailbox, devices }: MailboxDetails) {
       <h2 class="text-sm font-semibold mb-2">Devices</h2>
       {sorted.length === 0 ? (
         <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">
-          No device yet, so nobody can open this mailbox. Add one on the mailbox server
-          with <code>mailboxd app-password add</code>.
+          No device yet, so nobody can open this mailbox. Make a setup link below and send
+          it to the person.
         </p>
       ) : (
         <div class={`${CARD} overflow-hidden mb-6`}>
@@ -329,6 +434,7 @@ function MailboxView({ mailbox, devices }: MailboxDetails) {
           </table>
         </div>
       )}
+      <SetupLinkCard mailboxId={mailbox.id} link={setupLink} canCreate={mailbox.active} />
       <MailboxActions mailbox={mailbox} />
     </>
   );
@@ -336,12 +442,23 @@ function MailboxView({ mailbox, devices }: MailboxDetails) {
 
 /** Props of one mailbox's page. */
 interface MailboxDetailPageProps {
+  mailboxId: number;
   details: MailboxResult<MailboxDetails>;
+  /** The latest setup link, `null` when there was none. */
+  setupLink: SetupLinkInfo | null;
+  /** The link just made, shown once to its maker. */
+  revealedLink?: string;
   flash?: FlashBanner;
 }
 
 /** One mailbox (#574). */
-export function MailboxDetailPage({ details, flash }: MailboxDetailPageProps) {
+export function MailboxDetailPage({
+  mailboxId,
+  details,
+  setupLink,
+  revealedLink,
+  flash,
+}: MailboxDetailPageProps) {
   return (
     <BaseLayout title="Mailbox" activeNav="mailboxes">
       <a
@@ -351,10 +468,19 @@ export function MailboxDetailPage({ details, flash }: MailboxDetailPageProps) {
         All mailboxes
       </a>
       {flash != null && <FlashMessage message={flash.message} type={flash.type} />}
+      {!!revealedLink && <RevealedLink url={revealedLink} />}
       {details.ok ? (
-        <MailboxView mailbox={details.data.mailbox} devices={details.data.devices} />
+        <MailboxView {...details.data} setupLink={setupLink} />
       ) : (
-        <ServerProblem reason={details.reason} />
+        <>
+          <ServerProblem reason={details.reason} />
+          {/* A link can be revoked while the mailbox server is down. */}
+          {setupLink?.state === "waiting" && (
+            <div class="mt-4">
+              <SetupLinkCard mailboxId={mailboxId} link={setupLink} canCreate={false} />
+            </div>
+          )}
+        </>
       )}
     </BaseLayout>
   );

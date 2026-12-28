@@ -7,6 +7,7 @@ import type {
   MailboxAuditAction,
   WorkspaceAuditContext,
 } from "../../audit/types/audit.types.ts";
+import { buildDashboardUrl } from "../../users/services/owner-setup-policy.service.ts";
 import { domainExistsInWorkspace } from "../../domains/services/domain.service.ts";
 import type {
   Mailbox,
@@ -16,12 +17,19 @@ import type {
   MailboxRefusal,
   MailboxResult,
 } from "../types/mailbox.types.ts";
+import { mailAppServers } from "./mail-app-servers.service.ts";
+import {
+  endSetupLink,
+  insertSetupLink,
+  latestSetupLink,
+} from "./mailbox-setup-link.service.ts";
 import { hasMailboxServer } from "./mailbox-access.service.ts";
 import * as client from "./mailbox-client.service.ts";
 
 /**
  * What the Mailboxes page does (#574): list the mailboxes, add, disable,
- * enable and delete one, and revoke a device. The mailbox server keeps the
+ * enable and delete one, revoke a device, and make or revoke the setup link
+ * with which a person adds a device (`mailbox-setup.service.ts`). The mailbox server keeps the
  * data and most of the rules; BunMail adds that an address must be on a
  * domain of the workspace, the audit log and the log lines.
  *
@@ -35,6 +43,20 @@ import * as client from "./mailbox-client.service.ts";
 export type AddMailboxResult =
   | { ok: true; data: Mailbox }
   | { ok: false; reason: MailboxRefusal | MailboxFailure | "domain_not_in_workspace" };
+
+/** A setup link, or why none was made. */
+export type SetupLinkResult =
+  | { ok: true; url: string }
+  | {
+      ok: false;
+      reason:
+        | MailboxRefusal
+        | MailboxFailure
+        /** `APP_BASE_URL` is not set, so the link would lead nowhere. */
+        | "no_base_url"
+        /** SMTP submission is off or without TLS, so a mail app could not send. */
+        | "sending_not_ready";
+    };
 
 /** The mailbox server of `workspaceId`. The routes check this first (`mailboxGuard`). */
 function serverOf(workspaceId: string): MailboxSettings {
@@ -50,7 +72,7 @@ function mayHaveHappened(reason: string): reason is "no_answer" | "unexpected_an
 }
 
 /** Logs the outcome of a change and records it, see the module comment. */
-async function recordChange(
+export async function recordChange(
   audit: WorkspaceAuditContext,
   action: MailboxAuditAction,
   target: AuditTarget,
@@ -87,7 +109,7 @@ export function listMailboxes(workspaceId: string): Promise<MailboxResult<Mailbo
 }
 
 /** One mailbox by id. The server has no request for one, so it is found in the list. */
-async function findMailbox(
+export async function findMailbox(
   server: MailboxSettings,
   mailboxId: number,
 ): Promise<MailboxResult<Mailbox>> {
@@ -159,6 +181,8 @@ async function changeMailbox(
   mailboxId: number,
   action: MailboxAuditAction,
   change: (server: MailboxSettings) => Promise<MailboxResult<MailboxChange>>,
+  /** Set when the change also ends the mailbox's setup link. */
+  endsLink?: "mailbox_disabled" | "mailbox_deleted",
 ): Promise<MailboxResult<MailboxChange>> {
   const server = serverOf(audit.workspaceId);
   const mailbox = await findMailbox(server, mailboxId);
@@ -172,7 +196,33 @@ async function changeMailbox(
     { mailboxId, address: redactEmail(mailbox.data.address) },
     result,
   );
+  if (endsLink && (result.ok || mayHaveHappened(result.reason))) {
+    await withdrawLink(audit, mailboxId, mailbox.data.address, endsLink);
+  }
   return result;
+}
+
+/** Ends the waiting setup link of a mailbox and records it. Returns whether there was one. */
+async function withdrawLink(
+  audit: WorkspaceAuditContext,
+  mailboxId: number,
+  address: string | null,
+  reason: "by_admin" | "mailbox_disabled" | "mailbox_deleted",
+): Promise<boolean> {
+  const ended = await endSetupLink(audit.workspaceId, mailboxId);
+  if (!ended) return false;
+  logger.info("Mailbox setup link revoked", {
+    mailboxId,
+    workspaceId: audit.workspaceId,
+    reason,
+  });
+  await recordAuditEvent({
+    ...audit,
+    action: "mailbox.setup_link_revoked",
+    target: { type: "mailbox", id: String(mailboxId), label: address },
+    metadata: { reason },
+  });
+  return true;
 }
 
 /**
@@ -193,8 +243,12 @@ export function disableMailbox(
   audit: WorkspaceAuditContext,
   mailboxId: number,
 ): Promise<MailboxResult<MailboxChange>> {
-  return changeMailbox(audit, mailboxId, "mailbox.disabled", (server) =>
-    client.setMailboxActive(server, mailboxId, false),
+  return changeMailbox(
+    audit,
+    mailboxId,
+    "mailbox.disabled",
+    (server) => client.setMailboxActive(server, mailboxId, false),
+    "mailbox_disabled",
   );
 }
 
@@ -217,8 +271,12 @@ export function deleteMailbox(
   mailboxId: number,
   confirm: string,
 ): Promise<MailboxResult<MailboxChange>> {
-  return changeMailbox(audit, mailboxId, "mailbox.deleted", (server) =>
-    client.deleteMailbox(server, mailboxId, confirm.trim()),
+  return changeMailbox(
+    audit,
+    mailboxId,
+    "mailbox.deleted",
+    (server) => client.deleteMailbox(server, mailboxId, confirm.trim()),
+    "mailbox_deleted",
   );
 }
 
@@ -251,4 +309,67 @@ export async function revokeDevice(
     result,
   );
   return result;
+}
+
+/**
+ * Makes the link with which the person of a mailbox adds one device. It
+ * replaces the one still waiting. The caller shows it to the admin once:
+ * whoever has it can open the mailbox.
+ */
+export async function createSetupLink(
+  audit: WorkspaceAuditContext,
+  mailboxId: number,
+): Promise<SetupLinkResult> {
+  const server = serverOf(audit.workspaceId);
+  const refuse = (
+    reason: Extract<SetupLinkResult, { ok: false }>["reason"],
+  ): SetupLinkResult => {
+    logger.warn("Mailbox setup link not created", { mailboxId, reason });
+    return { ok: false, reason };
+  };
+  if (mailAppServers() === null) return refuse("sending_not_ready");
+  const mailbox = await findMailbox(server, mailboxId);
+  if (!mailbox.ok) return refuse(mailbox.reason);
+  const { address, active } = mailbox.data;
+  if (!active) return refuse("mailbox_disabled");
+  if (buildDashboardUrl(config.appBaseUrl, config.server.port, "").usedFallback) {
+    return refuse("no_base_url");
+  }
+  const { token, expiresAt, replaced } = await insertSetupLink({
+    workspaceId: audit.workspaceId,
+    mailboxId,
+    address,
+    createdBy: audit.actor.type === "user" ? audit.actor.id : null,
+  });
+  logger.info("Mailbox setup link created", {
+    mailboxId,
+    address: redactEmail(address),
+    workspaceId: audit.workspaceId,
+    expiresAt: expiresAt.toISOString(),
+    replaced,
+  });
+  await recordAuditEvent({
+    ...audit,
+    action: "mailbox.setup_link_created",
+    target: { type: "mailbox", id: String(mailboxId), label: address },
+    metadata: { expiresAt: expiresAt.toISOString(), replaced },
+  });
+  const path = `/mailbox-setup?token=${encodeURIComponent(token)}`;
+  return {
+    ok: true,
+    url: buildDashboardUrl(config.appBaseUrl, config.server.port, path).url,
+  };
+}
+
+/**
+ * Revokes the waiting setup link of a mailbox. Works while the mailbox
+ * server is down, and returns whether there was one.
+ */
+export async function revokeSetupLink(
+  audit: WorkspaceAuditContext,
+  mailboxId: number,
+): Promise<boolean> {
+  serverOf(audit.workspaceId);
+  const link = await latestSetupLink(audit.workspaceId, mailboxId);
+  return withdrawLink(audit, mailboxId, link?.address ?? null, "by_admin");
 }

@@ -333,6 +333,8 @@ const ROUTES: Record<string, RouteSpec> = {
   "POST /dashboard/mailboxes/:id/disable": { access: "admin" },
   "POST /dashboard/mailboxes/:id/enable": { access: "admin" },
   "POST /dashboard/mailboxes/:id/delete": { access: "admin", body: { confirm: "x" } },
+  "POST /dashboard/mailboxes/:id/setup-link": { access: "admin" },
+  "POST /dashboard/mailboxes/:id/setup-link/revoke": { access: "admin" },
   "POST /dashboard/mailboxes/:id/devices/:deviceId/revoke": { access: "admin" },
 
   "GET /dashboard/dmarc-reports": { access: "member" },
