@@ -95,13 +95,13 @@ The role is the one the account holds in the workspace the session works in (#53
 | Helper | Lets through | Used for |
 |---|---|---|
 | `memberGuard` | any signed-in account | home, profile (your own name, #546), change password (form and `POST`, #279), active sessions (the page and both sign-out actions, own sessions only, #281), two-factor authentication (the page and its four actions, own account only, #220), send (form and `POST`), a waiting scheduled email's time, send now and cancel (#539, checked in the route: a member's own API keys only), emails and inbound lists and detail pages, restore from trash (single message), inbound reply form, tombstones, templates (view and create; edit and delete of the member's own templates, checked in the service, #219), API keys (#219: the page, create, allowed senders and revoke, scoped in the service to the member's own keys; a member's keys are always restricted), and the view pages (`GET`) of domains, webhooks and their deliveries, DMARC reports and suppressions |
-| `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound, and the Members page and its actions (#533; the owner-only rules are checked in the service). Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
+| `adminGuard` | admins and the owner | the API key admin toggle (`POST /dashboard/api-keys/:id/admin`; admins and the owner also see and manage every key and create admin keys, #219), every domain, webhook and suppression change (create, verify, delete, edit, DKIM key rotation #250, replay a delivery), edit and delete of any template (#219), trash (single and bulk), bulk restore, permanent delete (single and bulk) and empty trash, outbound and inbound, the Mailboxes pages and their actions (#574, then `mailboxGuard`: `404` outside the mailbox server's workspace), and the Members page and its actions (#533; the owner-only rules are checked in the service). Trash is admin-only because the purge worker hard-deletes it after `TRASH_RETENTION_DAYS` |
 | `instanceGuard` | the owner of the BunMail instance, whatever its role in the current workspace (#533) | the Users page and its actions (#218, including Reset password #277 and naming a workspace's owner), the Workspaces page (#534) and the users CSV export: they act on the whole instance |
 | `ownerGuard` | owners | no route: changing roles and making owners (#533) are owner-only inside the member service, which checks the live role in its transaction |
 
 They are thin wrappers of `requireRole(min)`, which ranks owner > admin > member. `requireAssurance(level)` is the same kind of check on the session: `requireAssurance("mfa")` refuses a `password` session. No route uses it: two-factor authentication (#220) is enforced by the login (a `pending` session until the code) and by the `REQUIRE_2FA` policy in the guard, so accounts without a second factor keep working unchanged.
 
-A denial answers `403` with a small "Forbidden" page in the dashboard layout (it names the required and the current role, nothing else) and logs `warn` `Dashboard access denied: role too low` with `userId`, `role`, `required`, `method` and `path` (`Dashboard access denied: instance owner only` for `instanceGuard`; `Dashboard access denied: session assurance too low` with `userId`, `sessionId`, `assurance`, `required`, `method`, `path` for `requireAssurance`). The sidebar shows **Members** to admins and owners and **Users** to the instance owner only (#533). That is display only: the guards decide. Invitations has no sidebar entry; it is linked from Members and from the dashboard home (**Invite teammates**).
+A denial answers `403` with a small "Forbidden" page in the dashboard layout (it names the required and the current role, nothing else) and logs `warn` `Dashboard access denied: role too low` with `userId`, `role`, `required`, `method` and `path` (`Dashboard access denied: instance owner only` for `instanceGuard`; `Dashboard access denied: session assurance too low` with `userId`, `sessionId`, `assurance`, `required`, `method`, `path` for `requireAssurance`). The sidebar shows **Members** (and **Mailboxes**, in the workspace of a mailbox server, #574) to admins and owners and **Users** to the instance owner only (#533). That is display only: the guards decide. Invitations has no sidebar entry; it is linked from Members and from the dashboard home (**Invite teammates**).
 
 Deny by default: `test/integration/dashboard-route-access.integration.test.ts` reads every route from the plugin and fails when one is missing from its table, when a protected route does not carry exactly the role guard its table entry names, or when a request gets the wrong answer (no cookie: `302` to the login page; a role too low: `403`; a role high enough: neither). A new dashboard route needs a role guard and a table entry.
 
@@ -169,6 +169,10 @@ Admins and owners see who belongs to the current workspace at **Members** (`/das
 | Leave workspace | `POST /dashboard/members/leave` | anyone but the last active owner; also in the sidebar's workspace menu, for members too (#534) | browser confirm |
 
 Only the membership ends: the account and its other workspaces stay, and it stays signed in. The API keys it created in this workspace stop working ("Disabled: creator left the workspace"). Records it created show **Former member**.
+
+### Mailboxes (#574)
+
+With a bunmail-mailbox server configured, admins and owners of its workspace manage its users and their devices at **Mailboxes** (`/dashboard/mailboxes`): add, disable, enable, delete, revoke a device. In every other workspace the routes answer `404` and the menu has no entry (`mailboxGuard`, after `adminGuard`). Settings, rules and failures: [docs/mailboxes.md](mailboxes.md).
 
 ### Users (#218)
 
@@ -447,6 +451,8 @@ a Redis outage it falls back to per-replica memory).
 | GET /dashboard/inbound/trash     | Trashed inbound: bulk Restore / Delete-forever / Empty trash     |
 | GET /dashboard/inbound/:id       | Inbound email detail + HTML preview, remote images blocked unless `?images=1` ([Email previews](#email-previews-419)); "In reply to" links the email of ours it answers, when linked (#192) |
 | GET /dashboard/inbound/:id/reply | Send form pre-filled as a reply (#86), carrying the inbound id so the send sets `In-Reply-To` / `References` (#192) |
+| GET /dashboard/mailboxes         | Users of the bunmail-mailbox server + add form; `503` with the reason when it does not answer (admin, only in its workspace, #574) |
+| GET /dashboard/mailboxes/:id     | One mailbox: its devices, revoke, disable or enable, delete (admin, #574) |
 | GET /dashboard/dmarc-reports     | DMARC aggregate reports list + domain filter (#41)                |
 | GET /dashboard/dmarc-reports/:id | DMARC report detail, per source IP (#41)                          |
 | GET /dashboard/suppressions      | Suppressions across every API key (#89)                           |
@@ -592,6 +598,7 @@ src/pages/
 │   ├── webhooks.plugin.tsx   ← Webhooks, deliveries, replay
 │   ├── inbound.plugin.tsx    ← Inbound list, trash, detail, reply
 │   ├── dmarc.plugin.tsx      ← DMARC reports
+│   ├── mailboxes.plugin.tsx  ← Users and devices of the bunmail-mailbox server (#574)
 │   ├── suppressions.plugin.tsx ← Suppressions
 │   └── exports.plugin.tsx    ← CSV export route of every table (admin, #430)
 ├── lib/                      ← Helpers shared by the area plugins (#291)
@@ -674,6 +681,7 @@ src/pages/
 │   ├── email-tombstones.tsx  ← Post-purge audit snapshots + Message-ID search (#34)
 │   ├── webhook-deliveries.tsx ← Delivery history of one webhook (#30)
 │   ├── webhook-delivery-detail.tsx ← Delivery detail + replay (#30)
+│   ├── mailboxes.tsx         ← Mailboxes page and the page of one mailbox (#574)
 │   ├── suppressions.tsx      ← Suppressions across every API key (#89)
 │   ├── dmarc-reports.tsx     ← DMARC reports list + domain filter (#41)
 │   └── dmarc-report-detail.tsx ← DMARC report detail (#41)
@@ -808,6 +816,10 @@ A new flash: add its code (lower snake case, never reused for another meaning) t
 - Delete webhook → `POST /dashboard/webhooks/:id/delete`
 - Replay a webhook delivery → `POST /dashboard/webhooks/deliveries/:deliveryId/replay`
 - Remove a suppression → `POST /dashboard/suppressions/:id/delete`
+- Add a mailbox → `POST /dashboard/mailboxes` (form field: `address`, #574)
+- Disable / enable a mailbox → `POST /dashboard/mailboxes/:id/disable`, `.../enable`
+- Delete a mailbox and its mail → `POST /dashboard/mailboxes/:id/delete` (form field: `confirm`, its address)
+- Revoke a mailbox's device → `POST /dashboard/mailboxes/:id/devices/:deviceId/revoke`
 
 **Scheduled emails** (#539, any signed-in account)
 - Change time → `POST /dashboard/emails/:id/schedule` (form field `scheduledAt`, an instant written by `dashboard.js`)

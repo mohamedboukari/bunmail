@@ -11,6 +11,7 @@ import {
   readAppVersion,
   runOwnerBootstrap,
   warnIgnoredSettings,
+  warnMissingMailboxWorkspace,
   warnNonCanonicalDomainNames,
 } from "./boot.ts";
 import { useSharedBackend } from "./utils/shared-store.ts";
@@ -61,6 +62,9 @@ if (config.redis.url) {
 await runOwnerBootstrap();
 
 warnIgnoredSettings();
+
+/** A mailbox server set for a workspace that does not exist (#574): reported, never fatal. */
+await warnMissingMailboxWorkspace();
 
 const app = startApp(appVersion);
 

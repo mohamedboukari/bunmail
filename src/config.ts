@@ -42,6 +42,7 @@ import { buildTlsRptConfig } from "./config/tls-rpt.ts";
 import { buildDaneConfig } from "./config/dane.ts";
 import { buildMtaStsConfig } from "./config/mta-sts.ts";
 import { buildTrackingConfig } from "./config/tracking.ts";
+import { readMailboxSettings } from "./config/mailbox.ts";
 import { readSsoSettings } from "./config/sso.ts";
 
 export { optionalBoundedInt, optionalStrictBoolean } from "./config/env.ts";
@@ -176,6 +177,8 @@ export {
   readEmailEventsRetentionDays,
   readTrackingEnabled,
 } from "./config/tracking.ts";
+
+export { type MailboxSettings, readMailboxSettings } from "./config/mailbox.ts";
 
 /** The submission server's TLS settings and port, read once at boot (#349). */
 const submissionTls = readSubmissionTls();
@@ -339,4 +342,10 @@ export const config = {
 
   /** Open and click tracking (#187); see {@link buildTrackingConfig}. */
   tracking: buildTrackingConfig(),
+
+  /**
+   * The bunmail-mailbox server whose users the Mailboxes page manages
+   * (#574), `null` when there is none. See `readMailboxSettings`.
+   */
+  mailbox: readMailboxSettings(),
 } as const;

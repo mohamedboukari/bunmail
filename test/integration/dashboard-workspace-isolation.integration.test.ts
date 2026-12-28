@@ -13,9 +13,11 @@
  * - bulk actions and an emptied trash leave B alone;
  * - B's own admin sees all of it, so the ids and pages above are right.
  */
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { Elysia } from "elysia";
 import { eq } from "drizzle-orm";
+import { FakeMailboxServer, MAILBOX_SECRET } from "../fixtures/mailbox-server.ts";
+import { config } from "../../src/config.ts";
 import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
 import { exportBudgetMap, resetExportSlots } from "../../src/pages/lib/export-limiter.ts";
 import { readSessionCookie } from "../../src/pages/session.ts";
@@ -44,6 +46,9 @@ import {
 
 const app = new Elysia().use(pagesPlugin);
 const WS_B = "ws_test_b";
+/** The mailbox server belongs to workspace B (#574). */
+const mailboxServer = new FakeMailboxServer();
+const originalMailbox = config.mailbox;
 
 /** In a visible field of every row of workspace B. */
 const MARKER = "victim-b";
@@ -79,7 +84,8 @@ type Kind =
   | "dmarc-reports"
   | "suppressions"
   | "members"
-  | "invitations";
+  | "invitations"
+  | "mailboxes";
 
 /** Workspace B's rows, by the path segment that names them. */
 const live: Record<Kind, string> = {
@@ -94,6 +100,7 @@ const live: Record<Kind, string> = {
   suppressions: "",
   members: "",
   invitations: "utk_victim",
+  mailboxes: "",
 };
 /** The trashed copies: restore, permanent delete and the detail pages reach them. */
 const trashed: Partial<Record<Kind, string>> = { inbound: "inb_victim_trash" };
@@ -118,7 +125,11 @@ const BODIES: Record<string, Record<string, string>> = {
   "/dashboard/templates/:id/edit": { name: "taken over" },
   "/dashboard/members/:id/role": { role: "admin" },
   "/dashboard/members/:id/owner": { password: "not checked for an unknown id" },
+  "/dashboard/mailboxes/:id/delete": { confirm: `${MARKER}@example.net` },
 };
+
+/** A device of workspace B's mailbox. */
+let deviceId = "";
 
 const tokens = { ownerA: "", adminB: "" };
 type Caller = keyof typeof tokens;
@@ -163,9 +174,17 @@ async function call(
   return response;
 }
 
+/** A route with its ids filled in. */
+function concretePath(path: string, id: string): string {
+  return path
+    .replace(":position", "0")
+    .replace(":deviceId", deviceId)
+    .replace(/:[A-Za-z]+/, id);
+}
+
 /** What a caller can observe, with the id it asked for blanked out. */
 async function observed(path: string, method: string, id: string) {
-  const concrete = path.replace(":position", "0").replace(/:[A-Za-z]+/, id);
+  const concrete = concretePath(path, id);
   const response = await call("ownerA", method, concrete, BODIES[path]);
   const blank = (text: string): string => text.replaceAll(id, "<id>");
   return {
@@ -204,6 +223,7 @@ async function snapshot(): Promise<unknown> {
     members,
     invitations,
     deliveries: await db.select().from(webhookDeliveries),
+    mailboxes: structuredClone(mailboxServer.users),
   };
 }
 
@@ -298,6 +318,14 @@ beforeAll(async () => {
     policyP: "none",
     rawXml: "<feedback/>",
   });
+  Reflect.set(config, "mailbox", {
+    url: mailboxServer.url,
+    secret: MAILBOX_SECRET,
+    workspaceId: WS_B,
+  });
+  const mailbox = mailboxServer.addUser(`${MARKER}@example.net`, [{ name: MARKER }]);
+  live.mailboxes = String(mailbox.id);
+  deviceId = String(mailbox.devices[0]?.id);
   await db.insert(emailTombstones).values({
     id: "msg_victim_tombstone",
     workspaceId: WS_B,
@@ -307,6 +335,11 @@ beforeAll(async () => {
     subject: MARKER,
     status: "sent",
   });
+});
+
+afterAll(async () => {
+  Reflect.set(config, "mailbox", originalMailbox);
+  await mailboxServer.stop();
 });
 
 const routes = pagesPlugin.routes
@@ -354,7 +387,9 @@ describe("another workspace's resources (#527)", () => {
       clearExportLimits();
       const response = await call("ownerA", "GET", path);
       const body = await response.text();
-      expect({ path, status: response.status }).toEqual({ path, status: 200 });
+      /** The one page a workspace without the mailbox server does not have (#574). */
+      const status = path === "/dashboard/mailboxes" ? 404 : 200;
+      expect({ path, status: response.status }).toEqual({ path, status });
       expect({ path, shown: body.includes(MARKER) }).toEqual({ path, shown: false });
       for (const id of Object.values(live)) expect(body).not.toContain(id);
     }
@@ -408,6 +443,10 @@ describe("another workspace's resources (#527)", () => {
     });
   });
 
+  test("the mailbox server was never asked", () => {
+    expect(mailboxServer.seen).toEqual([]);
+  });
+
   test("every row of workspace B is unchanged", async () => {
     expect(await snapshot()).toEqual(before);
   });
@@ -419,11 +458,7 @@ describe("workspace B's own admin (#527)", () => {
       /** The seeded email has no attachment. */
       if (path === "/dashboard/emails/:id/attachments/:position") continue;
       const id = live[kindOf(path)!];
-      const response = await call(
-        "adminB",
-        method,
-        path.replace(":position", "0").replace(/:[A-Za-z]+/, id),
-      );
+      const response = await call("adminB", method, concretePath(path, id));
       expect({ path, status: response.status }).toEqual({ path, status: 200 });
     }
   });

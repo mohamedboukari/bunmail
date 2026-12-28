@@ -21,6 +21,7 @@ import { buildSetupUrl } from "./modules/users/services/owner-setup-policy.servi
 import { redactEmail } from "./utils/redact.ts";
 import { appBaseOrigin } from "./pages/lib/same-origin.ts";
 import { findNonCanonicalDomainNames } from "./modules/domains/services/domain.service.ts";
+import { missingMailboxWorkspace } from "./modules/mailboxes/services/mailbox-access.service.ts";
 
 /**
  * The running version, from package.json. On the startup line and in the
@@ -106,6 +107,25 @@ export async function warnNonCanonicalDomainNames(): Promise<void> {
     }
   } catch (error: unknown) {
     logger.error("Stored domain name check failed; the boot goes on", {
+      error: loggableError(error),
+    });
+  }
+}
+
+/**
+ * `MAILBOX_WORKSPACE_ID` naming a workspace that does not exist (#574): the
+ * Mailboxes page then shows nowhere, so say why. Never fatal.
+ */
+export async function warnMissingMailboxWorkspace(): Promise<void> {
+  try {
+    const workspaceId = await missingMailboxWorkspace();
+    if (workspaceId === null) return;
+    logger.warn("MAILBOX_WORKSPACE_ID names no workspace: the Mailboxes page is hidden", {
+      workspaceId,
+      hint: "set it to the id of the workspace the mailbox server belongs to",
+    });
+  } catch (error: unknown) {
+    logger.error("Mailbox workspace check failed; the boot goes on", {
       error: loggableError(error),
     });
   }

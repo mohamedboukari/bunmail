@@ -51,7 +51,10 @@ export type AuditTargetType =
   | "webhook"
   | "suppression"
   | "audit_log"
-  | "workspace";
+  | "workspace"
+  /** A user of the mailbox server (#574): the server's id, its address as label. */
+  | "mailbox"
+  | "mailbox_device";
 
 /**
  * The target of an event. As for the actor, a `label` left `undefined`
@@ -174,6 +177,11 @@ type AuditSignInMethod = "password" | "totp" | "recovery_code" | "passkey" | "oa
 /** The role an account or invitation carries. */
 type AuditRole = "owner" | "admin" | "member";
 
+/** What a change on the mailbox server stores (#574). */
+interface MailboxAuditMetadata {
+  reason?: "no_answer" | "unexpected_answer";
+}
+
 /**
  * The metadata each action stores (`null`: none). Keys are deliberately
  * plain: no field may hold a secret, and none is named like one.
@@ -285,6 +293,16 @@ export interface AuditMetadataByAction {
   "webhook.deleted": null;
   "suppression.created": { reason: string };
   "suppression.deleted": null;
+  /**
+   * Changes on the mailbox server (#574), a separate service. `failure`
+   * with `no_answer` or `unexpected_answer`: it did not say whether the
+   * change was made, so it may have been.
+   */
+  "mailbox.created": MailboxAuditMetadata;
+  "mailbox.disabled": MailboxAuditMetadata;
+  "mailbox.enabled": MailboxAuditMetadata;
+  "mailbox.deleted": MailboxAuditMetadata;
+  "mailbox.device_revoked": MailboxAuditMetadata;
   "audit_log.purged": { deleted: number; retentionDays: number };
   /**
    * A dashboard table downloaded as CSV (#430): which table (an
@@ -308,6 +326,9 @@ export interface AuditMetadataByAction {
 
 /** Every recorded action. */
 export type AuditAction = keyof AuditMetadataByAction;
+
+/** The changes on the mailbox server (#574). */
+export type MailboxAuditAction = Extract<AuditAction, `mailbox.${string}`>;
 
 /**
  * Human labels for the dashboard (#221). A `Record` over every action, so
@@ -379,6 +400,11 @@ export const AUDIT_ACTION_LABELS: { readonly [A in AuditAction]: string } = {
   "webhook.deleted": "Webhook deleted",
   "suppression.created": "Suppression added",
   "suppression.deleted": "Suppression removed",
+  "mailbox.created": "Mailbox added",
+  "mailbox.disabled": "Mailbox disabled",
+  "mailbox.enabled": "Mailbox enabled",
+  "mailbox.deleted": "Mailbox deleted with all its mail",
+  "mailbox.device_revoked": "Mailbox device revoked",
   "audit_log.purged": "Old audit entries purged",
   "export.downloaded": "Table exported as CSV",
 };
@@ -394,7 +420,7 @@ export const AUDIT_ACTIONS: readonly AuditAction[] =
 
 /**
  * The actions that happen inside one workspace (#528): changes to its keys,
- * domains, webhooks, suppressions and members (#533), and CSV downloads. Every other
+ * domains, webhooks, suppressions, members (#533) and mailboxes (#574), and CSV downloads. Every other
  * action is about an account or the instance (sign-ins, two-factor, SSO,
  * users, retention) and belongs to no workspace.
  */
@@ -406,13 +432,14 @@ export type WorkspaceAuditAction = Extract<
   | `suppression.${string}`
   | `member.${string}`
   | `workspace.${string}`
+  | `mailbox.${string}`
   | `user.invitation.${string}`
   | "user.role.changed"
   | "export.downloaded"
 >;
 
 const WORKSPACE_ACTION_RE =
-  /^(?:api_key|domain|webhook|suppression|member|workspace|user\.invitation)\.|^(?:user\.role\.changed|export\.downloaded)$/;
+  /^(?:api_key|domain|webhook|suppression|member|workspace|mailbox|user\.invitation)\.|^(?:user\.role\.changed|export\.downloaded)$/;
 
 /** Whether `action` belongs to a workspace; the runtime side of {@link WorkspaceAuditAction}. */
 export function isWorkspaceAuditAction(

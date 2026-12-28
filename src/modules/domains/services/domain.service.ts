@@ -268,6 +268,19 @@ export async function domainExistsByName(name: string): Promise<boolean> {
   return !!domain;
 }
 
+/** Whether a domain name is registered in `workspaceId` (#574). */
+export async function domainExistsInWorkspace(
+  name: string,
+  workspaceId: string,
+): Promise<boolean> {
+  const [domain] = await db
+    .select({ id: domains.id })
+    .from(domains)
+    .where(and(domainNameIs(name), eq(domains.workspaceId, workspaceId)))
+    .limit(1);
+  return !!domain;
+}
+
 /**
  * Updates the inbound-notification address for a domain (#106).
  *

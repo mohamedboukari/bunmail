@@ -3,6 +3,7 @@ import { MAX_ATTACHMENTS_MAX_TOTAL_MB } from "../../config/smtp.ts";
 import { INVITE_NAME_MAX_LENGTH } from "../../modules/users/services/invite-policy.service.ts";
 import { PASSKEY_NAME_MAX_LENGTH } from "../../modules/users/services/passkey-policy.service.ts";
 import { queuedWithWarningsText, scheduledWithWarningsText } from "../send-warnings.ts";
+import { MAILBOX_FLASH_MESSAGES } from "./mailbox-flash-codes.ts";
 import { PASSKEYS_OFF } from "./passkeys.ts";
 
 /**
@@ -495,6 +496,9 @@ export const FLASH_MESSAGES = {
   sso_link_not_found: failure("That link was not found: nothing was changed."),
   sso_unlinked: success("Account unlinked."),
   sso_unlink_failed: failure("Failed to unlink: nothing was changed."),
+
+  /* ─── Mailboxes (#574) ─── */
+  ...MAILBOX_FLASH_MESSAGES,
 } satisfies Record<string, FixedFlash>;
 
 /** Banners whose text takes one non-negative integer (`?flashN=`). */

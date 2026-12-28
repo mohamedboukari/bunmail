@@ -12,6 +12,7 @@ import { ssoLoginPages } from "./plugins/sso-login.plugin.tsx";
 import { emailPages } from "./plugins/emails.plugin.tsx";
 import { apiKeyPages } from "./plugins/api-keys.plugin.tsx";
 import { invitationPages } from "./plugins/invitations.plugin.tsx";
+import { mailboxPages } from "./plugins/mailboxes.plugin.tsx";
 import { memberPages } from "./plugins/members.plugin.tsx";
 import { userPages } from "./plugins/users.plugin.tsx";
 import { workspacePages } from "./plugins/workspaces.plugin.tsx";
@@ -77,6 +78,7 @@ const protectedPages = dashboard()
   .use(templatePages)
   .use(webhookPages)
   .use(inboundPages)
+  .use(mailboxPages)
   .use(dmarcPages)
   .use(suppressionPages)
   .use(exportPages);
@@ -168,6 +170,14 @@ const protectedPages = dashboard()
  * - POST /dashboard/domains/:id/dkim/rotate/complete → switch to the pending key once published (admin, #250)
  * - POST /dashboard/domains/:id/dkim/rotate/cancel   → drop the pending key (admin, #250)
  * - POST /dashboard/domains/:id/mta-sts              → set the MTA-STS mode (admin, #472)
+ * - GET  /dashboard/mailboxes       → the mailbox server's users + add form (admin, #574; the
+ *                                    whole group is a 404 outside its workspace or without a server)
+ * - POST /dashboard/mailboxes       → add one on a domain of the workspace (admin)
+ * - GET  /dashboard/mailboxes/:id   → one mailbox: devices, disable, enable, delete (admin)
+ * - POST /dashboard/mailboxes/:id/disable → no login, no sending; mail is kept (admin)
+ * - POST /dashboard/mailboxes/:id/enable  → may log in again (admin)
+ * - POST /dashboard/mailboxes/:id/delete  → delete it and its mail, confirmed by address (admin)
+ * - POST /dashboard/mailboxes/:id/devices/:deviceId/revoke → cut off one device (admin)
  * - GET  /dashboard/<table>/export.csv → the table as a streamed CSV download, with the page's
  *                                    filters: emails, emails/trash, emails/tombstones, inbound,
  *                                    inbound/trash, suppressions, audit-log, dmarc-reports,
