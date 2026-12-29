@@ -22,10 +22,11 @@ import {
  * - No MX records: the domain's own A/AAAA records, as one host of
  *   preference 0 (the implicit MX, RFC 5321 5.1). No address records
  *   either: terminal.
- * - NXDOMAIN: terminal. Bun reports a name without MX records as
- *   `ENOTFOUND` too (Node says `ENODATA`), so an `ENOTFOUND` also checks
- *   the address records: a name that truly does not exist has none, and
- *   one that exists without MX records gets its implicit MX.
+ * - NXDOMAIN (`ENOTFOUND`), or a name that cannot exist, such as one with
+ *   a label over 63 characters (`EBADNAME` since Bun 1.5, #583): terminal.
+ *   The address records are checked first here too: Bun before 1.5 reports
+ *   a name without MX records as `ENOTFOUND` (Bun 1.5 and Node say
+ *   `ENODATA`), and one that exists gets its implicit MX.
  * - Any other resolver error (`ESERVFAIL`, `ETIMEOUT`, `ECONNREFUSED`,
  *   `EAI_AGAIN`, ...): temporary, retried on the queue's backoff and
  *   resolved again then.
@@ -103,7 +104,7 @@ export type MxRoute =
   | { kind: "retry"; error: string };
 
 /** DNS codes that are an answer (the name or the record does not exist), not a failure. */
-const NO_RECORDS = new Set(["ENOTFOUND", "ENODATA"]);
+const NO_RECORDS = new Set(["ENOTFOUND", "ENODATA", "EBADNAME"]);
 
 /** The `code` of a DNS error (`ENOTFOUND`, `ESERVFAIL`, ...), if it has one. */
 function dnsCode(error: unknown): string | undefined {
@@ -218,9 +219,9 @@ async function implicitMx(
   return {
     kind: "failed",
     error:
-      mxCode === "ENOTFOUND"
-        ? `${domain}: domain does not exist`
-        : `${domain}: domain has no MX or address records`,
+      mxCode === "ENODATA"
+        ? `${domain}: domain has no MX or address records`
+        : `${domain}: domain does not exist`,
   };
 }
 

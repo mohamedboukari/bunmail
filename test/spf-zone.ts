@@ -13,8 +13,8 @@ import type {
  * Zone semantics follow the suite's reference driver (pyspf `testspf.py`):
  *
  * - Names are case-insensitive; a name not in the zone, or with no record
- *   of the queried type, rejects with `ENOTFOUND` (what Bun reports for
- *   both NXDOMAIN and no data).
+ *   of the queried type, rejects with `ENOTFOUND` (what Bun before 1.5
+ *   reports for both; the evaluator treats `ENODATA` the same).
  * - `TIMEOUT` rejects with `ETIMEOUT` when no record of the queried type
  *   came before it in the name's list, else ends the answer.
  * - `SPF` records are copied to TXT only when the name has no `TXT`

@@ -151,7 +151,7 @@ export interface TlsRptRecordDeps {
 }
 
 const realDeps: TlsRptRecordDeps = {
-  /** Our own TXT lookup: Bun's `resolveTxt` splits multi-string records (oven-sh/bun#44692). */
+  /** Our own TXT lookup: Bun's own splits multi-string records before 1.5 (oven-sh/bun#44692). */
   resolveTxt: (name) => resolveTxtRecords(name),
   now: () => Date.now(),
   timeoutMs: DNS_LOOKUP_TIMEOUT_MS,

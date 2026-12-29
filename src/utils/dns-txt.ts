@@ -21,8 +21,8 @@ import { logger } from "./logger.ts";
 /**
  * TXT lookups with the record boundaries right.
  *
- * Bun's `dns/promises.resolveTxt` (1.3.14, and still 1.4.4, oven-sh/bun#44692)
- * returns each character-string of a TXT record as a record of its own: one
+ * Before 1.5.0, Bun's `dns/promises.resolveTxt` (oven-sh/bun#44692) returns
+ * each character-string of a TXT record as a record of its own: one
  * record `"s1" "s2"` comes back as `[["s1"], ["s2"]]` where Node returns
  * `[["s1", "s2"]]`. A 2048-bit DKIM key, or an SPF record over 255
  * characters, is published as several strings, so it reads as two broken
@@ -56,8 +56,8 @@ import { logger } from "./logger.ts";
  * record `ENODATA`, SERVFAIL `ESERVFAIL`, REFUSED `EREFUSED`, NOTIMP
  * `ENOTIMP`, FORMERR `EFORMERR`, no answer in time `ETIMEOUT`, a malformed
  * answer `EBADRESP`, no usable server or a failed socket `ECONNREFUSED`. A
- * name that cannot exist is `ENOTFOUND` without a query, as Bun's resolver
- * reports it. When one server answers with an error and another times
+ * name that cannot exist is `ENOTFOUND` without a query (Bun's resolver says
+ * `EBADNAME` since 1.5). When one server answers with an error and another times
  * out, the answered error is reported.
  *
  * Logs only the server and the error code at `debug`: the name is not
