@@ -198,6 +198,10 @@ bun test --preload ./test/integration/_preload.ts --coverage test/integration
 | Add a route or change a request/response shape | `test/e2e/<feature>-api.test.ts`: exercise via `app.handle(new Request(...))` with services mocked |
 | Add a service method that touches the DB | `test/integration/<service>.integration.test.ts`: run the real method against the real DB, use seed factories from `_helpers.ts` |
 
+### Async checks need `await` (#581)
+
+Write `await expect(promise).rejects.toThrow(...)`, and the same for `.resolves`. Since Bun 1.5 these return a promise: without the `await` the test can end before the check has run, and pass whatever the result. `bun run lint` reports a missing one (`no-floating-promises`).
+
 ### `mock.module` rules (#293)
 
 Bun's `mock.module` is process-wide: a mock registered by one file stays in place for every file that runs after it in the same `bun test` process, so which mock a file sees depends on file order, and that order differs between machines.

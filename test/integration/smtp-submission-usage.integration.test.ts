@@ -119,7 +119,7 @@ describe("daily quota enforcement (live server)", () => {
     expect(first.accepted.length).toBeGreaterThan(0);
 
     /** Second send is over quota → rejected. */
-    expect(
+    await expect(
       transport(rawKey).sendMail({
         from: "hello@unregistered.test",
         to: "user@example.org",
