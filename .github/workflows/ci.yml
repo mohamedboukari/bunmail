@@ -286,6 +286,10 @@ jobs:
       - name: Install dependencies
         run: bun install
 
+      - name: Temporary failure
+        if: matrix.part == 3
+        run: exit 1
+
       - name: Apply migrations to test DB
         # The Bun-native runner (#56) reads `drizzle/<n>_*.sql` and
         # tracks applied tags in `__bunmail_migrations`.
