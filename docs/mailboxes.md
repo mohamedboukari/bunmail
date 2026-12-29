@@ -49,7 +49,7 @@ People never choose or get told a password. The admin makes a link and sends it 
 
 1. The page shows the address and asks for a name for the device. Opening it, or a chat app previewing it, uses nothing up.
 2. On **Set up this device** the mailbox server makes two passwords, one for reading and one for sending, and the page shows them once.
-3. On an iPhone, iPad or Mac, **Get the setup file** makes a file that adds the account, passwords included. The device says "Not Signed", which is expected. For any other app the page lists the servers, ports, user names and passwords.
+3. On an iPhone, iPad or Mac, **Get the setup file** makes a file that adds the account, passwords included. The device says "Not Signed", which is expected. For any other app (Gmail, Outlook, Thunderbird) the page lists the servers, ports, user names and passwords in two steps, receiving and sending. Each has its own password. Some apps fill in the email address and the receiving password for sending too: the user name there is `apikey` and the password is the one that starts with `bm_live_`.
 
 One link sets up one device. For a second device, or after enabling a disabled mailbox, make a new link.
 

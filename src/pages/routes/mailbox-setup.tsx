@@ -11,6 +11,8 @@ import { INPUT_CLASS, LABEL_CLASS, SetupShell } from "./setup.tsx";
 const BUTTON_CLASS =
   "w-full mt-4 px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors";
 const TEXT_CLASS = "text-sm text-gray-600 dark:text-gray-400";
+const NOTICE_CLASS =
+  "bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800 rounded-lg px-4 py-3 text-sm";
 
 interface MailboxSetupPageProps {
   token: string;
@@ -88,13 +90,17 @@ function Setting({ label, value }: { label: string; value: string }) {
 
 function SettingGroup({ title, children }: PropsWithChildren<{ title: string }>) {
   return (
-    <section class="mt-4">
+    <section class="mt-6">
       <h3 class="text-sm font-semibold" safe>
         {title}
       </h3>
-      <dl class="divide-y divide-gray-100 dark:divide-gray-800">{children}</dl>
+      {children}
     </section>
   );
+}
+
+function Settings({ children }: PropsWithChildren) {
+  return <dl class="mt-2 divide-y divide-gray-100 dark:divide-gray-800">{children}</dl>;
 }
 
 /** The two passwords, once: as a setup file for Apple devices and as settings. */
@@ -108,9 +114,12 @@ export function MailboxSetupDonePage({
   const { address, device, servers } = settings;
   return (
     <SetupShell title="Your mailbox is ready" subtitle="Your mailbox is ready">
-      <p class="bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800 rounded-lg px-4 py-3 text-sm mb-6">
+      <p class={`${NOTICE_CLASS} mb-4`}>
         Keep this page open until your mail works. The passwords are shown only now. If
         you lose them, ask for a new link.
+      </p>
+      <p class={`${TEXT_CLASS} mb-6`}>
+        On Android or Windows, scroll down to <strong>Any other mail app</strong>.
       </p>
 
       <h2 class="text-base font-semibold mb-2">iPhone, iPad or Mac</h2>
@@ -152,23 +161,44 @@ export function MailboxSetupDonePage({
 
       <h2 class="text-base font-semibold mt-8">Any other mail app</h2>
       <p class={`${TEXT_CLASS} mt-1`}>
-        Add an IMAP account by hand with these settings. The two passwords are different.
+        For Gmail, Outlook, Thunderbird and others. Add an account by hand and choose{" "}
+        <strong>IMAP</strong> if the app asks. It needs two servers, and{" "}
+        <strong>each server has its own password</strong>.
       </p>
-      <SettingGroup title="Receiving (IMAP)">
-        <Setting label="Server" value={servers.imap.host} />
-        <Setting label="Port and security" value={`${servers.imap.port}, SSL/TLS`} />
-        <Setting label="User name" value={address} />
-        <Setting label="Password" value={device.incomingPassword} />
+      <SettingGroup title="1. Receiving mail">
+        <p class={TEXT_CLASS}>
+          Your app calls this <strong>Incoming</strong> or <strong>IMAP</strong>.
+        </p>
+        <Settings>
+          <Setting label="Server" value={servers.imap.host} />
+          <Setting label="Port and security" value={`${servers.imap.port}, SSL/TLS`} />
+          <Setting label="User name" value={address} />
+          <Setting label="Receiving password" value={device.incomingPassword} />
+        </Settings>
       </SettingGroup>
-      <SettingGroup title="Sending (SMTP)">
-        <Setting label="Server" value={servers.smtp.host} />
-        <Setting
-          label="Port and security"
-          value={`${servers.smtp.port}, ${servers.smtp.security === "TLS" ? "SSL/TLS" : "STARTTLS"}`}
-        />
-        <Setting label="User name" value={device.outgoingUserName} />
-        <Setting label="Password" value={device.outgoingPassword} />
+      <SettingGroup title="2. Sending mail">
+        <p class={TEXT_CLASS}>
+          Your app calls this <strong>Outgoing</strong> or <strong>SMTP</strong>.
+        </p>
+        <p class={`${NOTICE_CLASS} mt-2`}>
+          Your app may fill in your email address and the receiving password here. Replace
+          both with the user name and the password below.
+        </p>
+        <Settings>
+          <Setting label="Server" value={servers.smtp.host} />
+          <Setting
+            label="Port and security"
+            value={`${servers.smtp.port}, ${servers.smtp.security === "TLS" ? "SSL/TLS" : "STARTTLS"}`}
+          />
+          <Setting label="User name" value={device.outgoingUserName} />
+          <Setting label="Sending password" value={device.outgoingPassword} />
+        </Settings>
       </SettingGroup>
+      <p class={`${TEXT_CLASS} mt-4`}>
+        If the app says the user name or password is incorrect, check that each password
+        is in its own place. The sending password starts with{" "}
+        <span class="font-mono">bm_live_</span>.
+      </p>
     </SetupShell>
   );
 }

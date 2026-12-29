@@ -78,6 +78,28 @@ describe("the public setup pages", () => {
     expect(tls).not.toContain(BROKEN_OUT);
   });
 
+  test("each password is named after its server, with a warning where apps fill in the wrong one", async () => {
+    const both = settings("TLS", "receive-1");
+    both.device.outgoingPassword = "send-2";
+    const page = await MailboxSetupDonePage({ token: "t", settings: both });
+    const inOrder = [
+      "On Android or Windows",
+      "1. Receiving mail",
+      "Receiving password",
+      ">receive-1<",
+      "2. Sending mail",
+      "Your app may fill in your email address and the receiving password here",
+      ">apikey<",
+      "Sending password",
+      ">send-2<",
+      "each password is in its own place",
+    ];
+    const text = page.replaceAll(/\s+/g, " ");
+    const places = inOrder.map((words) => text.indexOf(words));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+  });
+
   test("a link that does not work, and too many requests, say what to do", async () => {
     expect(await MailboxSetupInvalidPage()).toContain("for a new one");
     expect(await MailboxSetupTooManyPage()).toContain("Wait a minute");
