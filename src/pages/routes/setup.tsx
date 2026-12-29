@@ -50,8 +50,9 @@ export function SetupShell({
         <title safe>{`${title} | BunMail`}</title>
         <PageAssets />
       </head>
-      <body class="h-full bg-gray-50 dark:bg-gray-950 flex items-center justify-center">
-        <div class="w-full max-w-sm mx-auto px-4">
+      {/* min-h-full: a page taller than the screen (#574) must scroll from its top. */}
+      <body class="min-h-full bg-gray-50 dark:bg-gray-950 flex items-center justify-center">
+        <div class="w-full max-w-sm mx-auto px-4 py-8">
           {/* Brand */}
           <div class="text-center mb-8">
             <h1 class="text-2xl font-semibold text-gray-900 dark:text-gray-100">

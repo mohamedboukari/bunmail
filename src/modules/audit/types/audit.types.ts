@@ -303,6 +303,13 @@ export interface AuditMetadataByAction {
   "mailbox.enabled": MailboxAuditMetadata;
   "mailbox.deleted": MailboxAuditMetadata;
   "mailbox.device_revoked": MailboxAuditMetadata;
+  /** A person used a setup link and named this device. */
+  "mailbox.device_added": MailboxAuditMetadata;
+  /** Never the link. `replaced`: an unused one stopped working. */
+  "mailbox.setup_link_created": { expiresAt: string; replaced: boolean };
+  "mailbox.setup_link_revoked": {
+    reason: "by_admin" | "mailbox_disabled" | "mailbox_deleted";
+  };
   "audit_log.purged": { deleted: number; retentionDays: number };
   /**
    * A dashboard table downloaded as CSV (#430): which table (an
@@ -327,8 +334,11 @@ export interface AuditMetadataByAction {
 /** Every recorded action. */
 export type AuditAction = keyof AuditMetadataByAction;
 
-/** The changes on the mailbox server (#574). */
-export type MailboxAuditAction = Extract<AuditAction, `mailbox.${string}`>;
+/** The changes on the mailbox server (#574). A setup link is BunMail's own. */
+export type MailboxAuditAction = Exclude<
+  Extract<AuditAction, `mailbox.${string}`>,
+  `mailbox.setup_link_${string}`
+>;
 
 /**
  * Human labels for the dashboard (#221). A `Record` over every action, so
@@ -405,6 +415,9 @@ export const AUDIT_ACTION_LABELS: { readonly [A in AuditAction]: string } = {
   "mailbox.enabled": "Mailbox enabled",
   "mailbox.deleted": "Mailbox deleted with all its mail",
   "mailbox.device_revoked": "Mailbox device revoked",
+  "mailbox.device_added": "Mailbox device added with a setup link",
+  "mailbox.setup_link_created": "Mailbox setup link created",
+  "mailbox.setup_link_revoked": "Mailbox setup link revoked",
   "audit_log.purged": "Old audit entries purged",
   "export.downloaded": "Table exported as CSV",
 };

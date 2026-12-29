@@ -34,6 +34,7 @@ import { pagesPlugin } from "./pages/pages.plugin.tsx";
 import { withRequestContext } from "./middleware/request-context.ts";
 import { securityHeadersPlugin } from "./middleware/security-headers.ts";
 import { landingPlugin } from "./pages/landing.plugin.tsx";
+import { mailboxSetupPlugin } from "./pages/mailbox-setup.plugin.tsx";
 import { unsubscribePlugin } from "./pages/unsubscribe.plugin.tsx";
 import { trackingPlugin } from "./modules/tracking/tracking.plugin.ts";
 import { mtaStsPlugin } from "./modules/domains/mta-sts.plugin.ts";
@@ -307,6 +308,8 @@ export function startApp(appVersion: string) {
     .use(landingPlugin)
     /** Public one-click unsubscribe pages at /u/:token (#249): no auth, token-verified */
     .use(unsubscribePlugin())
+    /** Public setup pages of a mailbox (#574): `/mailbox-setup`. */
+    .use(mailboxSetupPlugin())
     /** Public open pixel and click redirect at /t/ (#187): no auth, token-verified */
     .use(trackingPlugin())
     /** MTA-STS policy at /.well-known/mta-sts.txt for opted-in domains (#472): no auth, keyed by Host */

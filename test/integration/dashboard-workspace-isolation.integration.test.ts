@@ -16,6 +16,8 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { Elysia } from "elysia";
 import { eq } from "drizzle-orm";
+import { mailboxSetupLinks } from "../../src/modules/mailboxes/models/mailbox-setup-link.schema.ts";
+import { insertSetupLink } from "../../src/modules/mailboxes/services/mailbox-setup-link.service.ts";
 import { FakeMailboxServer, MAILBOX_SECRET } from "../fixtures/mailbox-server.ts";
 import { config } from "../../src/config.ts";
 import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
@@ -224,6 +226,7 @@ async function snapshot(): Promise<unknown> {
     invitations,
     deliveries: await db.select().from(webhookDeliveries),
     mailboxes: structuredClone(mailboxServer.users),
+    setupLinks: await db.select().from(mailboxSetupLinks),
   };
 }
 
@@ -322,10 +325,17 @@ beforeAll(async () => {
     url: mailboxServer.url,
     secret: MAILBOX_SECRET,
     workspaceId: WS_B,
+    imapHost: null,
   });
   const mailbox = mailboxServer.addUser(`${MARKER}@example.net`, [{ name: MARKER }]);
   live.mailboxes = String(mailbox.id);
   deviceId = String(mailbox.devices[0]?.id);
+  await insertSetupLink({
+    workspaceId: WS_B,
+    mailboxId: mailbox.id,
+    address: mailbox.address,
+    createdBy: admin.id,
+  });
   await db.insert(emailTombstones).values({
     id: "msg_victim_tombstone",
     workspaceId: WS_B,

@@ -11,7 +11,12 @@ import { FakeMailboxServer, MAILBOX_SECRET } from "../fixtures/mailbox-server.ts
  */
 
 const fake = new FakeMailboxServer();
-const server = { url: fake.url, secret: MAILBOX_SECRET, workspaceId: "ws_default" };
+const server = {
+  url: fake.url,
+  secret: MAILBOX_SECRET,
+  workspaceId: "ws_default",
+  imapHost: null,
+};
 const warn = spyOn(logger, "warn");
 
 beforeEach(() => {
@@ -39,6 +44,7 @@ describe("requests", () => {
     await client.createMailbox(server, "bob@example.com");
     await client.setMailboxActive(server, user.id, false);
     await client.setMailboxActive(server, user.id, true);
+    await client.createDevice(server, user.id, "iPad");
     await client.revokeDevice(server, user.id, deviceId);
     await client.deleteMailbox(server, user.id, "alice@example.com");
     const base = `/api/v1/users/${user.id}`;
@@ -48,6 +54,7 @@ describe("requests", () => {
       ["POST", "/api/v1/users", '{"address":"bob@example.com"}'],
       ["POST", `${base}/disable`, ""],
       ["POST", `${base}/enable`, ""],
+      ["POST", `${base}/devices`, '{"name":"iPad"}'],
       ["DELETE", `${base}/devices/${deviceId}`, ""],
       ["DELETE", base, '{"address":"alice@example.com"}'],
     ]);
@@ -88,6 +95,55 @@ describe("answers", () => {
     });
   });
 
+  test("a new device comes with its two passwords", async () => {
+    const { id } = fake.addUser("alice@example.com");
+    const made = await client.createDevice(server, id, "iPhone");
+    const deviceId = fake.users[0]?.devices[0]?.id ?? 0;
+    expect(made).toEqual({
+      ok: true,
+      data: {
+        id: deviceId,
+        name: "iPhone",
+        incomingPassword: `imap-pass-${deviceId}`,
+        outgoingUserName: "apikey",
+        outgoingPassword: `bm_live_smtp${deviceId}`,
+      },
+    });
+  });
+
+  test("a new device without a password is no usable answer", async () => {
+    const { id } = fake.addUser("alice@example.com");
+    const device = { id: 5, name: "a", createdAt: "2026-12-27T14:04:05Z", canSend: true };
+    const full = {
+      device,
+      imap: { password: "x" },
+      smtp: { userName: "u", password: "y" },
+    };
+    for (const data of [
+      { ...full, imap: { password: "" } },
+      { ...full, imap: {} },
+      { ...full, smtp: { userName: "u" } },
+      { ...full, smtp: undefined },
+      { ...full, device: undefined },
+    ]) {
+      answerWith(() => Response.json({ success: true, data }, { status: 201 }));
+      expect(await client.createDevice(server, id, "a")).toEqual({
+        ok: false,
+        reason: "unexpected_answer",
+      });
+    }
+  });
+
+  test("the mailbox server without BunMail made no device", async () => {
+    answerWith(() =>
+      Response.json({ success: false, code: "BUNMAIL_UNAVAILABLE" }, { status: 502 }),
+    );
+    expect(await client.createDevice(server, 1, "a")).toEqual({
+      ok: false,
+      reason: "unreachable",
+    });
+  });
+
   test("a change says whether a sending key is still to be stopped", async () => {
     const { id } = fake.addUser("alice@example.com");
     fake.pending = true;
@@ -103,6 +159,9 @@ describe("answers", () => {
     [409, "USER_EXISTS", "address_taken"],
     [400, "INVALID_ADDRESS", "invalid_address"],
     [400, "NOT_CONFIRMED", "not_confirmed"],
+    [409, "DEVICE_NAME_TAKEN", "device_name_taken"],
+    [400, "INVALID_NAME", "invalid_device_name"],
+    [409, "USER_DISABLED", "mailbox_disabled"],
   ];
   test.each(refusals)(
     "%p %p is the refusal %p, which is no failure",

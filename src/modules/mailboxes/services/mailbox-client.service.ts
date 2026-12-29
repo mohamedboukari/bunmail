@@ -7,6 +7,7 @@ import type {
   MailboxFailure,
   MailboxRefusal,
   MailboxResult,
+  NewMailboxDevice,
 } from "../types/mailbox.types.ts";
 
 /**
@@ -45,6 +46,11 @@ const REASON_BY_CODE = new Map<string, MailboxRefusal | MailboxFailure>([
   ["USER_EXISTS", "address_taken"],
   ["INVALID_ADDRESS", "invalid_address"],
   ["NOT_CONFIRMED", "not_confirmed"],
+  ["DEVICE_NAME_TAKEN", "device_name_taken"],
+  ["INVALID_NAME", "invalid_device_name"],
+  ["USER_DISABLED", "mailbox_disabled"],
+  /** It could not reach BunMail for a sending key: nothing was changed. */
+  ["BUNMAIL_UNAVAILABLE", "unreachable"],
   ["UNAUTHORIZED", "secret_refused"],
   ["TOO_MANY_ATTEMPTS", "secret_refused"],
 ]);
@@ -244,6 +250,27 @@ function toChange(value: unknown): MailboxChange | undefined {
   return typeof sendingKeyPending === "boolean" ? { sendingKeyPending } : undefined;
 }
 
+/** A new device, with the passwords that are in this one answer only. */
+function toNewDevice(value: unknown): NewMailboxDevice | undefined {
+  const device = toDevice(field(value, "device"));
+  const incomingPassword = field(field(value, "imap"), "password");
+  const outgoingUserName = field(field(value, "smtp"), "userName");
+  const outgoingPassword = field(field(value, "smtp"), "password");
+  if (!device || typeof incomingPassword !== "string" || incomingPassword === "") {
+    return undefined;
+  }
+  if (typeof outgoingUserName !== "string" || typeof outgoingPassword !== "string") {
+    return undefined;
+  }
+  return {
+    id: device.id,
+    name: device.name,
+    incomingPassword,
+    outgoingUserName,
+    outgoingPassword,
+  };
+}
+
 /* ─── Requests ─── */
 
 /** Every mailbox, sorted by address. */
@@ -318,5 +345,18 @@ export function revokeDevice(
     server,
     { method: "DELETE", path: `/users/${mailboxId}/devices/${deviceId}` },
     toChange,
+  );
+}
+
+/** Creates a device named `name`, with a password for reading and one for sending. */
+export function createDevice(
+  server: MailboxSettings,
+  mailboxId: number,
+  name: string,
+): Promise<MailboxResult<NewMailboxDevice>> {
+  return call(
+    server,
+    { method: "POST", path: `/users/${mailboxId}/devices`, body: { name } },
+    toNewDevice,
   );
 }

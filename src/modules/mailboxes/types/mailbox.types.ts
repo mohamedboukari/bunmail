@@ -33,12 +33,18 @@ export type MailboxRefusal =
   | "device_not_found"
   | "address_taken"
   | "invalid_address"
-  | "not_confirmed";
+  | "not_confirmed"
+  | MailboxDeviceRefusal;
+
+/** Refusals of a new device, which only a setup link asks for. */
+export type MailboxDeviceRefusal =
+  "device_name_taken" | "invalid_device_name" | "mailbox_disabled";
 
 /**
  * Why a request got no usable answer:
  *
- * - `unreachable`: no connection was made, so nothing was changed;
+ * - `unreachable`: no connection was made, or the server could not reach
+ *   BunMail for a new sending key, so nothing was changed;
  * - `secret_refused`: the server does not accept the configured secret (or
  *   refuses this address for a minute after too many wrong ones), so
  *   nothing was changed;
@@ -68,3 +74,58 @@ export interface MailboxDetails {
   mailbox: Mailbox;
   devices: MailboxDevice[];
 }
+
+/** A device just created, with its two passwords. The only time they are known. */
+export interface NewMailboxDevice {
+  id: number;
+  name: string;
+  /** Password for reading mail (IMAP); the user name is the address. */
+  incomingPassword: string;
+  /** Sending: a BunMail API key that may only send from the address. */
+  outgoingUserName: string;
+  outgoingPassword: string;
+}
+
+/**
+ * What a setup link is worth now. `ended`: revoked, replaced by a newer
+ * one, or its maker is no longer an admin of the workspace.
+ */
+export type SetupLinkState = "waiting" | "used" | "expired" | "ended";
+
+/** The latest setup link of a mailbox, for its page. Never the link itself. */
+export interface SetupLinkInfo {
+  state: SetupLinkState;
+  address: string;
+  createdAt: Date;
+  expiresAt: Date;
+  usedAt: Date | null;
+  /** The name given to the device; set once used. */
+  deviceName: string | null;
+}
+
+/** Where a mail app connects. */
+export interface MailAppServers {
+  /** IMAP with TLS from the first byte. */
+  imap: { host: string; port: number };
+  smtp: { host: string; port: number; security: "TLS" | "STARTTLS" };
+}
+
+/** Everything a mail app needs, shown once to the person who used the link. */
+export interface MailAppSettings {
+  address: string;
+  device: NewMailboxDevice;
+  servers: MailAppServers;
+}
+
+/**
+ * Why using a setup link gave no passwords:
+ *
+ * - `invalid_link`: unknown, used, expired or ended, all the same to the
+ *   visitor;
+ * - `busy`: another confirmation of the same link is running;
+ * - `unavailable`: try again later, the link still works.
+ */
+export type SetupRefusal = "invalid_link" | "busy" | "unavailable" | MailboxDeviceRefusal;
+
+export type SetupResult =
+  { ok: true; settings: MailAppSettings } | { ok: false; reason: SetupRefusal };
