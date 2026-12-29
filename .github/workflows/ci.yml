@@ -1,8 +1,11 @@
 # BunMail: CI Pipeline
 #
-# Runs on every push and pull request to main.
-# Steps: install → typecheck → lint → test; on a PR, a separate
-# `changelog` job checks for a changelog fragment (#442).
+# Runs on every push and pull request to main:
+#   checks       types, lint, unit, e2e and browser tests, coverage
+#   integration  the tests on a real Postgres, in parallel parts (#579)
+#   ci           green only when all of the above passed; the check that
+#                branch protection requires
+# On a PR, a separate `changelog` job checks for a changelog fragment (#442).
 
 name: CI
 
@@ -55,27 +58,8 @@ jobs:
           fetch-depth: 2
 
       - name: Read the Bun version from the Dockerfile
-        # The Dockerfile's `FROM oven/bun:<version>` lines are the one
-        # source of the Bun version (#447), so CI runs the runtime the image
-        # ships and a Dependabot bump of the image upgrades both. Every
-        # stage must name the same strict X.Y.Z version, or the job fails;
-        # the value leaves this step only as a validated output.
         id: bun-version
-        run: |
-          versions="$(sed -n -E 's/^FROM[[:space:]]+oven\/bun:([^[:space:]]+).*$/\1/p' Dockerfile | sort -u)"
-          if [ -z "$versions" ]; then
-            echo "::error file=Dockerfile::no FROM oven/bun:<version> line found"
-            exit 1
-          fi
-          if [ "$(printf '%s\n' "$versions" | wc -l)" -ne 1 ]; then
-            echo "::error file=Dockerfile::the FROM oven/bun lines name different versions"
-            exit 1
-          fi
-          if ! printf '%s\n' "$versions" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "::error file=Dockerfile::the oven/bun version is not X.Y.Z"
-            exit 1
-          fi
-          echo "version=${versions}" >> "$GITHUB_OUTPUT"
+        uses: $/.github/actions/bun-version
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -93,39 +77,21 @@ jobs:
           export PR_LABELS
           bun run changelog:check 'HEAD^1'
 
-  ci:
+  checks:
     runs-on: ubuntu-latest
-    # Backstop against a hung step (e.g. a wedged Postgres wait) running
-    # to the 6h default cap.
-    timeout-minutes: 15
+    # Backstop against a hung step running to the 6h default cap.
+    timeout-minutes: 10
 
     env:
+      # Config must load; nothing in this job connects to a database.
       DATABASE_URL: postgresql://bunmail:bunmail@localhost:5432/bunmail_test
       API_KEY_SEED: ci_test_key_not_real
       MAIL_HOSTNAME: localhost
       # Deterministic test key for the DKIM-at-rest config check (#23).
       # Safe because the CI database has no production secrets.
       DKIM_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-      # Used by `test/integration/_preload.ts` to lock the app's `db`
-      # singleton to the bunmail_test database before any service
-      # module loads.
-      INTEGRATION_DATABASE_URL: postgresql://bunmail:bunmail@localhost:5432/bunmail_test
 
     services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: bunmail
-          POSTGRES_PASSWORD: bunmail
-          POSTGRES_DB: bunmail_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U bunmail"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=5
-
       # Throwaway Redis for the shared-store contract tests (#185): the
       # Redis implementation runs the same tests as the in-memory one.
       # Only the test step below gets its URL (REDIS_TEST_URL); the app
@@ -149,27 +115,8 @@ jobs:
           persist-credentials: false
 
       - name: Read the Bun version from the Dockerfile
-        # The Dockerfile's `FROM oven/bun:<version>` lines are the one
-        # source of the Bun version (#447), so CI runs the runtime the image
-        # ships and a Dependabot bump of the image upgrades both. Every
-        # stage must name the same strict X.Y.Z version, or the job fails;
-        # the value leaves this step only as a validated output.
         id: bun-version
-        run: |
-          versions="$(sed -n -E 's/^FROM[[:space:]]+oven\/bun:([^[:space:]]+).*$/\1/p' Dockerfile | sort -u)"
-          if [ -z "$versions" ]; then
-            echo "::error file=Dockerfile::no FROM oven/bun:<version> line found"
-            exit 1
-          fi
-          if [ "$(printf '%s\n' "$versions" | wc -l)" -ne 1 ]; then
-            echo "::error file=Dockerfile::the FROM oven/bun lines name different versions"
-            exit 1
-          fi
-          if ! printf '%s\n' "$versions" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "::error file=Dockerfile::the oven/bun version is not X.Y.Z"
-            exit 1
-          fi
-          echo "version=${versions}" >> "$GITHUB_OUTPUT"
+        uses: $/.github/actions/bun-version
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -270,12 +217,102 @@ jobs:
         # bunfig.toml (#171).
         run: bun run coverage:check
 
+  # The integration tests, split over parallel jobs (#579): one after the
+  # other they outgrew a single job's time limit. Every part has its own
+  # Postgres, so parts share nothing. Bun gives each test file to exactly one
+  # part (`--shard`), a new file included; `test/unit/ci-workflow.test.ts`
+  # checks that and the numbers below.
+  integration:
+    name: integration (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    # Backstop against a hung step (e.g. a wedged Postgres wait) running
+    # to the 6h default cap.
+    timeout-minutes: 10
+    strategy:
+      # The other parts still finish, so one run shows every failure.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+
+    env:
+      DATABASE_URL: postgresql://bunmail:bunmail@localhost:5432/bunmail_test
+      API_KEY_SEED: ci_test_key_not_real
+      MAIL_HOSTNAME: localhost
+      # The same throwaway key as in `checks`.
+      DKIM_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      # Used by `test/integration/_preload.ts` to lock the app's `db`
+      # singleton to the bunmail_test database before any service
+      # module loads.
+      INTEGRATION_DATABASE_URL: postgresql://bunmail:bunmail@localhost:5432/bunmail_test
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bunmail
+          POSTGRES_PASSWORD: bunmail
+          POSTGRES_DB: bunmail_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U bunmail"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # CI doesn't push; don't leave the token in .git/config.
+          persist-credentials: false
+
+      - name: Read the Bun version from the Dockerfile
+        id: bun-version
+        uses: $/.github/actions/bun-version
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ steps.bun-version.outputs.version }}
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install
+
       - name: Apply migrations to test DB
-        # The integration tier runs against a real Postgres
-        # (`services.postgres` above provisioned `bunmail_test`).
         # The Bun-native runner (#56) reads `drizzle/<n>_*.sql` and
         # tracks applied tags in `__bunmail_migrations`.
         run: bun run db:migrate
 
       - name: Test (integration, real Postgres)
-        run: bun run test:integration
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: bun run test:integration --shard="$PART/$PARTS"
+
+  # The one check that branch protection requires, so jobs can be added or
+  # split without touching the repository settings. `always()`: without it a
+  # failed job would skip this one, and GitHub counts a skipped required
+  # check as passed.
+  ci:
+    if: always()
+    needs: [checks, integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+
+    steps:
+      - name: Every job passed
+        # A matrix has one result: success only when all its parts passed.
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null

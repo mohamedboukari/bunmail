@@ -80,7 +80,7 @@ A test that fires requests or queries in parallel (`Promise.all` of HTTP calls, 
 
 The preload sets `DATABASE_POOL_MAX=32` for the whole tier, so the bursts run as wide as they were written, without queueing (the ownership transfer burst is 15 requests reading two accounts each, so 30 queries in flight). A wider burst works, it only queues past 32.
 
-Mind the connection budget: Bun never closes an idle connection, so a run holds up to `DATABASE_POOL_MAX` connections of the server's `max_connections` (100 by default) until it ends. CI has a Postgres per job. Locally, several runs on one server (one per worktree and scratch database) add up: three runs at 32 already take 96, and the next connection fails with `sorry, too many clients already` (SQLSTATE 53300). Run fewer at once, or raise the server's limit (`postgres -c max_connections=200`).
+Mind the connection budget: Bun never closes an idle connection, so a run holds up to `DATABASE_POOL_MAX` connections of the server's `max_connections` (100 by default) until it ends. CI has a Postgres per part. Locally, several runs on one server (one per worktree and scratch database) add up: three runs at 32 already take 96, and the next connection fails with `sorry, too many clients already` (SQLSTATE 53300). Run fewer at once, or raise the server's limit (`postgres -c max_connections=200`).
 
 ### Test listeners bind port 0, so parallel runs are safe (#443)
 
@@ -115,21 +115,37 @@ Every route needs an entry in the test's `ROUTES` table (access level, a minimal
 
 ## CI configuration
 
-[.github/workflows/ci.yml](../.github/workflows/ci.yml) provisions a `postgres:16` service container with `POSTGRES_DB: bunmail_test`. The CI job runs:
+[.github/workflows/ci.yml](../.github/workflows/ci.yml) runs two jobs side by side, and a third that waits for both:
+
+| Job | What it runs |
+|---|---|
+| `checks` | Types, lint, format, knip and the XSS scan, then the tests below that need no database |
+| `integration (1)` to `integration (4)` | The integration tests, split over four parts, each with its own `postgres:16` service container (`POSTGRES_DB: bunmail_test`) |
+| `ci` | Passes only when every job above passed; a failed, cancelled or skipped part makes it red. Branch protection requires this one |
 
 ```yaml
+# checks
 - bun run lint:mocks                  # every mock.module covers every export (#293)
 - bun run test:unit:coverage
 - bun run test:e2e:coverage
 - bun test test/unit --randomize --seed=N   # and test/e2e, for N = 1, 42, 1337
 - bun run test:browser                # visual editor in Chrome (#540)
+# integration, in each part
 - bun run db:migrate                  # apply schema to bunmail_test
-- bun run test:integration            # 600+ tests against real Postgres
+- bun run test:integration --shard=N/4      # this part's files against real Postgres
 ```
+
+**The parts (#579).** Bun's `--shard=N/4` gives every test file to exactly one part, always the same one, and a new file needs no setup. To run what one part ran:
+
+```bash
+bun run test:integration --shard=3/4
+```
+
+A test that passes alone and fails in its part depends on a file that ran before it, so run the whole part to see it. To change the number of parts, change the `part` list in `ci.yml` (1 to N, no gaps); the total follows from it. `test/unit/ci-workflow.test.ts` fails when the numbers have a gap, when `ci` does not wait for a job, or when a new Bun no longer runs every file exactly once. A new job goes in the `needs` list of `ci`, or its failure would not block a merge.
 
 On a pull request, a separate `changelog` job runs `bun run changelog:check HEAD^1` (#442): it fails when the PR changes `src/`, `drizzle/`, `Dockerfile`, `docker-compose*.yml` or `.env.example` without adding a fragment under `docs/changes/` (or changing `CHANGELOG.md`), unless the PR has the `skip-changelog` label, and on any malformed fragment. Its rules and the collector are unit-tested in `test/unit/changelog-fragments.test.ts`; see [docs/changes/README.md](changes/README.md).
 
-Total CI test time: about a minute and a half across all three tiers, almost all of it the integration tier (argon2id and real Postgres).
+A run takes about 4 minutes: `checks` and the slowest part need about the same, and they run side by side.
 
 ## Sample inbound mail (#486)
 
@@ -143,7 +159,7 @@ The recipient domain must be registered in BunMail (recipient validation answers
 
 ## Upgrading Bun
 
-The Dockerfile's `FROM oven/bun:<version>` lines are the one source of the Bun version (#447). Every workflow that sets up Bun (`ci.yml`, both jobs, and `dependabot-lockfile.yml`) reads it from there in a first step, which fails the job unless every stage names the same `X.Y.Z` version. Dependabot's `docker` ecosystem (`.github/dependabot.yml`) opens a weekly PR when a new `oven/bun` release is out, so a bump changes one file and CI runs on the new Bun in that same PR. Locally, match it with `bun upgrade` (or a private binary called by path).
+The Dockerfile's `FROM oven/bun:<version>` lines are the one source of the Bun version (#447). Every workflow that sets up this Bun reads it from there in a first step, which fails the job unless every stage names the same `X.Y.Z` version: the jobs of `ci.yml` through `.github/actions/bun-version`, `dependabot-lockfile.yml` with its own copy, because it has write access and must not run an action from a pull request. Dependabot's `docker` ecosystem (`.github/dependabot.yml`) opens a weekly PR when a new `oven/bun` release is out, so a bump changes one file and CI runs on the new Bun in that same PR. Locally, match it with `bun upgrade` (or a private binary called by path).
 
 **Merge rule for a Bun bump:** full CI green, then a check on the test server with the PR's image before merging: send an email, receive one inbound, authenticate over SMTP submission on 465, deliver to a DANE host, and `/health`. Bun releases have changed runtime behaviour BunMail depends on (the 1.4.4 upgrade changed how Postgres `infinity` timestamps decode, how a refused TLS handshake fails and what `getPeerCertificate(true)` returns), and CI cannot see real MX hosts or DNS.
 
