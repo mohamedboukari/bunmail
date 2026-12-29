@@ -11,8 +11,8 @@ import { Elysia } from "elysia";
  * Two Content-Security-Policies, chosen by path:
  *
  * - {@link PAGE_CSP} on the pages BunMail renders itself: the landing page
- *   (`/`), the dashboard (`/dashboard...`) and the unsubscribe pages
- *   (`/u/...`, #249), plus the HTML 404 page,
+ *   (`/`), the dashboard (`/dashboard...`), the unsubscribe pages
+ *   (`/u/...`, #249) and the mailbox setup pages (`/mailbox-setup`, #574), plus the HTML 404 page,
  *   which sets it on its own response (any path can 404). Since #255 part
  *   2 those pages load only BunMail's own stylesheet and script (no
  *   Tailwind CDN, no inline script, no `on*=` attribute), so
@@ -59,6 +59,11 @@ function isUnsubscribePath(pathname: string): boolean {
   return pathname.startsWith("/u/");
 }
 
+/** True for the public setup pages of a mailbox (`/mailbox-setup`, #574). */
+function isMailboxSetupPath(pathname: string): boolean {
+  return pathname === "/mailbox-setup" || pathname.startsWith("/mailbox-setup/");
+}
+
 /** True for the public open and click tracking endpoints (`/t/...`, #187). */
 function isTrackingPath(pathname: string): boolean {
   return pathname.startsWith("/t/");
@@ -87,18 +92,20 @@ export function securityHeaders(
   pathname: string,
   opts: { httpsBaseUrl: boolean },
 ): Record<string, string> {
+  /** Pages of BunMail's own that show an account's data or carry a token. */
+  const privatePage =
+    isDashboardPath(pathname) ||
+    isUnsubscribePath(pathname) ||
+    isMailboxSetupPath(pathname);
   const headers: Record<string, string> = {
-    "content-security-policy":
-      pathname === "/" || isDashboardPath(pathname) || isUnsubscribePath(pathname)
-        ? PAGE_CSP
-        : BASELINE_CSP,
+    "content-security-policy": pathname === "/" || privatePage ? PAGE_CSP : BASELINE_CSP,
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
     /** Not `no-referrer`: that makes browsers send `Origin: null` on same-origin POSTs (#215). */
     "referrer-policy": "same-origin",
   };
   if (opts.httpsBaseUrl) headers["strict-transport-security"] = HSTS;
-  if (isDashboardPath(pathname) || isUnsubscribePath(pathname)) {
+  if (privatePage) {
     headers["cache-control"] = "no-store";
   }
   /**

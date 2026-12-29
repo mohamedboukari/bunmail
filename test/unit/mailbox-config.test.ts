@@ -7,8 +7,8 @@ import { readMailboxSettings } from "../../src/config.ts";
  */
 
 const SECRET = "0123456789abcdef0123456789abcdef";
-const read = (url?: string, secret?: string, workspaceId?: string) =>
-  readMailboxSettings({ url, secret, workspaceId });
+const read = (url?: string, secret?: string, workspaceId?: string, imapHost?: string) =>
+  readMailboxSettings({ url, secret, workspaceId, imapHost });
 
 describe("readMailboxSettings", () => {
   test("neither the URL nor the secret: no mailbox server", () => {
@@ -22,11 +22,13 @@ describe("readMailboxSettings", () => {
       url: "http://mailbox:8080",
       secret: SECRET,
       workspaceId: "ws_default",
+      imapHost: null,
     });
     expect(read("https://mailbox.example.com", SECRET, " ws_0a1b2c ")).toEqual({
       url: "https://mailbox.example.com",
       secret: SECRET,
       workspaceId: "ws_0a1b2c",
+      imapHost: null,
     });
   });
 
@@ -75,6 +77,28 @@ describe("readMailboxSettings", () => {
       );
     },
   );
+
+  test("the host name mail apps read from", () => {
+    const host = (raw: string) =>
+      read("http://mailbox:8080", SECRET, undefined, raw)?.imapHost;
+    expect(host(" IMAP.Example.com ")).toBe("imap.example.com");
+    expect(host("a.co")).toBe("a.co");
+    expect(host("mail.xn--p1ai")).toBe("mail.xn--p1ai");
+    expect(host("  ")).toBeNull();
+    for (const bad of [
+      "mail.example.com:993",
+      "imaps://mail.example.com",
+      "localhost",
+      "10.0.0.5",
+      "-a.example.com",
+      "a..example.com",
+      "mail.example.com.",
+      `${"a".repeat(64)}.example.com`,
+      "mail.example.com</string>",
+    ]) {
+      expect(() => host(bad)).toThrow(/MAILBOX_IMAP_HOST/);
+    }
+  });
 
   test("an error never repeats the secret or the URL", () => {
     const messages: string[] = [];

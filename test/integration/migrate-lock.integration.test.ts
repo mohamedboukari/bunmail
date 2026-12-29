@@ -121,8 +121,8 @@ describe("migration advisory lock (#175)", () => {
       const db = new SQL({ url, max: 1 });
       await db.unsafe(`CREATE TABLE "domains" (id text)`);
 
-      /** Bun's .rejects blocks until the promise settles, so the run is over here. */
-      expect(runMigrations(url)).rejects.toThrow();
+      /** Awaited, so the run is over before the lock is checked. */
+      await expect(runMigrations(url)).rejects.toThrow();
       expect(await lockIsFree(url)).toBe(true);
 
       await db.unsafe(`DROP TABLE "domains"`);

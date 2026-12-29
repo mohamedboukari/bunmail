@@ -108,7 +108,7 @@ A day's count is the sum of its rows, at most 17 per workspace and day, never pu
 
 | Table | Column |
 |---|---|
-| `api_keys`, `domains`, `emails`, `templates`, `suppressions`, `webhooks`, `inbound_emails`, `dmarc_reports`, `email_tombstones`, `workspace_usage` | NOT NULL, FK `workspaces` RESTRICT, no default (`workspaceIdColumn()`) |
+| `api_keys`, `domains`, `emails`, `templates`, `suppressions`, `webhooks`, `inbound_emails`, `dmarc_reports`, `email_tombstones`, `workspace_usage`, `mailbox_setup_links` (#574) | NOT NULL, FK `workspaces` RESTRICT, no default (`workspaceIdColumn()`) |
 | `audit_events` | nullable (`optionalWorkspaceIdColumn()`): a workspace action has one, an instance action (a sign-in, an account change) none |
 | `user_tokens` | nullable: invitations invite into a workspace; setup and password-reset tokens have none |
 

@@ -17,6 +17,7 @@ import { purgeOldEmailEvents } from "../../emails/services/email-events.service.
 import { config } from "../../../config.ts";
 import { logger } from "../../../utils/logger.ts";
 import { loggableError } from "../../../utils/db-error.ts";
+import { purgeOldSetupLinks } from "../../mailboxes/services/mailbox-setup-link.service.ts";
 import { runWithLogContext } from "../../../utils/log-context.ts";
 
 /**
@@ -189,9 +190,21 @@ export async function runEmailEventsRetention(): Promise<{ deleted: number }> {
 }
 
 /**
+ * Deletes the setup links of mailboxes (#574) whose time ended over 30 days
+ * ago. Housekeeping only: an ended link does not work anyway.
+ */
+export async function runSetupLinkSweep(): Promise<{ deleted: number }> {
+  const deleted = await purgeOldSetupLinks();
+  if (deleted > 0) {
+    logger.info("Old mailbox setup link sweep completed", { deleted });
+  }
+  return { deleted };
+}
+
+/**
  * One purge cycle (trash, tombstone retention, expired sessions, stale
  * sign-in devices, audit log retention, expired idempotency keys, open
- * and click event retention) in its own log context (#284), so every
+ * and click event retention, old mailbox setup links) in its own log context (#284), so every
  * line it writes carries `job: "purge"`.
  */
 function runCycle(): Promise<PromiseSettledResult<unknown>[]> {
@@ -204,6 +217,7 @@ function runCycle(): Promise<PromiseSettledResult<unknown>[]> {
       runAuditRetention(),
       runIdempotencyKeySweep(),
       runEmailEventsRetention(),
+      runSetupLinkSweep(),
     ]),
   );
 }

@@ -290,8 +290,8 @@ describe("loadMmdbLookup", () => {
   });
 
   test("a missing or corrupt file throws", async () => {
-    expect(loadMmdbLookup(join(dir, "missing.mmdb"))).rejects.toThrow();
-    expect(loadMmdbLookup(join(dir, "corrupt.mmdb"))).rejects.toThrow();
+    await expect(loadMmdbLookup(join(dir, "missing.mmdb"))).rejects.toThrow();
+    await expect(loadMmdbLookup(join(dir, "corrupt.mmdb"))).rejects.toThrow();
   });
 });
 
@@ -357,7 +357,7 @@ describe("fetchIpinfoLocation", () => {
 
   test("a non-2xx answer throws, with the status only", async () => {
     const fetch = fakeFetch(() => new Response("rate limited", { status: 429 }));
-    expect(fetchIpinfoLocation("8.8.8.8", TOKEN, fetch.impl)).rejects.toThrow(
+    await expect(fetchIpinfoLocation("8.8.8.8", TOKEN, fetch.impl)).rejects.toThrow(
       "ipinfo answered HTTP 429",
     );
   });
@@ -367,7 +367,7 @@ describe("fetchIpinfoLocation", () => {
     const declared = fakeFetch(
       () => new Response(big, { headers: { "content-length": String(big.length) } }),
     );
-    expect(fetchIpinfoLocation("8.8.8.8", TOKEN, declared.impl)).rejects.toThrow(
+    await expect(fetchIpinfoLocation("8.8.8.8", TOKEN, declared.impl)).rejects.toThrow(
       "too large",
     );
     const streamed = fakeFetch(
@@ -381,14 +381,14 @@ describe("fetchIpinfoLocation", () => {
           }),
         ),
     );
-    expect(fetchIpinfoLocation("8.8.8.8", TOKEN, streamed.impl)).rejects.toThrow(
+    await expect(fetchIpinfoLocation("8.8.8.8", TOKEN, streamed.impl)).rejects.toThrow(
       "too large",
     );
   });
 
   test("invalid JSON throws", async () => {
     const fetch = fakeFetch(() => new Response("<html>"));
-    expect(fetchIpinfoLocation("8.8.8.8", TOKEN, fetch.impl)).rejects.toThrow(
+    await expect(fetchIpinfoLocation("8.8.8.8", TOKEN, fetch.impl)).rejects.toThrow(
       "invalid JSON",
     );
   });
@@ -407,7 +407,7 @@ describe("fetchIpinfoLocation", () => {
 
     const timeout: GeoipFetch = () =>
       Promise.reject(new DOMException("The operation timed out.", "TimeoutError"));
-    expect(fetchIpinfoLocation("8.8.8.8", TOKEN, timeout)).rejects.toThrow(
+    await expect(fetchIpinfoLocation("8.8.8.8", TOKEN, timeout)).rejects.toThrow(
       "ipinfo request failed (TimeoutError)",
     );
   });

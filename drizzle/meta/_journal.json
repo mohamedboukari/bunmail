@@ -435,6 +435,13 @@
       "when": 1798113116220,
       "tag": "0061_bounce_event_once",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798474251166,
+      "tag": "0062_mailbox_setup_links",
+      "breakpoints": true
     }
   ]
 }

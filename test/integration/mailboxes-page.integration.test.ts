@@ -37,6 +37,7 @@ const configured = (workspaceId = "ws_default") => ({
   url: fake.url,
   secret: MAILBOX_SECRET,
   workspaceId,
+  imapHost: null,
 });
 
 beforeAll(async () => {
@@ -128,6 +129,8 @@ const EVERY_ROUTE: [string, Record<string, string>?][] = [
   [`${PAGE}/1/enable`, {}],
   [`${PAGE}/1/delete`, { confirm: "eve@example.com" }],
   [`${PAGE}/1/devices/2/revoke`, {}],
+  [`${PAGE}/1/setup-link`, {}],
+  [`${PAGE}/1/setup-link/revoke`, {}],
 ];
 
 describe("who can open it", () => {
@@ -503,5 +506,5 @@ describe("a server in trouble", () => {
 
 test("every banner of the page has its text", () => {
   const codes = Object.keys(FLASH_MESSAGES).filter((code) => code.startsWith("mailbox_"));
-  expect(codes).toHaveLength(16);
+  expect(codes).toHaveLength(22);
 });

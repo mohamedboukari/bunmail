@@ -123,6 +123,9 @@ recordAuditEvent(input, tx?)
 | `suppression.created` / `deleted` | api_key or user | suppression (label: the address) | `reason` |
 | `mailbox.created` / `disabled` / `enabled` / `deleted` (#574) | user | mailbox (label: its address) | none; when the mailbox server did not say whether it was done: outcome `failure`, `reason` |
 | `mailbox.device_revoked` (#574) | user | mailbox_device (label: the address and the device's name) | same |
+| `mailbox.setup_link_created` (#574) | user | mailbox (label: its address) | `expiresAt`, `replaced` (whether it ended one still waiting) |
+| `mailbox.setup_link_revoked` (#574) | user | mailbox | `reason`: `by_admin`, `mailbox_disabled` or `mailbox_deleted`. A link that expires or is replaced has no event of its own |
+| `mailbox.device_added` (#574) | system `setup link` (the person has no account; IP and user agent are theirs) | mailbox_device (label: the address and the device's name) | none; outcome `failure` and `reason` when the mailbox server did not say whether it was made |
 | `audit_log.purged` | system (`retention purge`) | audit_log | `deleted`, `retentionDays` |
 | `export.downloaded` (#430) | user (an admin or the owner) | none | `table`, `filters` (the names of the page filters it followed, never their values), `rows`, `truncated`: what the server produced, not what the client received (the server runs a few MB ahead); `failure` when the database failed, a cell could not be written or the client went away; a refused export is `failure` with `rows: 0` and `reason` `rate_limited` (the per-user budget) or `busy` (no free export slot); a request started by another site (`Sec-Fetch-Site`) is not recorded |
 

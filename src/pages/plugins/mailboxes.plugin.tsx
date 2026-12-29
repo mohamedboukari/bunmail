@@ -4,10 +4,13 @@ import { MailboxDetailPage, MailboxesPage } from "../routes/mailboxes.tsx";
 import { dashboardAudit } from "../lib/audit.ts";
 import { FLASH_QUERY, flashUrl, toFlash } from "../lib/flash.ts";
 import type { FlashCode } from "../lib/flash-codes.ts";
-import { redirect } from "../lib/responses.ts";
+import { redirect, setNoStore } from "../lib/responses.ts";
+import { revealOwnerOf } from "../lib/reveal-owner.ts";
+import { consumeRevealSecret, stashRevealSecret } from "../reveal-store.ts";
 import type { GuardedDashboard } from "../lib/session-guard.ts";
 import { listDomainsInWorkspace } from "../../modules/domains/services/domain.service.ts";
 import * as mailboxService from "../../modules/mailboxes/services/mailbox-admin.service.ts";
+import { latestSetupLink } from "../../modules/mailboxes/services/mailbox-setup-link.service.ts";
 import { isMailboxFailure } from "../../modules/mailboxes/services/mailbox-client.service.ts";
 import type {
   MailboxChange,
@@ -27,7 +30,11 @@ const CHANGE_LIMIT_SEC = 70;
 
 /** The banner of every way a change can end without being confirmed. */
 const REASON_FLASH: Record<
-  MailboxRefusal | MailboxFailure | "domain_not_in_workspace",
+  | MailboxRefusal
+  | MailboxFailure
+  | "domain_not_in_workspace"
+  | "no_base_url"
+  | "sending_not_ready",
   FlashCode
 > = {
   mailbox_not_found: "mailbox_not_found",
@@ -36,6 +43,12 @@ const REASON_FLASH: Record<
   invalid_address: "mailbox_invalid_address",
   not_confirmed: "mailbox_not_confirmed",
   domain_not_in_workspace: "mailbox_domain_not_in_workspace",
+  mailbox_disabled: "mailbox_setup_link_disabled",
+  no_base_url: "mailbox_setup_link_no_base_url",
+  sending_not_ready: "mailbox_setup_link_no_sending",
+  /** Only a person with a setup link names a device. */
+  device_name_taken: "mailbox_server_unexpected",
+  invalid_device_name: "mailbox_server_unexpected",
   unreachable: "mailbox_server_unreachable",
   secret_refused: "mailbox_server_secret_refused",
   no_answer: "mailbox_server_no_answer",
@@ -136,21 +149,34 @@ export function mailboxPages(app: GuardedDashboard) {
 
       /**
        * GET /dashboard/mailboxes/:id
-       * One mailbox: its devices, and what can be done with it.
+       * One mailbox: its devices, its setup link, and what can be done with
+       * it. Right after a link was made, the link itself, once.
        */
       .get(
         "/mailboxes/:id",
         async ({ params, query, auth, set }) => {
+          setNoStore(set);
           const id = parseId(params.id);
           if (id === null) return redirect(set, flashUrl(LIST, "mailbox_not_found"));
-          const details = await mailboxService.getMailbox(auth.workspaceId, id);
+          const [details, setupLink] = await Promise.all([
+            mailboxService.getMailbox(auth.workspaceId, id),
+            latestSetupLink(auth.workspaceId, id),
+          ]);
           if (!details.ok && !isMailboxFailure(details.reason)) {
             return redirect(set, flashUrl(LIST, REASON_FLASH[details.reason]));
           }
           if (!details.ok) set.status = 503;
+          const revealedLink = await consumeRevealSecret(
+            query.reveal,
+            "mailbox_setup_link",
+            revealOwnerOf(auth),
+          );
           return (
             <MailboxDetailPage
+              mailboxId={id}
               details={details}
+              setupLink={setupLink}
+              revealedLink={revealedLink}
               flash={toFlash(query.flash, query.flashN)}
             />
           );
@@ -158,7 +184,7 @@ export function mailboxPages(app: GuardedDashboard) {
         {
           beforeHandle: [adminGuard, mailboxGuard],
           params: MAILBOX_PARAMS,
-          query: t.Object(FLASH_QUERY),
+          query: t.Object({ ...FLASH_QUERY, reveal: t.Optional(t.String()) }),
         },
       )
 
@@ -214,6 +240,52 @@ export function mailboxPages(app: GuardedDashboard) {
           params: MAILBOX_PARAMS,
           body: t.Object({ confirm: t.String({ maxLength: 320 }) }),
         },
+      )
+
+      /**
+       * POST /dashboard/mailboxes/:id/setup-link
+       * Makes a link with which the person adds a device, and shows it once.
+       * It replaces the one still waiting.
+       */
+      .post(
+        "/mailboxes/:id/setup-link",
+        async ({ params, set, auth, request, server }) => {
+          const id = parseId(params.id);
+          if (id === null) return redirect(set, flashUrl(LIST, "mailbox_not_found"));
+          const audit = dashboardAudit(auth, request, server);
+          const result = await mailboxService.createSetupLink(audit, id);
+          if (!result.ok) {
+            const next = result.reason === "mailbox_not_found" ? LIST : `${LIST}/${id}`;
+            return redirect(set, flashUrl(next, REASON_FLASH[result.reason]));
+          }
+          const reveal = await stashRevealSecret(
+            result.url,
+            "mailbox_setup_link",
+            revealOwnerOf(auth),
+          );
+          const next = flashUrl(`${LIST}/${id}`, "mailbox_setup_link_created");
+          return redirect(set, `${next}&reveal=${reveal}`);
+        },
+        { beforeHandle: [adminGuard, mailboxGuard], params: MAILBOX_PARAMS },
+      )
+
+      /** POST /dashboard/mailboxes/:id/setup-link/revoke: the waiting link stops working. */
+      .post(
+        "/mailboxes/:id/setup-link/revoke",
+        async ({ params, set, auth, request, server }) => {
+          const id = parseId(params.id);
+          if (id === null) return redirect(set, flashUrl(LIST, "mailbox_not_found"));
+          const audit = dashboardAudit(auth, request, server);
+          const ended = await mailboxService.revokeSetupLink(audit, id);
+          return redirect(
+            set,
+            flashUrl(
+              `${LIST}/${id}`,
+              ended ? "mailbox_setup_link_revoked" : "mailbox_setup_link_gone",
+            ),
+          );
+        },
+        { beforeHandle: [adminGuard, mailboxGuard], params: MAILBOX_PARAMS },
       )
 
       /** POST /dashboard/mailboxes/:id/devices/:deviceId/revoke: cuts off one device. */

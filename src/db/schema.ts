@@ -25,6 +25,7 @@ export { users } from "../modules/users/models/user.schema.ts";
 export { userCredentials } from "../modules/users/models/user-credential.schema.ts";
 export { sessions } from "../modules/users/models/session.schema.ts";
 export { sessionTokenHistory } from "../modules/users/models/session-token-history.schema.ts";
+export { mailboxSetupLinks } from "../modules/mailboxes/models/mailbox-setup-link.schema.ts";
 export { userTokens } from "../modules/users/models/user-token.schema.ts";
 export { userDevices } from "../modules/users/models/user-device.schema.ts";
 export { userRecoveryCodes } from "../modules/users/models/user-recovery-code.schema.ts";
