@@ -88,7 +88,7 @@ describe("SMTP submission: authentication", () => {
   });
 
   test("an invalid API key is rejected and queues nothing", async () => {
-    expect(
+    await expect(
       transport("bm_live_totally_invalid_key").sendMail({
         from: "hello@unregistered.test",
         to: "user@example.org",
@@ -108,7 +108,7 @@ describe("SMTP submission: authentication", () => {
       await import("../../src/modules/api-keys/models/api-key.schema.ts");
     await db.update(apiKeys).set({ isActive: false }).where(eq(apiKeys.id, id));
 
-    expect(
+    await expect(
       transport(rawKey).sendMail({
         from: "hello@unregistered.test",
         to: "user@example.org",
@@ -143,7 +143,7 @@ describe("SMTP submission: authentication", () => {
         await import("../../src/modules/api-keys/models/api-key.schema.ts");
       await db.update(apiKeys).set({ isActive: false }).where(eq(apiKeys.id, id));
 
-      expect(session.sendMail({ ...message, subject: "after" })).rejects.toThrow(
+      await expect(session.sendMail({ ...message, subject: "after" })).rejects.toThrow(
         /revoked/,
       );
     } finally {

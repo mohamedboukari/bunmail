@@ -28,7 +28,7 @@ describe("createWebhook: SSRF guard", () => {
       "https://10.0.0.5/hook",
       "https://127.0.0.1/hook",
     ]) {
-      expect(
+      await expect(
         createWebhook({ url, events: ["email.sent"] }, apiKeyId),
       ).rejects.toBeInstanceOf(BlockedUrlError);
     }
@@ -39,7 +39,7 @@ describe("createWebhook: SSRF guard", () => {
 
   test("rejects http when insecure http isn't opted in (default)", async () => {
     const { id: apiKeyId } = await seed.apiKey({ isAdmin: true });
-    expect(
+    await expect(
       createWebhook({ url: "http://1.1.1.1/hook", events: ["email.sent"] }, apiKeyId),
     ).rejects.toThrow(/https/);
   });

@@ -88,7 +88,7 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
       },
       { workspaceId: "ws_default" },
     );
-    expect(
+    await expect(
       createEmail(
         {
           from: "ceo@example.com",
@@ -135,7 +135,7 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
     );
 
     /** Blocked before adding. */
-    expect(
+    await expect(
       createEmail(
         { from: "ceo@example.com", to: "user@example.org", subject: "1", text: "hello" },
         apiKey.id,
@@ -162,7 +162,7 @@ describe("createEmail: allowed-senders gate (covers REST + SMTP)", () => {
       { allowedSenders: ["noreply@example.com"] },
       { workspaceId: "ws_default" },
     );
-    expect(
+    await expect(
       createEmail(
         { from: "ceo@example.com", to: "user@example.org", subject: "3", text: "hello" },
         apiKey.id,
@@ -182,7 +182,7 @@ describe("SMTP submission respects the allowlist (live server)", () => {
     );
 
     /** Disallowed From → SMTP rejects (createEmail throws → 550). */
-    expect(
+    await expect(
       transport(rawKey).sendMail({
         from: "ceo@example.com",
         to: "user@example.org",

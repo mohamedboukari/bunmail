@@ -106,7 +106,7 @@ describe("createEmail rejects revoked keys", () => {
     const { id: apiKeyId } = await seed.apiKey();
     await revoke(apiKeyId);
 
-    expect(
+    await expect(
       createEmail(
         {
           from: "hello@unregistered.test",
