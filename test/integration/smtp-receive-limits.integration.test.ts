@@ -125,7 +125,10 @@ async function startReceiver(
 }
 
 async function storedSubjects(): Promise<(string | null)[]> {
-  const rows = await db.select({ subject: inboundEmails.subject }).from(inboundEmails);
+  const rows = await db
+    .select({ subject: inboundEmails.subject })
+    .from(inboundEmails)
+    .orderBy(inboundEmails.subject);
   return rows.map((row) => row.subject);
 }
 
@@ -215,7 +218,7 @@ describe("messages being received", () => {
     await again.startMessage();
     again.write(`${message("large again", 100 * KB)}.\r\n`);
     await again.reply(250);
-    expect((await storedSubjects()).toSorted()).toEqual(["held", "large again", "small"]);
+    expect(await storedSubjects()).toEqual(["held", "large again", "small"]);
   });
 
   test("a client that leaves in the middle gives its bytes back", async () => {
