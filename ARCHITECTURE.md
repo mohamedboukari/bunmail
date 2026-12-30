@@ -310,6 +310,7 @@ bunmail/
 │   │   │   │   ├── smtp-receiver-data.service.ts ← DATA: unsubscribe, return-path, feedback, bounce, DMARC, storage, notification
 │   │   │   │   ├── smtp-receiver-store.service.ts ← One inbound row per workspace + its `email.received`, in one transaction (#184, #521)
 │   │   │   │   ├── recipient-workspaces.service.ts ← Envelope recipients split by the workspace owning their domain (#521)
+│   │   │   │   ├── sending-server.ts ← IP address, HELO name and MAIL FROM of the server that delivered a message (#585)
 │   │   │   │   ├── connection-limit.ts   ← Per-IP connection rate limit, shared store (#185)
 │   │   │   │   ├── arf-parser.service.ts ← Pure ARF (RFC 5965) feedback-report parser (#191)
 │   │   │   │   ├── feedback-handler.service.ts ← Message-ID link, recipient choice, complaint / opt-out, webhook (#191)
@@ -1037,9 +1038,12 @@ Retention: finished rows (`delivered` and `failed`) are deleted by the worker's 
 |--------------|----------------|---------------------------------|
 | id           | varchar(36)    | PK, prefixed `inb_`            |
 | workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
-| from_address | varchar(255)   | NOT NULL                        |
+| from_address | varchar(255)   | NOT NULL: first `From:` header address, display only |
 | to_address   | varchar(255)   | NOT NULL: first `To:` header address, display only (#506) |
 | envelope_recipients | jsonb   | NOT NULL, default `[]`: every accepted RCPT TO, lowercased, deduplicated (#506) |
+| remote_ip    | varchar(45)    | nullable: IP address of the sending server (#585) |
+| helo         | text           | nullable: its HELO/EHLO name, not verified (#585) |
+| envelope_from | text          | nullable: MAIL FROM, `''` for the null sender (#585) |
 | subject      | varchar(500)   | nullable                        |
 | html         | text           | nullable                        |
 | text_content | text           | nullable                        |

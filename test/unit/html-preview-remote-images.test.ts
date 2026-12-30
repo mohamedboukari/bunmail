@@ -378,6 +378,9 @@ const inboundEmail = {
   references: null,
   inReplyToEmailId: null,
   envelopeRecipients: [],
+  envelopeFrom: null,
+  remoteIp: null,
+  helo: null,
 };
 
 describe("detail pages (#419)", () => {

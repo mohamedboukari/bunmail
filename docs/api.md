@@ -903,6 +903,15 @@ Each item carries `to` and `envelopeRecipients` (#506):
 - `to`: the first address of the message's `To:` header (the envelope recipient when it has none). The sender writes that header, so use it for display only.
 - `envelopeRecipients`: every address the message was accepted for (RCPT TO), lowercased and deduplicated, in the order the sending server gave them. BCC recipients and aliases appear here and nowhere in the headers. Route or match mailboxes on this field. `[]` for mail received before BunMail stored it.
 
+And who delivered it (#585), as the SMTP session saw it:
+
+- `from`: the first address of the message's `From:` header (the envelope sender when it has none). The sender writes that header, so use it for display only.
+- `envelopeFrom`: the envelope sender (MAIL FROM). `""` is the null sender (`<>`) of bounces and other automatic mail.
+- `remoteIp`: the IP address of the server that connected, IPv4 or IPv6.
+- `helo`: the name that server gave in HELO/EHLO, lowercased. It is a claim: nothing checks it.
+
+Use these to check SPF, IP blocklists or spam, and never the `Received` or `Return-Path` headers of the raw message: BunMail does not add its own, so all of them come from the sender's side. All three are `null` for mail received before BunMail stored them.
+
 ---
 
 #### `GET /api/v1/inbound/:id`

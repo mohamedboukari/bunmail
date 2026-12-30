@@ -20,7 +20,11 @@ export const inboundEmails = pgTable(
     /** The workspace that owns this row (#508); see `workspaceIdColumn`. */
     workspaceId: workspaceIdColumn(),
 
-    /** Envelope sender (MAIL FROM) */
+    /**
+     * The first address of the message's `From:` header, or the envelope
+     * sender when it has none. The sender writes that header: display only.
+     * The envelope sender is `envelopeFrom` (#585).
+     */
     fromAddress: varchar("from_address", { length: 255 }).notNull(),
 
     /**
@@ -40,6 +44,21 @@ export const inboundEmails = pgTable(
      * column existed: their envelope was never stored.
      */
     envelopeRecipients: jsonb<string[]>("envelope_recipients").notNull().default([]),
+
+    /*
+     * Who delivered the message (#585), from the SMTP session and never from
+     * its headers: see `services/sending-server.ts`. Null on rows received
+     * before the columns existed.
+     */
+
+    /** IP address of the server that connected, IPv4 or IPv6. */
+    remoteIp: varchar("remote_ip", { length: 45 }),
+
+    /** The name that server gave in HELO/EHLO, lowercase: a claim, not verified. */
+    helo: text("helo"),
+
+    /** Envelope sender (MAIL FROM); an empty string is the null sender (`<>`). */
+    envelopeFrom: text("envelope_from"),
 
     /** Parsed subject line */
     subject: varchar("subject", { length: 500 }),

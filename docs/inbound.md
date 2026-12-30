@@ -61,6 +61,7 @@ src/modules/inbound/
 │   ├── smtp-receiver-data.service.ts ← DATA: unsubscribe, return-path, feedback, bounce and DMARC branches, storage, notification
 │   ├── smtp-receiver-store.service.ts ← storeInboundEmails: one row per workspace and its `email.received` event, in one transaction (#184, #521)
 │   ├── recipient-workspaces.service.ts ← Splits the envelope recipients by the workspace owning their domain (#521)
+│   ├── sending-server.ts           ← IP address, HELO name and MAIL FROM of the server that delivered a message (#585)
 │   ├── connection-limit.ts          ← per-IP connection rate limit in the shared store (#185)
 │   ├── arf-parser.service.ts        ← Pure ARF feedback-report parser (#191)
 │   ├── feedback-handler.service.ts  ← Feedback report → complaint / opt-out suppression + webhook (#191)
@@ -96,9 +97,12 @@ Table: `inbound_emails`
 |--------------|----------------|----------------------------|
 | id           | varchar(36)    | PK, prefixed `inb_`       |
 | workspace_id | varchar(36) | NOT NULL, FK → `workspaces.id` `RESTRICT`: The owning workspace (#514) |
-| from_address | varchar(255)   | NOT NULL                   |
+| from_address | varchar(255)   | NOT NULL: the first `From:` header address (envelope sender when there is no `From:`); set by the sender, display only |
 | to_address   | varchar(255)   | NOT NULL: the first `To:` header address (envelope recipient when there is no `To:`); set by the sender, display only (#506) |
 | envelope_recipients | jsonb   | NOT NULL, default `[]`: every RCPT TO the message was accepted for, lowercased, deduplicated, BCC and aliases included, BunMail's `unsub+` / `b+` addresses left out; `[]` on rows received before #506 |
+| remote_ip    | varchar(45)    | nullable: IP address of the server that connected (#585, migration `0063`); null on older rows, like the next two |
+| helo         | text           | nullable: the name it gave in HELO/EHLO, lowercased, not verified (#585) |
+| envelope_from | text          | nullable: MAIL FROM, `''` for the null sender (#585) |
 | subject      | varchar(500)   | nullable                   |
 | html         | text           | nullable                   |
 | text_content | text           | nullable                   |
@@ -221,7 +225,7 @@ Layers 1 to 3 fail open on errors (DNS timeout, DB unreachable). This means legi
 1. Client connects → rate limit check (memory, or one Redis round trip) → DNSBL check (DNS lookup); with a certificate it may then upgrade with STARTTLS (#414)
 2. RCPT TO command → `unsub+<token>` addresses (#249) and `b+` return paths (#236) verified, others validated against registered domains
 3. DATA command → `unsub+` recipients suppressed (#249), mail to verified return paths handled (DSNs bounce the bound recipient, the rest is dropped, #236), feedback-loop reports handled (#191), DSNs to any other address dropped, then the message is parsed with `mailparser`
-4. Sender, recipient, subject, HTML, text, raw message, the validated threading ids and the link to the email it replies to (#192) stored in `inbound_emails`, **one row per workspace** that owns a recipient's domain (#521): each row lists only its workspace's `envelope_recipients`, so a recipient that is not in the message's own headers (BCC) never shows to the other workspace; `To:` and `Cc:` stay readable in both, as in any copy of an email. A domain that is not registered (accepted only with `SMTP_RECIPIENT_VALIDATION=false`) belongs to the default workspace
+4. Sender, recipient, the address and HELO name of the sending server and its MAIL FROM (#585), subject, HTML, text, raw message, the validated threading ids and the link to the email it replies to (#192) stored in `inbound_emails`, **one row per workspace** that owns a recipient's domain (#521): each row lists only its workspace's `envelope_recipients`, so a recipient that is not in the message's own headers (BCC) never shows to the other workspace; `To:` and `Cc:` stay readable in both, as in any copy of an email. A domain that is not registered (accepted only with `SMTP_RECIPIENT_VALIDATION=false`) belongs to the default workspace
 5. `email.received` enqueued per row for the webhooks of its workspace's admin keys, in the same transaction as step 4 (`storeInboundEmails`, #184): every row and event is stored or none is; a failure is logged (`Inbound email not stored`) and answered `451`, so the sender retries
 6. If the recipient domain has a `notify_email` set, a summary notification email is sent (fire-and-forget), see below
 

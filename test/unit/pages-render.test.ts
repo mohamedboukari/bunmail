@@ -177,6 +177,9 @@ const inboundEmail = {
   references: null,
   inReplyToEmailId: null,
   envelopeRecipients: [],
+  envelopeFrom: null,
+  remoteIp: null,
+  helo: null,
 };
 
 const template = {

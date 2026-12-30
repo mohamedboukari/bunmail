@@ -9,6 +9,7 @@ import type {
  */
 export interface SerializedInboundEmail {
   id: string;
+  /** The first `From:` header address (set by the sender): display only. */
   from: string;
   /** The first `To:` header address (set by the sender): display only. */
   to: string;
@@ -18,6 +19,12 @@ export interface SerializedInboundEmail {
    * BunMail stored it.
    */
   envelopeRecipients: string[];
+  /** MAIL FROM (#585); `""` is the null sender, null is not recorded. */
+  envelopeFrom: string | null;
+  /** IP address of the server that delivered the message (#585), or null. */
+  remoteIp: string | null;
+  /** The name that server gave in HELO/EHLO (#585), not verified, or null. */
+  helo: string | null;
   subject: string | null;
   html: string | null;
   text: string | null;
@@ -63,6 +70,9 @@ export function serializeInboundEmail(
     from: email.fromAddress,
     to: email.toAddress,
     envelopeRecipients: email.envelopeRecipients,
+    envelopeFrom: email.envelopeFrom,
+    remoteIp: email.remoteIp,
+    helo: email.helo,
     subject: email.subject,
     html: email.html,
     text: email.textContent,
