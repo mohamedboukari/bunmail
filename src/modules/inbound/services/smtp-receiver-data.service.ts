@@ -1,5 +1,4 @@
 import type { SMTPServerOptions } from "smtp-server";
-import { simpleParser } from "mailparser";
 import {
   storeInboundEmails,
   type NewInboundEmail,
@@ -7,6 +6,8 @@ import {
 import { groupRecipientsByWorkspace } from "./recipient-workspaces.service.ts";
 import { normalizeEnvelopeRecipients } from "./envelope-recipients.ts";
 import { sendingServerOf } from "./sending-server.ts";
+import type { ReceiveBuffer } from "./smtp-limits.ts";
+import { parseMessage } from "./parse-message.ts";
 import { generateId } from "../../../utils/id.ts";
 import { resolveUnsubscribeRecipient } from "./smtp-receiver-handlers.service.ts";
 import {
@@ -47,12 +48,18 @@ export const MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
 
 /**
  * The DATA handler of the inbound receiver, for `start()` to spread into its
- * `SMTPServer` options. `notifyDeps` are the ones `start()` was given.
+ * `SMTPServer` options. `notifyDeps` are the ones `start()` was given,
+ * `buffer` counts the bytes of the messages in memory (#587), per client too
+ * unless `limitClient` is false.
  */
 export function receiverDataHandler({
   notifyDeps,
+  buffer,
+  limitClient,
 }: {
   notifyDeps: InboundNotifyDeps;
+  buffer: ReceiveBuffer;
+  limitClient: boolean;
 }): Pick<SMTPServerOptions, "onData"> {
   return {
     /**
@@ -61,6 +68,7 @@ export function receiverDataHandler({
      * and fires an `email.received` webhook event.
      */
     onData(stream, session, callback) {
+      const buffered = buffer.message(session.remoteAddress, limitClient);
       /** The message's trace span (#363), ended with the reply it gets. */
       const reply = sessionSpans.message(
         session.id,
@@ -69,6 +77,7 @@ export function receiverDataHandler({
       );
       /** Every outcome goes through here; a success counts as an accepted message (#362). */
       const done = (error?: Error | null): void => {
+        buffered.release();
         if (!error) recordSmtpMessageAccepted("inbound");
         reply(error);
       };
@@ -83,6 +92,22 @@ export function receiverDataHandler({
          * after we call `stream.unpipe()` / `destroy()`.
          */
         let aborted = false;
+        /** Refuses the message while it still arrives, and drops what is there. */
+        const refuse = (error: Error): void => {
+          aborted = true;
+          chunks.length = 0;
+          stream.unpipe();
+          stream.resume();
+          done(error);
+        };
+
+        /** A client that leaves in the middle: there is no `end` and no reply. */
+        stream.once("close", () => {
+          if (stream.readableEnded) return;
+          aborted = true;
+          chunks.length = 0;
+          buffered.release();
+        });
 
         stream.on("data", (chunk: Buffer) => {
           inSession(session, () => {
@@ -96,17 +121,25 @@ export function receiverDataHandler({
              * push bytes anyway. Drain the rest, log, and reject with 552.
              */
             if (totalBytes > MAX_MESSAGE_BYTES) {
-              aborted = true;
               logger.warn("SMTP DATA rejected: message exceeds size cap", {
                 ip: session.remoteAddress,
                 totalBytes,
                 cap: MAX_MESSAGE_BYTES,
               });
-              /** Drop accumulated chunks to free memory before the error. */
-              chunks.length = 0;
-              stream.unpipe();
-              stream.resume();
-              done(smtpError("Message size exceeds limit", 552, "too_large"));
+              refuse(smtpError("Message size exceeds limit", 552, "too_large"));
+              return;
+            }
+
+            /** Too much mail at once (#587): the sender keeps it and tries again. */
+            if (!buffered.add(chunk.length)) {
+              logger.warn("SMTP DATA rejected: too much mail is being received", {
+                ip: session.remoteAddress,
+                totalBytes,
+                bufferedBytes: buffer.bytes,
+              });
+              refuse(
+                smtpError("Too busy for this message, try again later", 452, "busy"),
+              );
               return;
             }
 
@@ -230,7 +263,7 @@ export function receiverDataHandler({
                  * first corrupted 8-bit parts in other charsets before
                  * mailparser could apply each part's own charset.
                  */
-                const parsed = await simpleParser(rawBytes);
+                const parsed = await parseMessage(rawBytes);
 
                 /**
                  * A DSN sent to a regular address, not to a signed return path

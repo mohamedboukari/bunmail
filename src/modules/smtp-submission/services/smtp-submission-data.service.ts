@@ -3,7 +3,6 @@ import type {
   SMTPServerDataStream,
   SMTPServerSession,
 } from "smtp-server";
-import { simpleParser } from "mailparser";
 import type { AddressObject } from "mailparser";
 import { config } from "../../../config.ts";
 import { logger } from "../../../utils/logger.ts";
@@ -12,6 +11,7 @@ import { redactEmail } from "../../../utils/redact.ts";
 import { createEmail } from "../../emails/services/email.service.ts";
 import { splitToList } from "../../emails/services/recipient-limits.ts";
 import { MAX_ADDRESS_LENGTH } from "../../../utils/recipients.ts";
+import { parseMessage } from "../../inbound/services/parse-message.ts";
 import { SuppressedRecipientError } from "../../suppressions/errors.ts";
 import {
   AttachmentsTooLargeError,
@@ -184,9 +184,10 @@ export function submissionDataHandler({
                  * Raw bytes, not a UTF-8 string: each part keeps its charset
                  * (#250). `keepCidLinks`: the HTML's `cid:` references stay as
                  * they are (#181), pointing at the inline parts relayed with
-                 * their Content-ID, instead of being inlined as data URLs.
+                 * their Content-ID, instead of being inlined as data URLs. HTML
+                 * too long to convert gets its text from the send pipeline (#587).
                  */
-                const parsed = await simpleParser(Buffer.concat(chunks), {
+                const parsed = await parseMessage(Buffer.concat(chunks), {
                   keepCidLinks: true,
                 }).catch((parseError: unknown) => {
                   logger.warn("SMTP submission message did not parse", {

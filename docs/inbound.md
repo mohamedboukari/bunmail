@@ -57,12 +57,14 @@ src/modules/inbound/
 ├── services/
 │   ├── smtp-receiver.service.ts     ← SMTP server (smtp-server + mailparser): start()/stop(), the public surface (#387)
 │   ├── smtp-receiver-session.service.ts ← per-connection stats, log context, trace spans, SMTP errors
-│   ├── smtp-receiver-handlers.service.ts ← connect (rate limit, DNSBL), MAIL FROM, RCPT TO, close summary
+│   ├── smtp-receiver-handlers.service.ts ← connect (open sessions, rate limit, DNSBL), MAIL FROM, RCPT TO, close summary
 │   ├── smtp-receiver-data.service.ts ← DATA: unsubscribe, return-path, feedback, bounce and DMARC branches, storage, notification
 │   ├── smtp-receiver-store.service.ts ← storeInboundEmails: one row per workspace and its `email.received` event, in one transaction (#184, #521)
 │   ├── recipient-workspaces.service.ts ← Splits the envelope recipients by the workspace owning their domain (#521)
 │   ├── sending-server.ts           ← IP address, HELO name and MAIL FROM of the server that delivered a message (#585)
 │   ├── connection-limit.ts          ← per-IP connection rate limit in the shared store (#185)
+│   ├── smtp-limits.ts              ← open sessions and bytes being received, per listener and per client (#587)
+│   ├── parse-message.ts            ← mailparser with a limit on the HTML and text it converts (#587)
 │   ├── arf-parser.service.ts        ← Pure ARF feedback-report parser (#191)
 │   ├── feedback-handler.service.ts  ← Feedback report → complaint / opt-out suppression + webhook (#191)
 │   ├── feedback-verification.service.ts ← Whether a complaint is verified (configured sender, aligned signer), pure
@@ -214,7 +216,13 @@ Always-on protections (no env toggles):
 
 - **Message size cap:** 10 MB. Advertised via the `SIZE` ESMTP extension and enforced inside the data stream: oversize messages are rejected with SMTP 552 and the buffered chunks are dropped immediately.
 - **Recipient cap:** 50 RCPT TO commands per transaction. Beyond that the server replies SMTP 452 (too many recipients) so the connection can't be used as a fan-out relay.
+- **Open sessions (#587):** 500 at once, 50 of them from one client. One more gets SMTP 421 before any lookup, and the sender tries again later.
+- **Session length (#587):** 15 minutes, then the session ends with SMTP 421. Senders open a new one for the mail they still have.
+- **Mail being received (#587):** 100 MB at once over all sessions, 40 MB of it from one client. A message that goes over gets SMTP 452 and the sender tries again later. A message up to 256 KB is always accepted, so everyday mail arrives while large messages wait.
+- **HTML and text conversion (#587):** `mailparser` makes a text from the HTML, and HTML from a text part. A message with more than 1,000,000 characters of HTML is stored with its whole HTML, but the HTML is not converted, so `text` only has the message's own text parts (`HTML of a message not converted to text` in the log). A text over that length is not added to the HTML of a mixed message.
 - **MAIL FROM validation:** rejects addresses that don't match a basic email shape with SMTP 553. The empty envelope sender (`<>`) is allowed because it's how DSN bounces address themselves per RFC 3464.
+
+The session and memory limits belong to one process (they protect its memory), so they are never shared through Redis. A client is an IPv4 address or an IPv6 /64. The limits per client follow `SMTP_RATE_LIMIT_ENABLED`: with `false`, for a relay in front that brings everybody's mail, only the totals count.
 
 ### Fail-Open Design
 
@@ -222,9 +230,9 @@ Layers 1 to 3 fail open on errors (DNS timeout, DB unreachable). This means legi
 
 ## How It Works
 
-1. Client connects → rate limit check (memory, or one Redis round trip) → DNSBL check (DNS lookup); with a certificate it may then upgrade with STARTTLS (#414)
+1. Client connects → open sessions check (#587) → rate limit check (memory, or one Redis round trip) → DNSBL check (DNS lookup); with a certificate it may then upgrade with STARTTLS (#414)
 2. RCPT TO command → `unsub+<token>` addresses (#249) and `b+` return paths (#236) verified, others validated against registered domains
-3. DATA command → `unsub+` recipients suppressed (#249), mail to verified return paths handled (DSNs bounce the bound recipient, the rest is dropped, #236), feedback-loop reports handled (#191), DSNs to any other address dropped, then the message is parsed with `mailparser`
+3. DATA command → `unsub+` recipients suppressed (#249), mail to verified return paths handled (DSNs bounce the bound recipient, the rest is dropped, #236), feedback-loop reports handled (#191), DSNs to any other address dropped, then the message is parsed with `mailparser` (`parseMessage`, #587)
 4. Sender, recipient, the address and HELO name of the sending server and its MAIL FROM (#585), subject, HTML, text, raw message, the validated threading ids and the link to the email it replies to (#192) stored in `inbound_emails`, **one row per workspace** that owns a recipient's domain (#521): each row lists only its workspace's `envelope_recipients`, so a recipient that is not in the message's own headers (BCC) never shows to the other workspace; `To:` and `Cc:` stay readable in both, as in any copy of an email. A domain that is not registered (accepted only with `SMTP_RECIPIENT_VALIDATION=false`) belongs to the default workspace
 5. `email.received` enqueued per row for the webhooks of its workspace's admin keys, in the same transaction as step 4 (`storeInboundEmails`, #184): every row and event is stored or none is; a failure is logged (`Inbound email not stored`) and answered `451`, so the sender retries
 6. If the recipient domain has a `notify_email` set, a summary notification email is sent (fire-and-forget), see below

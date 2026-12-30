@@ -262,6 +262,7 @@ export type SmtpListener = "inbound" | "submission";
  */
 export type SmtpRejection =
   | "rate_limited"
+  | "too_many_sessions"
   | "dnsbl"
   | "auth_rate_limited"
   | "auth_failed"
@@ -273,6 +274,7 @@ export type SmtpRejection =
   | "domain_unknown"
   | "too_many_recipients"
   | "too_large"
+  | "busy"
   | "quota"
   | "suppressed"
   | "rejected"

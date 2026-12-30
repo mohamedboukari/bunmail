@@ -14,6 +14,11 @@ import {
   isListenError,
   tlsSocketError,
 } from "../../inbound/services/smtp-listen.ts";
+import {
+  libraryMaxClients,
+  OpenSessions,
+  SUBMISSION_SESSION_LIMITS,
+} from "../../inbound/services/smtp-limits.ts";
 
 /**
  * The SMTP submission server (#120) lets any SMTP-capable app (Infisical,
@@ -179,8 +184,12 @@ export function start(portOverride?: number): void {
      */
     allowInsecureAuth,
     size: maxMessageBytes,
+    maxClients: libraryMaxClients(SUBMISSION_SESSION_LIMITS),
 
-    ...submissionSessionHandlers({ connectionRateLimit }),
+    ...submissionSessionHandlers({
+      connectionRateLimit,
+      sessions: new OpenSessions(SUBMISSION_SESSION_LIMITS),
+    }),
     ...submissionDataHandler({ maxMessageBytes }),
   });
 
