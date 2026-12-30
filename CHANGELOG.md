@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
+> **Theme: mailboxes for people, and firmer SMTP listeners, on top of 0.15.0.** With a [bunmail-mailbox](https://github.com/mohamedboukari/bunmail-mailbox) server, admins manage its users from the dashboard and send each person a one-time link that sets up their mail app. Received mail keeps which server delivered it. The SMTP listeners limit what they use at once, so one sender cannot take all the memory.
+
+### Upgrade guide (from 0.15.x)
+
+- **Updating is recommended for every server that receives mail or accepts SMTP submission** (#587).
+- **Back up the database first.** Then pull and restart as usual (`git pull && docker compose up -d --build`).
+- **No new required setting and no port change.**
+- **Migrations `0062` and `0063` run on start.** They only add a table and three empty columns.
+- **New limits on the SMTP listeners, with nothing to set (#587).** Normal mail stays far below them. A program that opens more than 100 SMTP submission sessions at once from one address, or a sender that opens more than 50 inbound ones, gets a temporary `421` for the rest and has to try again. If your metrics alerts list the rejection reasons, add `too_many_sessions` and `busy`.
+- **Text of very long HTML mail (#587):** a received message with more than 1,000,000 characters of HTML and no text part of its own now has no text in the API and the webhooks. Its HTML is complete.
+- **To use the Mailboxes page (#574)** you need bunmail-mailbox and two settings, `MAILBOX_API_URL` and `MAILBOX_API_SECRET`. `MAILBOX_WORKSPACE_ID` (default `ws_default`) and `MAILBOX_IMAP_HOST` (default `MAIL_HOSTNAME`) are optional. Setup links also need `APP_BASE_URL` and SMTP submission with TLS. Without these settings nothing changes. See [docs/mailboxes.md](docs/mailboxes.md).
+
+### Added
+
+- **Mailboxes page (#574).** With a [bunmail-mailbox](https://github.com/mohamedboukari/bunmail-mailbox) server, admins manage its users from the dashboard: add, disable, enable and delete a mailbox, see its devices with their last use, and revoke one. Every change is in the audit log. Off until `MAILBOX_API_URL` and `MAILBOX_API_SECRET` are set; `MAILBOX_WORKSPACE_ID` (default `ws_default`) names the one workspace that sees it. See [docs/mailboxes.md](docs/mailboxes.md).
+- **Mailbox setup links (#574).** From the page of a mailbox, an admin makes a one-time link and sends it to the person. They open it on their phone or computer, name the device and get its two passwords once: as a setup file for iPhone, iPad and Mac, or as server settings for any other mail app. A link works once and for 48 hours, only its hash is stored, and it ends when it is replaced or revoked, when the mailbox is disabled or deleted, or when its maker is no longer an admin. Needs `APP_BASE_URL` and SMTP submission with TLS; `MAILBOX_IMAP_HOST` (default `MAIL_HOSTNAME`) names the server mail apps read from. Migration `0062`. See [docs/mailboxes.md](docs/mailboxes.md#setup-links).
+- **Received mail keeps who delivered it (#585).** The inbound endpoints return `remoteIp` (the IP address of the sending server), `helo` (the name it gave) and `envelopeFrom` (MAIL FROM, `""` for the null sender), so a program can check SPF, blocklists or spam without trusting headers the sender wrote. Stored in three new columns of `inbound_emails` (migration `0063`, additive); `null` for mail received before the upgrade. The raw message is unchanged. See [docs/api.md](docs/api.md#get-apiv1inbound).
+
+### Changed
+
+- **Bun 1.5.0 (#578, #583).** The Docker image runs Bun 1.5.0 (from 1.4.5). A failed email to a domain that exists but has no MX or address records now says so, instead of "domain does not exist". A mail to a domain name that cannot exist (for example a label over 63 characters) still fails at once, although Bun 1.5 reports it with a new code.
+
+### Security
+
+- **The SMTP listeners have limits on what they use at once (#587).** Inbound: 500 open sessions (50 per client), 15 minutes per session, and 100 MB of mail being received (40 MB per client). Submission: 500 open sessions (100 per client). A sender over a limit gets a temporary `421` or `452` and tries again later; a message up to 256 KB is never refused for this. A received message with more than 1,000,000 characters of HTML keeps its whole HTML, but no text is made from it. The limits per client are off when the rate limit of that listener is off. New rejection reasons in the metrics: `too_many_sessions` and `busy`. No setting to change.
+
 ## [0.15.0] - 2026-12-24
 
 > **Theme: workspaces, scheduled sending and a visual editor on top of 0.14.0.** One instance can now serve several isolated workspaces, each with its own domains, API keys, emails, webhooks and members, and its own limits, usage and bounce rates. Emails can be scheduled up to 30 days ahead, from the API and the dashboard. The Send, reply and template forms have a visual editor. Received mail keeps every envelope recipient, can be downloaded as it arrived, and has a catch-up cursor for services that keep their own copy.
