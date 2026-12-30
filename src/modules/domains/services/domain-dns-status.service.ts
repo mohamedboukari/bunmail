@@ -40,7 +40,7 @@ export interface DomainDnsDeps {
 
 const realDeps: DomainDnsDeps = {
   /**
-   * Our own TXT lookup (`utils/dns-txt.ts`): Bun's `resolveTxt` splits a
+   * Our own TXT lookup (`utils/dns-txt.ts`): before 1.5, Bun's `resolveTxt` splits a
    * multi-string record (a 2048-bit DKIM key, a long SPF record) into
    * several records (oven-sh/bun#44692). Verify and DKIM rotation use it too.
    */

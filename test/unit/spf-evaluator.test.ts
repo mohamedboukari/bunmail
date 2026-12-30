@@ -397,6 +397,13 @@ describe("checkHost: DNS errors", () => {
     expect((await checkHost(INPUT, { resolver: dns })).result).toBe("pass");
   });
 
+  test("EBADNAME (a name that cannot exist, Bun 1.5) is void, not an error (#583)", async () => {
+    const dns = withRecord("v=spf1 a:one.example.com ip4:192.0.2.1 -all", {
+      resolve4: () => Promise.reject(dnsError("EBADNAME")),
+    });
+    expect((await checkHost(INPUT, { resolver: dns })).result).toBe("pass");
+  });
+
   test("void answers count toward the limit of two", async () => {
     const dns = withRecord(
       "v=spf1 a:one.example.com a:two.example.com a:three.example.com ip4:192.0.2.1 -all",

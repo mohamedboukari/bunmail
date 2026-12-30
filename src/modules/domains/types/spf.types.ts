@@ -9,9 +9,9 @@ export type SpfResult =
 /**
  * The DNS queries SPF evaluation makes, in the shape of `dns/promises`.
  * Injectable for tests. A lookup that finds nothing rejects with an
- * `ENOTFOUND` or `ENODATA` error (Bun reports both NXDOMAIN and "no
- * records of this type" as `ENOTFOUND`); any other rejection is a failed
- * lookup.
+ * `ENOTFOUND` (no such name), `ENODATA` (no records of this type; Bun
+ * before 1.5 says `ENOTFOUND`) or `EBADNAME` (a name that cannot exist,
+ * since Bun 1.5) error; any other rejection is a failed lookup.
  */
 export interface SpfDnsResolver {
   resolveTxt: (name: string) => Promise<string[][]>;

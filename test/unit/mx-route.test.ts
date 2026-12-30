@@ -60,6 +60,15 @@ describe("resolveMxRoute", () => {
     });
   });
 
+  test("a name that cannot exist (EBADNAME, Bun 1.5) fails too, no retry (#583)", async () => {
+    const badName = (): Promise<never> => Promise.reject(dnsError("EBADNAME"));
+    const deps = stubDeps({ resolveMx: badName, resolve4: badName, resolve6: badName });
+    expect(await resolveMxRoute("nowhere.example", deps)).toEqual({
+      kind: "failed",
+      error: "nowhere.example: domain does not exist",
+    });
+  });
+
   test.each([
     ["RFC 7505 null MX", [{ exchange: ".", priority: 0 }]],
     ["empty exchange", [{ exchange: "", priority: 0 }]],
@@ -82,7 +91,7 @@ describe("resolveMxRoute", () => {
   test.each(["ENODATA", "ENOTFOUND"])(
     "no MX records (%s) with an A record: the implicit MX, the domain itself",
     async (code) => {
-      /** Bun says ENOTFOUND for a name without MX records, Node ENODATA. */
+      /** A name without MX records: ENODATA, or ENOTFOUND on Bun before 1.5. */
       const route = await resolveMxRoute(
         "Example.org",
         stubDeps({

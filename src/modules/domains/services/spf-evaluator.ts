@@ -42,17 +42,16 @@ import {
  *   `ptr` answer is cut to its first 10 names; more than 2 void lookups
  *   is a `permerror`. The whole evaluation has a deadline (10 s by
  *   default), past which the result is `temperror`.
- * - DNS errors: `ENOTFOUND` and `ENODATA` are an empty answer (Bun reports
- *   both NXDOMAIN and no data as `ENOTFOUND`, the TXT lookup tells them
- *   apart); anything else (`ETIMEOUT`,
- *   `ESERVFAIL`, `ECONNREFUSED`, ...) is a `temperror`, except in the
- *   `ptr` lookups, where RFC 7208 5.5 makes it a non-match.
+ * - DNS errors: `ENOTFOUND`, `ENODATA` and `EBADNAME` (a name that cannot
+ *   exist, since Bun 1.5, #583) are an empty answer; anything else
+ *   (`ETIMEOUT`, `ESERVFAIL`, `ECONNREFUSED`, ...) is a `temperror`,
+ *   except in the `ptr` lookups, where RFC 7208 5.5 makes it a non-match.
  */
 
 /**
- * TXT goes through `utils/dns-txt.ts`: Bun's `resolveTxt` splits a record
- * of several strings into several records (oven-sh/bun#44692), which turns
- * an SPF record over 255 characters into a cut-off one.
+ * TXT goes through `utils/dns-txt.ts`: before 1.5, Bun's `resolveTxt` splits
+ * a record of several strings into several records (oven-sh/bun#44692),
+ * which turns an SPF record over 255 characters into a cut-off one.
  */
 const defaultResolver: SpfDnsResolver = {
   resolveTxt: (name) => resolveTxtRecords(name),
@@ -72,7 +71,7 @@ const MAX_VOID_LOOKUPS = 2;
 const MAX_NAMES_PER_ANSWER = 10;
 
 /** DNS answers meaning "nothing there" (a void lookup), as opposed to a failed lookup. */
-const VOID_CODES = new Set(["ENOTFOUND", "ENODATA"]);
+const VOID_CODES = new Set(["ENOTFOUND", "ENODATA", "EBADNAME"]);
 
 const QUALIFIER_RESULTS: Readonly<Record<Qualifier, SpfResult>> = {
   "+": "pass",

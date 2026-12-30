@@ -723,7 +723,7 @@ Each attempt resolves each pending recipient domain again (`resolveMxRoute` in `
 | MX records | Hosts sorted by preference, hosts of equal preference in random order (RFC 5321 5.1). |
 | Null MX (`MX 0 .`, RFC 7505, or any empty exchange) | `failed`, `<domain>: domain does not accept mail (null MX)`. |
 | No MX records (`ENODATA` or an empty answer) | The **implicit MX**: the domain's own A/AAAA records, as one host of preference 0 (RFC 5321 5.1). With no address records either: `failed`, `<domain>: domain has no MX or address records`. |
-| NXDOMAIN (`ENOTFOUND`) | `failed`, `<domain>: domain does not exist`. Bun reports a name without MX records as `ENOTFOUND` too (Node says `ENODATA`), so the A/AAAA records are checked first: a name that does not exist has none, and one that exists without MX records gets its implicit MX. |
+| NXDOMAIN (`ENOTFOUND`), or a name that cannot exist, such as one with a label over 63 characters (`EBADNAME` since Bun 1.5, #583) | `failed`, `<domain>: domain does not exist`. The A/AAAA records are checked first here too, because Bun before 1.5 reports a name without MX records as `ENOTFOUND` (Bun 1.5 and Node say `ENODATA`): one that exists gets its implicit MX. |
 | Any other resolver error (`ESERVFAIL`, `ETIMEOUT`, `ECONNREFUSED`, `EAI_AGAIN`, ...), or no answer within 15 s | `retry` on the normal backoff, resolved again on the next attempt. |
 
 A DNS outcome carries no SMTP reply, so it never suppresses a recipient and never counts as a bounce.
