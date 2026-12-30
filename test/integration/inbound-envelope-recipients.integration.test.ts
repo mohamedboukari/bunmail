@@ -11,6 +11,7 @@ import { createTransport } from "nodemailer";
 import * as smtpReceiver from "../../src/modules/inbound/services/smtp-receiver.service.ts";
 import { inboundEmails } from "../../src/modules/inbound/models/inbound-email.schema.ts";
 import { webhookDeliveries } from "../../src/modules/webhooks/models/webhook-delivery.schema.ts";
+import { inboundPlugin } from "../../src/modules/inbound/inbound.plugin.ts";
 import { pagesPlugin } from "../../src/pages/pages.plugin.tsx";
 import { securityHeadersPlugin } from "../../src/middleware/security-headers.ts";
 import { config } from "../../src/config.ts";
@@ -72,15 +73,20 @@ beforeEach(async () => {
 });
 
 /** Hands `raw` to the receiver over SMTP with the given envelope recipients. */
-async function deliver(raw: Buffer, to: string[]): Promise<void> {
+async function deliver(
+  raw: Buffer,
+  to: string[],
+  from = "alice@sender.example.net",
+): Promise<void> {
   const transport = createTransport({
     host: "127.0.0.1",
+    name: "MX.sender.example.net",
     port: inboundPort,
     secure: false,
     ignoreTLS: true,
   });
   try {
-    await transport.sendMail({ envelope: { from: "alice@sender.example.net", to }, raw });
+    await transport.sendMail({ envelope: { from, to }, raw });
   } finally {
     transport.close();
   }
@@ -185,5 +191,49 @@ describe("envelope recipients (#506)", () => {
     const value = field.replaceAll("&lt;", "<").replaceAll("&gt;", ">");
     expect(value.slice(0, 7)).toBe("<p></p>");
     expect(value.slice(7)).toMatch(/^<p>On .* wrote:<\/p><blockquote /);
+  });
+});
+
+describe("the sending server (#585)", () => {
+  /** Headers that claim another server and another sender than the session has. */
+  const FORGED = Buffer.concat([
+    Buffer.from(
+      "Return-Path: <forged@example.org>\r\n" +
+        "Received: from forged.example.org ([198.51.100.7]) by mx.example.org\r\n",
+    ),
+    RAW,
+  ]);
+
+  test("the API returns what the session saw, whatever the headers say", async () => {
+    await deliver(FORGED, [`hr@${DOMAIN}`], "bounces@sender.example.net");
+    const { rawKey } = await seed.apiKey({ isAdmin: true });
+    const api = new Elysia().use(inboundPlugin);
+    const headers = { authorization: `Bearer ${rawKey}` };
+
+    const list = await api.handle(
+      new Request("http://localhost/api/v1/inbound", { headers }),
+    );
+    const expected = {
+      from: "alice@sender.example.net",
+      envelopeFrom: "bounces@sender.example.net",
+      remoteIp: "127.0.0.1",
+      helo: "mx.sender.example.net",
+    };
+    expect(await list.json()).toMatchObject({ data: [expected] });
+
+    const [row] = await db.select().from(inboundEmails);
+    if (!row) throw new Error("not stored");
+    const one = await api.handle(
+      new Request(`http://localhost/api/v1/inbound/${row.id}`, { headers }),
+    );
+    expect(await one.json()).toMatchObject({ data: expected });
+    /** The message itself is not touched. */
+    expect(row.rawMessageBytes && Buffer.from(row.rawMessageBytes)).toEqual(FORGED);
+  });
+
+  test("the null sender is stored as an empty string", async () => {
+    await deliver(RAW, [`hr@${DOMAIN}`], "");
+    const [row] = await db.select().from(inboundEmails);
+    expect(row?.envelopeFrom).toBe("");
   });
 });

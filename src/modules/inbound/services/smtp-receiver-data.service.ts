@@ -6,6 +6,7 @@ import {
 } from "./smtp-receiver-store.service.ts";
 import { groupRecipientsByWorkspace } from "./recipient-workspaces.service.ts";
 import { normalizeEnvelopeRecipients } from "./envelope-recipients.ts";
+import { sendingServerOf } from "./sending-server.ts";
 import { generateId } from "../../../utils/id.ts";
 import { resolveUnsubscribeRecipient } from "./smtp-receiver-handlers.service.ts";
 import {
@@ -323,6 +324,8 @@ export function receiverDataHandler({
                     fromAddress: from,
                     toAddress: to,
                     envelopeRecipients: recipients,
+                    /** From the session, not from the headers (#585). */
+                    ...sendingServerOf(session),
                     subject: parsed.subject ?? null,
                     html: typeof parsed.html === "string" ? parsed.html : null,
                     textContent: parsed.text ?? null,

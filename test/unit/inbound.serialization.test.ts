@@ -26,6 +26,9 @@ describe("serializeInboundEmail", () => {
     references: null,
     inReplyToEmailId: null,
     envelopeRecipients: [],
+    envelopeFrom: null,
+    remoteIp: null,
+    helo: null,
   };
 
   test("maps fromAddress to from", () => {
@@ -74,6 +77,28 @@ describe("serializeInboundEmail", () => {
 
   test("an older row without envelope recipients serializes an empty list", () => {
     expect(serializeInboundEmail(email).envelopeRecipients).toEqual([]);
+  });
+
+  test("returns who delivered the message (#585)", () => {
+    const result = serializeInboundEmail({
+      ...email,
+      envelopeFrom: "",
+      remoteIp: "203.0.113.5",
+      helo: "mx.example.net",
+    });
+    /** The null sender stays an empty string, so it differs from "not recorded". */
+    expect(result.envelopeFrom).toBe("");
+    expect(result.remoteIp).toBe("203.0.113.5");
+    expect(result.helo).toBe("mx.example.net");
+  });
+
+  test("an older row has null for who delivered it", () => {
+    const { envelopeFrom, remoteIp, helo } = serializeInboundEmail(email);
+    expect({ envelopeFrom, remoteIp, helo }).toEqual({
+      envelopeFrom: null,
+      remoteIp: null,
+      helo: null,
+    });
   });
 
   test("handles null subject, html, textContent", () => {
