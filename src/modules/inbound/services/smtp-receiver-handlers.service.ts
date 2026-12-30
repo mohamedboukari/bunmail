@@ -3,6 +3,7 @@ import type { config } from "../../../config.ts";
 import { domainExistsByName } from "../../domains/services/domain.service.ts";
 import { isBlacklistedIp } from "./dnsbl.service.ts";
 import { takeInboundConnection } from "./connection-limit.ts";
+import type { OpenSessions } from "./smtp-limits.ts";
 import { resolveReturnPath } from "../../bounces/services/bounce-handler.service.ts";
 import { isReturnPathAddress } from "../../bounces/services/return-path.ts";
 import { MAX_ADDRESS_LENGTH } from "../../../utils/recipients.ts";
@@ -58,13 +59,24 @@ export async function resolveUnsubscribeRecipient(
 /**
  * The connection, MAIL FROM and RCPT TO handlers of the inbound receiver,
  * for `start()` to spread into its `SMTPServer` options. `spamProtection`
- * is the one `start()` read from the config.
+ * is the one `start()` read from the config. `sessions` counts the open
+ * sessions (#587), and `endSession` closes one that lasts longer than
+ * `sessionMaxMs`: any byte resets the library's idle timeout, so without it a
+ * client could keep its session, and what it buffered, for as long as it likes.
  */
 export function receiverSessionHandlers({
   spamProtection,
+  sessions,
+  sessionMaxMs,
+  endSession,
 }: {
   spamProtection: typeof config.smtp.spamProtection;
+  sessions: OpenSessions;
+  sessionMaxMs: number;
+  endSession: (sessionId: string) => void;
 }): Pick<SMTPServerOptions, "onClose" | "onConnect" | "onMailFrom" | "onRcptTo"> {
+  /** The end of each open session, by session id. */
+  const deadlines = new Map<string, ReturnType<typeof setTimeout>>();
   return {
     /**
      * One summary line per connection when it closes (#284): who, how many
@@ -73,6 +85,9 @@ export function receiverSessionHandlers({
     onClose(session) {
       const stats = sessionStats.get(session.id);
       sessionStats.delete(session.id);
+      sessions.close(session.id);
+      clearTimeout(deadlines.get(session.id));
+      deadlines.delete(session.id);
       inSession(session, () => {
         logger.info("SMTP session closed", {
           remoteAddress: session.remoteAddress,
@@ -97,6 +112,35 @@ export function receiverSessionHandlers({
         sessionStats.set(session.id, { startedAt: performance.now(), messages: 0 });
         recordSmtpConnection("inbound");
         const ip = session.remoteAddress;
+
+        /**
+         * Open sessions (#587), before anything that costs a lookup. The
+         * per-client limit goes with the rate limit's switch: it is off for a
+         * relay in front that brings everybody's mail.
+         */
+        const refused = sessions.open(session.id, ip, spamProtection.rateLimitEnabled);
+        if (refused !== null) {
+          logger.warn("SMTP connection rejected: too many open sessions", {
+            ip,
+            limit: refused,
+            open: sessions.size,
+          });
+          return callback(
+            smtpError(
+              "Too many open connections, try again later",
+              421,
+              "too_many_sessions",
+            ),
+          );
+        }
+        const deadline = setTimeout(() => {
+          inSession(session, () => {
+            logger.warn("SMTP session ended: it lasted too long", { ip, sessionMaxMs });
+            endSession(session.id);
+          });
+        }, sessionMaxMs);
+        deadline.unref();
+        deadlines.set(session.id, deadline);
 
         /** Layer 1: DNSBL check (async DNS lookup) */
         const checkDnsbl = (): void => {

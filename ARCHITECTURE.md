@@ -312,6 +312,8 @@ bunmail/
 │   │   │   │   ├── recipient-workspaces.service.ts ← Envelope recipients split by the workspace owning their domain (#521)
 │   │   │   │   ├── sending-server.ts ← IP address, HELO name and MAIL FROM of the server that delivered a message (#585)
 │   │   │   │   ├── connection-limit.ts   ← Per-IP connection rate limit, shared store (#185)
+│   │   │   │   ├── smtp-limits.ts        ← Open sessions and bytes being received, per process (#587)
+│   │   │   │   ├── parse-message.ts      ← mailparser with a limit on what it converts (#587)
 │   │   │   │   ├── arf-parser.service.ts ← Pure ARF (RFC 5965) feedback-report parser (#191)
 │   │   │   │   ├── feedback-handler.service.ts ← Message-ID link, recipient choice, complaint / opt-out, webhook (#191)
 │   │   │   │   ├── feedback-verification.service.ts ← Verified-complaint rule: listed signer, configured sender, alignment (pure)
@@ -1545,6 +1547,8 @@ Independent fixed-window limiters, in the shared store (`src/utils/shared-store.
 - **Client address:** the socket's, IPv6 per /64 and IPv4-mapped as IPv4 (the login's buckets, #256); a load balancer in front must preserve the client source address (no SNAT; PROXY protocol is not supported yet)
 
 **Inbound SMTP connections** (`src/modules/inbound/services/connection-limit.ts`): 10 per 60 s per IP (`SMTP_RATE_LIMIT_*`), then `421`
+
+**Open SMTP sessions and mail being received** (`src/modules/inbound/services/smtp-limits.ts`, #587), per process: inbound 500 sessions (50 per client) of at most 15 minutes and 100 MB of mail (40 MB per client), submission 500 sessions (100 per client), then `421` or `452`
 
 **Dashboard DNS verify** (`src/pages/lib/dns-verify-throttle.ts`, #133): 5 DNS checks per minute per domain id (verify and the DKIM rotation's complete step)
 

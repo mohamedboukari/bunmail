@@ -23,6 +23,13 @@ import {
   tlsSocketError,
 } from "./smtp-listen.ts";
 import { MAX_MESSAGE_BYTES, receiverDataHandler } from "./smtp-receiver-data.service.ts";
+import {
+  INBOUND_LIMITS,
+  libraryMaxClients,
+  OpenSessions,
+  ReceiveBuffer,
+  type ReceiverLimits,
+} from "./smtp-limits.ts";
 import { config } from "../../../config.ts";
 import { logger } from "../../../utils/logger.ts";
 import { loggableError } from "../../../utils/db-error.ts";
@@ -80,7 +87,8 @@ function readTlsMaterial(tls: { certPath: string; keyPath: string }): {
 
 /**
  * Starts the receiver. `notifyDeps` are the inbound notification
- * dependencies (mailer, clock, throttle), injectable for tests.
+ * dependencies (mailer, clock, throttle) and `limits` the open sessions and
+ * buffered bytes it allows (#587), both injectable for tests.
  *
  * With `SMTP_TLS_CERT` / `SMTP_TLS_KEY` set (#414), STARTTLS is offered
  * (RFC 3207): opportunistic, never required, as an MX must take mail from
@@ -89,7 +97,10 @@ function readTlsMaterial(tls: { certPath: string; keyPath: string }): {
  * and discards plaintext pipelined after `STARTTLS`. This needs Bun 1.4.4
  * or later; the config refuses to boot with a cert on an older Bun.
  */
-export function start(notifyDeps: InboundNotifyDeps = inboundNotifyDeps()): void {
+export function start(
+  notifyDeps: InboundNotifyDeps = inboundNotifyDeps(),
+  limits: ReceiverLimits = INBOUND_LIMITS,
+): void {
   const port = config.smtp.port;
   const { spamProtection, tls } = config.smtp;
 
@@ -116,9 +127,25 @@ export function start(notifyDeps: InboundNotifyDeps = inboundNotifyDeps()): void
      * the cap inside `onData` against streams that don't pre-declare size.
      */
     size: MAX_MESSAGE_BYTES,
+    maxClients: libraryMaxClients(limits.sessions),
 
-    ...receiverSessionHandlers({ spamProtection }),
-    ...receiverDataHandler({ notifyDeps }),
+    ...receiverSessionHandlers({
+      spamProtection,
+      sessions: new OpenSessions(limits.sessions),
+      sessionMaxMs: limits.sessionMaxMs,
+      endSession: (sessionId) => {
+        for (const connection of smtp.connections) {
+          /** The library closes the connection after a 421. */
+          if (connection.id === sessionId)
+            connection.send(421, "Session lasted too long, try again later");
+        }
+      },
+    }),
+    ...receiverDataHandler({
+      notifyDeps,
+      buffer: new ReceiveBuffer(limits.buffer),
+      limitClient: spamProtection.rateLimitEnabled,
+    }),
   });
   server = smtp;
 

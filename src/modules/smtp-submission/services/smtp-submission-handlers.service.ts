@@ -11,6 +11,7 @@ import { sharedStoreErrorCode } from "../../../utils/shared-store.ts";
 import { hashApiKey } from "../../../utils/crypto.ts";
 import { findByHash } from "../../api-keys/services/api-key.service.ts";
 import { takeSubmissionConnection, throttledAuth } from "./submission-limits.ts";
+import type { OpenSessions } from "../../inbound/services/smtp-limits.ts";
 import { recordSmtpConnection } from "../../metrics/services/metrics.service.ts";
 import {
   inSession,
@@ -29,12 +30,15 @@ const MAX_RECIPIENTS_PER_TRANSACTION = 50;
 /**
  * The connection, AUTH and RCPT TO handlers of the submission server, for
  * `start()` to spread into its `SMTPServer` options. `connectionRateLimit`
- * is the one `start()` read from the config.
+ * is the one `start()` read from the config, `sessions` counts the open
+ * sessions (#587).
  */
 export function submissionSessionHandlers({
   connectionRateLimit,
+  sessions,
 }: {
   connectionRateLimit: typeof config.smtpSubmission.connectionRateLimit;
+  sessions: OpenSessions;
 }): Pick<SMTPServerOptions, "onClose" | "onConnect" | "onAuth" | "onRcptTo"> {
   return {
     /**
@@ -44,6 +48,7 @@ export function submissionSessionHandlers({
     onClose(session) {
       const stats = sessionStats.get(session.id);
       sessionStats.delete(session.id);
+      sessions.close(session.id);
       inSession(session, () => {
         logger.info("SMTP session closed", {
           remoteAddress: session.remoteAddress,
@@ -67,8 +72,23 @@ export function submissionSessionHandlers({
       inSession(session, () => {
         sessionStats.set(session.id, { startedAt: performance.now(), messages: 0 });
         recordSmtpConnection("submission");
-        if (!connectionRateLimit.enabled) return callback();
         const ip = session.remoteAddress;
+        const refused = sessions.open(session.id, ip, connectionRateLimit.enabled);
+        if (refused !== null) {
+          logger.warn("SMTP submission connection rejected: too many open sessions", {
+            ip,
+            limit: refused,
+            open: sessions.size,
+          });
+          return callback(
+            smtpError(
+              "Too many open connections, try again later",
+              421,
+              "too_many_sessions",
+            ),
+          );
+        }
+        if (!connectionRateLimit.enabled) return callback();
         takeSubmissionConnection(
           ip,
           connectionRateLimit.max,
